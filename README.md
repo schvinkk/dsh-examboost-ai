@@ -1,5 +1,12 @@
 # ExamBoost AI
 
+> **中：** 综合型 AI 备考学习工具，覆盖考公考编、考研、四六级、K12、职业资格与自学，提供插件、Skill、独立软件三种形态。
+> **英：** Comprehensive AI exam preparation tool covering civil service, public institution, postgraduate entrance, CET-4/6, K12, professional qualifications, and self-study; plugin, Skill, and standalone software forms available.
+
+---
+
+# ExamBoost AI
+
 综合备考学习工具。一套系统覆盖考公考编、考研、四六级、K12、职业资格与自学，提供四种用法：装进 AI 应用的插件、复制即用的 Skill、以及部署在本机的独立软件。
 
 > **v2.0.0 重大更新**：首启先问你是谁/考什么/有无资料（不再上来就刷题）；资料可传 PDF/Word/图片并校对；AI 出题逐句标 🟢来自资料/🟡AI补充/⚠️AI生成，杜绝瞎编；复习换 FSRS-5 算法；导航重排不再混乱。详见 [v2 保姆级指南](docs/V2-GUIDE.md)。
