@@ -1,7 +1,7 @@
 # ExamBoost AI
 
-> **中：** 综合型 AI 备考学习工具，覆盖考公考编、考研、四六级、K12、职业资格与自学，提供插件、Skill、独立软件三种形态。
-> **英：** Comprehensive AI exam preparation tool covering civil service, public institution, postgraduate entrance, CET-4/6, K12, professional qualifications, and self-study; plugin, Skill, and standalone software forms available.
+> 综合型 AI 备考学习工具，覆盖考公考编、考研、四六级、K12、职业资格与自学，提供插件、Skill、独立软件三种形态。
+> Comprehensive AI exam preparation tool covering civil service, public institution, postgraduate entrance, CET-4/6, K12, professional qualifications, and self-study; plugin, Skill, and standalone software forms available.
 
 ---
 
