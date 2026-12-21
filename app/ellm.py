@@ -236,25 +236,50 @@ def _extract_content(data):
         return ""
 
 
+# 各通道的备用模型：主模型被上游拒绝/下线时自动换下一个
+FALLBACK_MODELS = {
+    "anon": ["openai", "searchgpt", "openai-fast"],
+    "kilo": ["kilo-auto/free", "openrouter/free"],
+}
+
+
 def chat(base_url, key, model, messages, temperature=0.7, timeout=TIMEOUT_CHAT,
-         max_tokens=None, headers=None):
-    body = {"model": model or "openai", "messages": messages, "temperature": temperature}
-    if max_tokens:
-        body["max_tokens"] = int(max_tokens)
+         max_tokens=None, headers=None, fallback_models=None):
     hdr = dict(headers or {})
     if key:
         hdr["Authorization"] = f"Bearer {key}"
-    status, data, retry_after = http_json(base_url.rstrip("/") + "/chat/completions",
-                                          body, hdr, timeout)
-    if status == 200 and isinstance(data, dict):
-        content = _extract_content(data)
-        if content:
-            return True, content, "", 0
-        return False, "", "模型返回空内容，可重试或换模型", 0
-    msg = data.get("error") if isinstance(data, dict) else data
-    if isinstance(msg, dict):
-        msg = msg.get("message") or json.dumps(msg, ensure_ascii=False)
-    return False, "", _friendly(status, msg), retry_after
+    candidates = [model or "openai"]
+    for fm in (fallback_models or []):
+        if fm and fm not in candidates:
+            candidates.append(fm)
+    last_err = ""
+    for i, m in enumerate(candidates):
+        body = {"model": m, "messages": messages, "temperature": temperature}
+        if max_tokens:
+            body["max_tokens"] = int(max_tokens)
+        status, data, retry_after = http_json(base_url.rstrip("/") + "/chat/completions",
+                                              body, hdr, timeout)
+        if status == 200 and isinstance(data, dict):
+            content = _extract_content(data)
+            if content:
+                return True, content, "", 0
+            last_err = "模型返回空内容，可重试或换模型"
+            continue
+        msg = data.get("error") if isinstance(data, dict) else data
+        if isinstance(msg, dict):
+            msg = msg.get("message") or json.dumps(msg, ensure_ascii=False)
+        last_err = _friendly(status, msg)
+        # 限流/额度问题：换模型也没用，直接返回让上层换通道
+        if retry_after or status in (402, 429):
+            return False, "", last_err, retry_after
+        # 模型名无效/不存在/上游不可用：试下一个备用模型
+        low = str(msg).lower()
+        if i + 1 < len(candidates) and (status in (400, 404, 503) or
+                "invalid model" in low or "not found" in low or "unknown model" in low or
+                "does not exist" in low or "unavailable" in low):
+            continue
+        return False, "", last_err, retry_after
+    return False, "", last_err, 0
 
 
 def chat_chain(providers, messages, temperature=0.7, timeout=TIMEOUT_CHAT,
@@ -274,7 +299,8 @@ def chat_chain(providers, messages, temperature=0.7, timeout=TIMEOUT_CHAT,
                 break
             ok, text, err, retry_after = chat(
                 p["base_url"], p.get("key", ""), p.get("model", ""), messages,
-                temperature, timeout, max_tokens, p.get("headers"))
+                temperature, timeout, max_tokens, p.get("headers"),
+                fallback_models=FALLBACK_MODELS.get(pid, []))
             if ok:
                 return True, text, pid, errors
             errors.append(f"{p['label']}：{err}")

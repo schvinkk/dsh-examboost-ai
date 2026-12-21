@@ -251,6 +251,52 @@ export function apply(ctx) {
       return { insert: lines.slice(0, 2000) }
     })
 
+    // ---------- 胶囊：K12 抽题 ----------
+    ctx.dshGo.on('eb-k12-pick', (scope, event) => {
+      const isZh = zh(event.locale)
+      const hint = String(scope.draft || '').trim()
+      const qs = k12Pick(hint, 5)
+      if (!qs.length) return { toast: isZh ? 'K12 题库没有匹配题目' : 'No K12 questions matched' }
+      let lines = isZh ? '请逐题考我，等我作答后再判分讲解：\n' : 'Quiz me one by one, grade only after I answer:\n'
+      qs.forEach((q, i) => {
+        lines += `\n${i + 1}. ${q.prompt || q.question}\n`
+        if (q.choices) lines += q.choices.map((c) => `${c.key}. ${c.text}`).join('  ') + '\n'
+        lines += `（答案：${q.answer}）\n`
+      })
+      return { insert: lines.slice(0, 2000) }
+    })
+
+    // ---------- 胶囊：K12 知识图谱先修链 ----------
+    ctx.dshGo.on('eb-k12-chain', (scope, event) => {
+      const isZh = zh(event.locale)
+      const kw = String(scope.draft || '').trim()
+      if (!kw) return { toast: isZh ? '输入知识点名称' : 'Enter a topic name' }
+      const dir = findK12Dir()
+      if (!dir) return { toast: isZh ? '未找到 K12 数据目录' : 'No K12 data dir' }
+      let topics = [], deps = []
+      try { topics = JSON.parse(readFileSync(join(dir, 'topics.json'), 'utf-8')) } catch { }
+      try { deps = JSON.parse(readFileSync(join(dir, 'dependencies.json'), 'utf-8')) } catch { }
+      const k = kw.toLowerCase()
+      const target = topics.find((t) => (t.name || '').toLowerCase().includes(k))
+      if (!target) return { toast: isZh ? '没有匹配的知识点' : 'No topic matched' }
+      const byId = Object.fromEntries(topics.map((t) => [t.id, t]))
+      const preOf = {}
+      for (const d of deps) { (preOf[d.topicId] = preOf[d.topicId] || []).push(d.prerequisiteId) }
+      const chain = []
+      let cur = target.id
+      const seen = new Set([cur])
+      for (let i = 0; i < 12; i++) {
+        const pres = (preOf[cur] || []).filter((p) => byId[p] && !seen.has(p))
+        if (!pres.length) break
+        cur = pres[0]; seen.add(cur)
+        chain.unshift(byId[cur].name)
+      }
+      const lines = isZh
+        ? `知识点「${target.name}」的先修链（从根到目标）：\n${chain.length ? chain.join(' → ') : '（无先修，是根知识点）'}\n\n建议按这条链从前往后补，再学「${target.name}」。`
+        : `Prerequisite chain for "${target.name}":\n${chain.length ? chain.join(' -> ') : '(root topic)'}\n`
+      return { insert: lines.slice(0, 2000) }
+    })
+
 
     ctx.dshGo.on('eb-explain', (scope, event) => {
       const isZh = zh(event.locale)

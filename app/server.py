@@ -1288,6 +1288,14 @@ class Handler(SimpleHTTPRequestHandler):
             self.send_json({"error": "无法从内容中解析出卷面结构，请确认粘贴的是完整试卷",
                             "raw": raw[:800]}, 502)
             return
+        if not tpl.get("stage"):
+            head = text[:120]
+            for kw, st in (("小学", "小学"), ("初中", "初中"), ("七年级", "初中"), ("八年级", "初中"),
+                           ("九年级", "初中"), ("中考", "初中"), ("高中", "高中"), ("高一", "高中"),
+                           ("高二", "高中"), ("高三", "高中"), ("高考", "高中")):
+                if kw in head:
+                    tpl["stage"] = st
+                    break
         tpl["id"] = f"tpl_{int(time.time() * 1000)}"
         tpl["name"] = str(body.get("name") or "").strip() or (tpl.get("title_style") or "识别的试卷模板")[:30]
         tpl["source_text"] = text[:2000]
@@ -1323,7 +1331,7 @@ class Handler(SimpleHTTPRequestHandler):
         meta = {
             "title": title,
             "subject": str(body.get("subject") or "").strip(),
-            "stage": str(body.get("stage") or "").strip(),
+            "stage": str(body.get("stage") or tpl.get("stage") or "").strip(),
             "duration": tpl.get("duration") or 90,
             "created": edata.now_iso(),
             "source": f"模板组卷（{tpl.get('name', '')}）",

@@ -336,7 +336,8 @@ def template_prompt(text):
         '  "layout": {"seal_line": true/false, "columns": "single/double", "answer_space": true/false, '
         '"answer_card": true/false, "include_answers": true/false},\n'
         '  "duration_minutes": 考试时长分钟数（找不到写90）,\n'
-        '  "total_score": 总分\n'
+        '  "total_score": 总分,\n'
+        '  "stage": "从标题/内容推断学段：小学/初中/高中/大学/其他，推断不出写空字符串"\n'
         "}\n\n试卷原文：\n" + str(text)[:9000]
     )
 
