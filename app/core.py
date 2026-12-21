@@ -23,7 +23,10 @@ STAGES = [
     {"id": "kaoyan", "label": "考研", "icon": "🏛️", "desc": "研究生入学考试"},
     {"id": "kaogong", "label": "考公考编", "icon": "🏢", "desc": "公务员 / 事业单位"},
     {"id": "cert", "label": "考证", "icon": "📜", "desc": "职业资格 / 技能证书"},
-    {"id": "adult", "label": "在职/自學", "icon": "💼", "desc": "在职提升 / 终身学习"},
+    {"id": "adult", "label": "在职/自学", "icon": "💼", "desc": "在职提升 / 终身学习"},
+    {"id": "parent", "label": "家长", "icon": "👨‍👩‍👧", "desc": "辅导孩子 / 检查作业 / 看出题"},
+    {"id": "teacher", "label": "教师", "icon": "🧑‍🏫", "desc": "备课 / 出题 / 组卷 / 批改"},
+    {"id": "custom", "label": "自定义", "icon": "✨", "desc": "任何学习目标，自由填写，不受预设限制"},
 ]
 
 # 每个阶段预设的常见考试方向（引导用，不强制）
@@ -36,6 +39,9 @@ EXAM_GOALS = {
     "kaogong": ["行测", "申论", "公共基础", "面试", "事业单位职测"],
     "cert": ["教师资格", "法律职业", "会计", "医师/药士", "计算机等级", "四六级"],
     "adult": ["学历提升", "职业培训", "语言能力", "兴趣学习"],
+    "parent": ["辅导作业", "检查背诵", "出题练习", "学情报告"],
+    "teacher": ["备课", "出题组卷", "试卷排版", "批改作业"],
+    "custom": [],
 }
 
 PROFILE_FIELDS = ("stage", "goal", "major", "has_material", "target_date", "daily_minutes")
@@ -62,9 +68,13 @@ def normalize_profile(raw):
     for k in PROFILE_FIELDS:
         if k in raw:
             p[k] = raw[k]
-    # 校验 stage
-    if p["stage"] not in {s["id"] for s in STAGES}:
-        p["stage"] = ""
+    # stage 宽松处理：预设 id 直接用；不在预设里的自由文本归入 custom，不丢弃
+    known = {s["id"] for s in STAGES}
+    if p["stage"] and p["stage"] not in known:
+        p["custom_stage"] = str(p["stage"])[:40]
+        p["stage"] = "custom"
+    # goal 完全自由：任何学习目标文本都接受，不强制从预设选
+    p["goal"] = str(p.get("goal") or "").strip()[:80]
     p["has_material"] = (True if p["has_material"] in (True, "true", "yes", 1, "1")
                          else False if p["has_material"] in (False, "false", "no", 0, "0")
                          else None)
@@ -72,12 +82,15 @@ def normalize_profile(raw):
         p["daily_minutes"] = max(5, min(480, int(p["daily_minutes"])))
     except (ValueError, TypeError):
         p["daily_minutes"] = 30
-    p["onboarded"] = bool(raw.get("onboarded")) and bool(p["stage"]) and bool(p["goal"])
+    # 入门不再强制要求填目标：只要明确确认过（onboarded 或 skip）即可直接使用
+    p["onboarded"] = bool(raw.get("onboarded") or raw.get("skip"))
     p["updated"] = datetime.now().isoformat(timespec="seconds")
     return p
 
 
-def stage_label(stage_id):
+def stage_label(stage_id, profile=None):
+    if stage_id == "custom" and profile and profile.get("custom_stage"):
+        return profile["custom_stage"]
     for s in STAGES:
         if s["id"] == stage_id:
             return s["label"]
@@ -88,8 +101,8 @@ def profile_greeting(p):
     """根据画像生成首屏个性化问候与推荐路径。"""
     if not p.get("onboarded"):
         return "先花 30 秒告诉我你的情况，我再给你合适的学习方法。"
-    who = stage_label(p["stage"])
-    goal = p["goal"] or "学习目标"
+    who = stage_label(p["stage"], p)
+    goal = p["goal"] or "自由学习"
     parts = [f"{who} · 目标「{goal}」"]
     if p.get("major"):
         parts.append(f"专业/方向：{p['major']}")

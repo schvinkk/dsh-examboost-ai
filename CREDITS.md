@@ -105,6 +105,17 @@ K12 知识图谱与题库数据（`app/data_k12/`）来自 **[cn-math-taxonomy](
 
 ---
 
+## 成人考试数据专项署名
+
+除 K12 外，本仓库还集成了以下开源题库（转换后存于 `app/data_bank/`）：
+
+- **[gongkao-zhenti-knowledge](https://github.com/36hxqw/gongkao-zhenti-knowledge)**（MIT）—— 公考行测/申论历年真题知识库。已集成 7815 道纯文本行测（有答案、无配图）+ 419 道申论，含答案/解析/考点/年份/省份。MIT 许可，保留原作者署名。
+- **[structured-kaoyan-english](https://github.com/LIziak112/structured-kaoyan-english)**（分层许可）—— 考研英语结构化数据集。已集成 1730 道含阅读材料的选择题。**试题数据自由使用；解析数据 CC BY-NC 4.0 仅限非商业**，本项目非盈利符合该条款。
+
+另在 `app/open_resources.json` 提供开源资源导航（答岸/行测真题/考公脑库/考研政治/考研 Anki/408 等），仅入口链接，未分发其受限数据，请遵守各自许可。
+
+---
+
 ## 使用声明
 
 - 本项目所有功能均为**原创设计**，借鉴内容仅限**功能思想与设计方法论**，未复制任何上游项目的源码或受保护内容。

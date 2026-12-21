@@ -200,6 +200,12 @@ function bindOnboard() {
     await finishOnboard();
   };
   $("obBack").onclick = () => showObStep(Math.max(1, obState.step - 1));
+  const skipBtn = $("obSkip");
+  if (skipBtn) skipBtn.onclick = async () => {
+    const d = await api("/api/profile", POST({ skip: true, onboarded: true }));
+    obProfileData = await api("/api/profile");
+    closeOnboard(); toast("已跳过引导，随时可在「我的」里补充画像"); go("home");
+  };
   $("obGoalCustom").oninput = (e) => { if (e.target.value.trim()) obState.goal = ""; };
   document.querySelectorAll(".ob-choice[data-mat]").forEach((b) => b.onclick = () => {
     obState.has_material = b.dataset.mat === "yes";
@@ -812,6 +818,35 @@ async function loadHub() {
     : '<div class="note">还没设置目标。设置后这里会按你的考试推荐官方源。</div>';
   $("hubOfficial").innerHTML = (hubData.official || []).map((s) => sourceCard(s)).join("");
   loadHubFavs();
+  loadOpenResources();
+}
+async function loadOpenResources() {
+  let box = $("openResBox");
+  if (!box) {
+    const host = $("v-sources");
+    const card = document.createElement("div");
+    card.className = "card";
+    card.innerHTML = `<h3>🌍 开源学习资源导航（全人群·免费）</h3>
+      <p class="note">精选优质开源项目，覆盖 K12 / 考公 / 考研 / 自学。标「已集成」的可直接在本工具刷；其余点链接自行克隆个人使用。尊重各自许可，非商业。</p>
+      <div id="openResBox"></div>`;
+    host.appendChild(card);
+    box = $("openResBox");
+  }
+  const r = await api("/api/open-resources");
+  const groups = {};
+  for (const x of (r.resources || [])) { (groups[x.group] = groups[x.group] || []).push(x); }
+  let html = "";
+  for (const g of Object.keys(groups)) {
+    html += `<h4 style="margin:10px 0 4px">${esc(g)}</h4>`;
+    for (const x of groups[g]) {
+      const badge = x.integrated ? '<span class="tag g">已集成</span>' : '<span class="tag plain">入口</span>';
+      html += `<div class="kv"><div><b>${esc(x.name)}</b> ${badge}
+        <div class="note">${esc(x.desc)}</div>
+        <div class="note">许可：${esc(x.license)}</div></div>
+        <a class="btn xs" href="${esc(x.url)}" target="_blank" rel="noopener">打开</a></div>`;
+    }
+  }
+  box.innerHTML = html || '<div class="note">暂无资源</div>';
 }
 function sourceCard(s) {
   const verified = s.verified === true ? '<span class="tag ok">实测可达</span>'

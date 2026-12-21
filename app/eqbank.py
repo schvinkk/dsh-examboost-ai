@@ -1,6 +1,7 @@
 """题库层：内置题库（data_bank/）+ K12 图谱题库（data_k12/）+ 用户自定义 + AI 生成，统一查询与抽题。"""
 import json
 import random
+import re
 import threading
 from pathlib import Path
 
@@ -204,11 +205,14 @@ def normalize(q, fallback_tag="q"):
     if not isinstance(options, list):
         options = []
     options = [str(o).strip() for o in options if str(o).strip()]
-    answer = str(q.get("answer") or "").strip().upper()
-    if len(answer) > 1:
-        answer = answer[0]
-    if answer not in ("A", "B", "C", "D", "E", "F"):
-        answer = ""
+    raw_answer = str(q.get("answer") or "").strip()
+    up = raw_answer.upper()
+    # 单选：有选项且答案是单个字母；其余题型（多选/填空/解答/判断）保留完整答案文本，不再截断
+    single_choice = bool(options) and bool(re.fullmatch(r"[A-F]", up))
+    if single_choice:
+        answer = up
+    else:
+        answer = raw_answer
     try:
         diff = int(q.get("difficulty") or 1)
     except (TypeError, ValueError):
@@ -216,7 +220,16 @@ def normalize(q, fallback_tag="q"):
     diff = max(1, min(3, diff))
     stage = str(q.get("stage") or q.get("exam") or "通用").strip() or "通用"
     subject = str(q.get("subject") or stage).strip() or "通用"
-    qtype = str(q.get("type") or "选择题").strip() or "选择题"
+    qtype = str(q.get("type") or "").strip()
+    if not qtype:
+        if single_choice:
+            qtype = "单选题"
+        elif options and re.fullmatch(r"[A-F]{2,6}", up):
+            qtype = "多选题"
+        elif options:
+            qtype = "选择题"
+        else:
+            qtype = "解答题"
     knowledge = str(q.get("knowledge") or "").strip()
     return {
         "id": str(q.get("id") or f"{fallback_tag}_{abs(hash(text)) % 10**9}"),
@@ -230,7 +243,7 @@ def normalize(q, fallback_tag="q"):
         "explanation": str(q.get("explanation") or "").strip(),
         "difficulty": diff,
         "source": str(q.get("source") or "模拟原创题").strip(),
-        "is_choice": bool(options) and bool(answer),
+        "is_choice": single_choice,
         "provenance": str(q.get("provenance") or "").strip(),
         "source_para": str(q.get("source_para") or "").strip(),
         "source_material": str(q.get("source_material") or "").strip(),

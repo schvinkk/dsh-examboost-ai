@@ -616,6 +616,12 @@ class Handler(SimpleHTTPRequestHandler):
                                                limit=min(30, int(q.get("limit") or 12))))
             elif p == "/api/market":
                 self.send_json(self.market_payload())
+            elif p == "/api/open-resources":
+                res = _read_json(APP_DIR / "open_resources.json", [])
+                group = q.get("group", "")
+                if group:
+                    res = [r for r in res if r.get("group") == group]
+                self.send_json({"resources": res, "total": len(res)})
             elif p == "/api/templates":
                 tpls = STORE.load(edata.F_TEMPLATES, [])
                 self.send_json({"templates": tpls[::-1], "total": len(tpls)})
