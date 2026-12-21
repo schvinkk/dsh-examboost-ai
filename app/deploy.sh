@@ -8,14 +8,16 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PORT=3000
 DATA_DIR=""
 OPEN_BROWSER=1
+API_BASE=""
 
 while [ $# -gt 0 ]; do
   case "$1" in
     --port) PORT="${2:-3000}"; shift 2 ;;
     --data-dir) DATA_DIR="${2:-}"; shift 2 ;;
+    --api-base) API_BASE="${2:-}"; shift 2 ;;
     --no-open) OPEN_BROWSER=0; shift ;;
     -h|--help) sed -n '1,8p' "$0"; exit 0 ;;
-    *) echo "未知参数：$1（可用：--port --data-dir --no-open）"; exit 1 ;;
+    *) echo "未知参数：$1（可用：--port --data-dir --api-base --no-open）"; exit 1 ;;
   esac
 done
 
@@ -104,6 +106,15 @@ fi
 ACTUAL_PORT=$(grep -oE 'http://localhost:[0-9]+' "$INSTALL_DIR/server.log" | head -1 | grep -oE '[0-9]+$')
 ACTUAL_PORT=${ACTUAL_PORT:-$PORT}
 echo "  ✓ 已启动（PID $(cat "$PID_FILE")，端口 $ACTUAL_PORT）"
+
+# 生成前端配置（供网站嵌入/跨域部署时读取 API 基础路径）
+CONFIG_FILE="$INSTALL_DIR/app/config.json"
+if [ -n "$API_BASE" ]; then
+  printf '{"api_base":"%s","version":"3.1.0","k12":true,"k12_version":"v2026.12.11"}\n' "$API_BASE" > "$CONFIG_FILE"
+else
+  printf '{"api_base":"","version":"3.1.0","k12":true,"k12_version":"v2026.12.11"}\n' > "$CONFIG_FILE"
+fi
+echo "  · 前端配置：$CONFIG_FILE （api_base=$API_BASE）"
 
 # [5/5] 访问信息
 echo "[5/5] 访问地址…"

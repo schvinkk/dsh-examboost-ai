@@ -472,6 +472,10 @@ class Handler(SimpleHTTPRequestHandler):
             if p == "/api/health":
                 self.send_json({"ok": True, "app": "ExamBoost", "version": VERSION,
                                 "time": edata.now_iso()})
+            elif p == "/api/config":
+                self.send_json({"api_base": "", "version": VERSION,
+                                "k12": BANK.k12.available(),
+                                "k12_version": K12_VERSION})
             elif p == "/api/status":
                 self.handle_status()
             elif p == "/api/facets":

@@ -6,8 +6,28 @@ const esc = (s) => String(s == null ? "" : s)
   .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
 /* ---------------- API ---------------- */
+// 网站嵌入时，前端与后端可不在同一域/同一子路径。
+// 优先级：script 标签 data-api-base > /api/config 返回的 api_base > 当前页面 origin
+let API_BASE = "";
+const _script = document.querySelector('script[src*="app.js"]');
+if (_script && _script.dataset.apiBase) {
+  API_BASE = _script.dataset.apiBase.replace(/\/$/,"");
+} else {
+  try { API_BASE = (new URL(location.href)).origin; } catch(e) { API_BASE = ""; }
+}
+async function _fetchConfig() {
+  try {
+    const r = await fetch("/api/config", {cache:"no-store"});
+    if (r.ok) {
+      const d = await r.json();
+      if (d && d.api_base) API_BASE = d.api_base.replace(/\/$/,"");
+    }
+  } catch(e) { /* 忽略，保留默认 */ }
+}
+_fetchConfig();
 async function api(path, opts) {
-  const res = await fetch(path, opts);
+  const url = (path.startsWith("http") ? "" : API_BASE) + path;
+  const res = await fetch(url, opts);
   const text = await res.text();
   let data;
   try { data = text ? JSON.parse(text) : {}; }
@@ -446,17 +466,21 @@ window.openK12Detail = async (tid) => {
     if (q.options?.length) qs += `<div class="opts">${q.options.map(o=>`<span class="o">${esc(o)}</span>`).join("")}</div>`;
     qs += `<div class="qsrc">答案：${esc(q.answer)} · ${esc(q.type)}</div></div>`;
   }
+  const qsHtml = qs || '<div class="note">暂无题目</div>';
+  const descHtml = d.description ? `<div class="note">${esc(d.description)}</div>` : "";
+  const chainHtml = chain || "（无，为根知识点）";
   openSheet(`<div class="card"><h3>${esc(d.name)}</h3>
-    <div class="note">${esc(d.description||"")}</div>
-    <div class="mt4"><b>先修链：</b>${chain||"（无，为根知识点）"}</div>
+    ${descHtml}
+    <div class="mt4"><b>先修链：</b>${chainHtml}</div>
     ${g}
-    <h4>相关试题（${d.questions?.length||0}）</h4>${qs||"<div class="note">暂无题目</div>"}
+    <h4>相关试题（${d.questions?.length||0}）</h4>${qsHtml}
     <div class="row mt8"><button class="btn sm" onclick="closeSheet()">关闭</button></div></div>`);
 };
 
 /* ============ 试卷工坊 ============ */
 async function loadPaper() {
   const meta = await api("/api/k12/meta");
+  window.__ebMeta = meta;
   $("v-paper").innerHTML = `<div class="card"><h3>📝 试卷工坊</h3>
   <p class="note">题库抽取 / AI 生成 → A4 排版 → 浏览器打印/导出 PDF。试卷数据仅存在本机。</p>
   <div class="row mt8">
@@ -464,11 +488,11 @@ async function loadPaper() {
     <button class="btn sec" id="btnPaperAI">🤖 AI 生成试卷</button>
   </div>
   <div id="paperResult" class="mt8"></div></div>`;
-  $("btnPaperBank").onclick = () => openSheet(paperBankSheet());
+  $("btnPaperBank").onclick = () => openSheet(paperBankSheet(meta));
   $("btnPaperAI").onclick = () => openSheet(paperAISheet());
 }
-window.paperBankSheet = () => {
-  const subs = (metaCache.subjects||[]).map(s=>`<option value="${s.code}">${esc(s.name)}</option>`).join("");
+window.paperBankSheet = (meta) => {
+  const subs = (meta.subjects||[]).map(s=>`<option value="${s.code}">${esc(s.name)}</option>`).join("");
   return `<div class="card"><h3>题库抽取组卷</h3>
   <div class="row mt4"><label>学段</label><select id="pbStage"><option value="">全部</option><option value="小学">小学</option><option value="初中">初中</option><option value="高中">高中</option></select></div>
   <div class="row mt4"><label>科目</label><select id="pbSubject">${subs}</select></div>
