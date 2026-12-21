@@ -55,13 +55,17 @@ const VIEWS = {
   plan: { label: "📅 计划" },
   ai: { label: "🤖 AI 助手" },
   sources: { label: "🌐 资料中枢" },
+  k12search: { label: "🔍 搜题" },
+  k12graph: { label: "📊 知识图谱" },
+  paper: { label: "📝 试卷工坊" },
+  market: { label: "🧩 插件市场" },
   settings: { label: "👤 设置" },
 };
 // 一级入口映射：次级视图归属到哪个底部 tab
 const PRIMARY_OF = {
   home: "home", gen: "gen", practice: "practice", exam: "practice",
   mistakes: "practice", review: "practice", plan: "practice", ai: "practice",
-  sources: "sources", settings: "settings",
+  sources: "sources", k12search: "sources", k12graph: "sources", paper: "sources", market: "sources", settings: "settings",
 };
 let currentView = "home";
 
@@ -88,7 +92,8 @@ function go(view) {
   const loaders = {
     home: loadHome, practice: loadPracticeInit, exam: () => {}, mistakes: loadMistakes,
     review: loadReview, plan: loadPlan, ai: loadAiInit, gen: loadGen,
-    sources: loadHub, settings: loadSettings,
+    sources: loadHub, k12search: loadK12Search, k12graph: loadK12Graph,
+    paper: loadPaper, market: loadMarket, settings: loadSettings,
   };
   (loaders[view] || (() => { }))();
   // 同步地址栏与记忆当前页
@@ -373,6 +378,141 @@ function mat_name_for_download() {
 
 /* ============ v2：资料中枢 ============ */
 let hubData = null;
+/* ============ K12 搜题 ============ */
+async function loadK12Search() {
+  const meta = await api("/api/k12/meta");
+  let html = `<div class="card"><h3>🔍 K12 搜题 / 搜知识点</h3>
+  <p class="note">知识图谱与题库来自 cn-math-taxonomy（CC BY-NC 4.0），共 ${meta.total_questions||0} 道题，${meta.total_topics||0} 个知识点。</p>
+  <div class="row mt8"><input id="k12kw" placeholder="输入题目关键词或知识点名称" class="inp"/><button class="btn sm" id="btnK12Search">搜索</button></div>
+  <div id="k12Result" class="mt8"></div></div>`;
+  $("v-k12search").innerHTML = html;
+  $("btnK12Search").onclick = async () => {
+    const kw = $("k12kw").value.trim();
+    if (!kw) { toast("请输入关键词"); return; }
+    const r = await api("/api/k12/search?kw=" + encodeURIComponent(kw));
+    let out = `<div class="card"><h4>命中题目（${r.questions?.length||0}）</h4>`;
+    for (const q of (r.questions||[]).slice(0, 12)) {
+      out += `<div class="card tight mt4"><div class="qtext">${esc(q.question)}</div>`;
+      if (q.options?.length) out += `<div class="opts">${q.options.map(o=>`<span class="o">${esc(o)}</span>`).join("")}</div>`;
+      out += `<div class="qsrc">答案：${esc(q.answer)} · 难度 ${q.difficulty} · ${esc(q.subject)}/${q.stage}</div></div>`;
+    }
+    out += `<h4>命中知识点（${r.topics?.length||0}）</h4>`;
+    for (const t of (r.topics||[]).slice(0, 12)) {
+      out += `<div class="card tight mt4"><div style="font-weight:650">${esc(t.name)}</div>
+        <div class="note">${esc(t.stage||"")} ${esc(t.subject_code||"")} · 题数 ${t.questions}</div></div>`;
+    }
+    out += `</div>`;
+    $("k12Result").innerHTML = out;
+  };
+}
+
+/* ============ K12 知识图谱 ============ */
+async function loadK12Graph() {
+  const meta = await api("/api/k12/meta");
+  let subs = "";
+  for (const s of (meta.subjects||[])) {
+    subs += `<button class="subjbar button" onclick="loadK12Subject('${s.code}')">${esc(s.name)}(${s.questions}题)</button> `;
+  }
+  $("v-k12graph").innerHTML = `<div class="card"><h3>📊 K12 知识图谱</h3>
+  <p class="note">点击知识点看先修链与相关试题；⚠️ AI 出题标记需教师审核。</p>
+  <div class="subjbar" id="k12SubjBar">${subs}</div>
+  <div id="k12Graph" class="mt8"></div></div>`;
+}
+window.loadK12Subject = async (code) => {
+  const items = await api("/api/k12/topics?subject=" + code + "&limit=40");
+  let html = `<h4>${code} 知识点</h4><div class="grid c3">`;
+  for (const t of items.topics||[]) {
+    html += `<div class="card tight"><div style="font-weight:600">${esc(t.name)}</div>
+      <div class="note">初${t.grade} · ${t.questions}题</div>
+      <button class="btn xs ghost" onclick="openK12Detail('${t.id}')">详情/先修链</button></div>`;
+  }
+  html += `</div>`;
+  $("k12Graph").innerHTML = html;
+};
+window.openK12Detail = async (tid) => {
+  const d = await api("/api/k12/topic/" + tid + "?graph=1");
+  if (d.error) { toast(d.error); return; }
+  let chain = (d.prerequisites||[]).map(t=>esc(t.name)).join(" ◀ ");
+  let g = "";
+  if (d.graph) {
+    const nodes = d.graph.nodes.map(n=>`<li>${esc(n.name)}(${n.grade||""})</li>`).join("");
+    const edges = d.graph.edges.map(e=>`${esc(e.from)}→${esc(e.to)}`).join("； ");
+    g = `<div class="card tight mt4"><h4>图谱子图（${d.graph.nodes.length} 节点 / ${d.graph.edges.length} 边）</h4>
+      <ul>${nodes}</ul><div class="note">先修边：${edges}</div></div>`;
+  }
+  let qs = "";
+  for (const q of (d.questions||[]).slice(0, 8)) {
+    qs += `<div class="card tight mt4"><div class="qtext">${esc(q.question)}</div>`;
+    if (q.options?.length) qs += `<div class="opts">${q.options.map(o=>`<span class="o">${esc(o)}</span>`).join("")}</div>`;
+    qs += `<div class="qsrc">答案：${esc(q.answer)} · ${esc(q.type)}</div></div>`;
+  }
+  openSheet(`<div class="card"><h3>${esc(d.name)}</h3>
+    <div class="note">${esc(d.description||"")}</div>
+    <div class="mt4"><b>先修链：</b>${chain||"（无，为根知识点）"}</div>
+    ${g}
+    <h4>相关试题（${d.questions?.length||0}）</h4>${qs||"<div class="note">暂无题目</div>"}
+    <div class="row mt8"><button class="btn sm" onclick="closeSheet()">关闭</button></div></div>`);
+};
+
+/* ============ 试卷工坊 ============ */
+async function loadPaper() {
+  const meta = await api("/api/k12/meta");
+  $("v-paper").innerHTML = `<div class="card"><h3>📝 试卷工坊</h3>
+  <p class="note">题库抽取 / AI 生成 → A4 排版 → 浏览器打印/导出 PDF。试卷数据仅存在本机。</p>
+  <div class="row mt8">
+    <button class="btn" id="btnPaperBank">📚 题库抽取组卷</button>
+    <button class="btn sec" id="btnPaperAI">🤖 AI 生成试卷</button>
+  </div>
+  <div id="paperResult" class="mt8"></div></div>`;
+  $("btnPaperBank").onclick = () => openSheet(paperBankSheet());
+  $("btnPaperAI").onclick = () => openSheet(paperAISheet());
+}
+window.paperBankSheet = () => {
+  const subs = (metaCache.subjects||[]).map(s=>`<option value="${s.code}">${esc(s.name)}</option>`).join("");
+  return `<div class="card"><h3>题库抽取组卷</h3>
+  <div class="row mt4"><label>学段</label><select id="pbStage"><option value="">全部</option><option value="小学">小学</option><option value="初中">初中</option><option value="高中">高中</option></select></div>
+  <div class="row mt4"><label>科目</label><select id="pbSubject">${subs}</select></div>
+  <div class="row mt4"><label>蓝图（每节：题型,数量,分值，用分号分隔）</label><textarea id="pbBp" class="inp" rows="3">选择题,10,3;填空题,5,4;解答题,4,10</textarea></div>
+  <div class="row mt8"><button class="btn" id="btnPbGen">生成试卷</button></div>
+  <div id="pbOut" class="mt8"></div></div>`;
+};
+window.paperAISheet = () => {
+  return `<div class="card"><h3>AI 生成试卷</h3>
+  <div class="row mt4"><label>标题</label><input id="paTitle" class="inp" value="月考模拟卷"/></div>
+  <div class="row mt4"><label>科目</label><input id="paSubject" class="inp" value="数学"/></div>
+  <div class="row mt4"><label>学段</label><select id="paStage"><option value="小学">小学</option><option value="初中">初中</option><option value="高中">高中</option></select></div>
+  <div class="row mt4"><label>考查知识点（可选）</label><input id="paKp" class="inp" placeholder="如：配方法、二次函数"/></div>
+  <div class="row mt4"><label>难度</label><select id="paDiff"><option value="中">中</option><option value="易">易</option><option value="难">难</option></select></div>
+  <div class="row mt8"><button class="btn sec" id="paGen">AI 生成整卷</button></div>
+  <div id="paOut" class="mt8"></div></div>`;
+};
+let metaCache = null;
+api("/api/k12/meta").then(r=>{ metaCache = r; });
+
+/* ============ 插件市场 ============ */
+async function loadMarket() {
+  const r = await api("/api/market");
+  let html = `<div class="card"><h3>🧩 插件市场</h3>
+  <p class="note">小白友好：点击「安装」按分步指引把能力投喂到 ExamBoost / DSH / 技能中。</p>
+  <div class="grid c2" id="marketList"></div></div>`;
+  $("v-market").innerHTML = html;
+  const box = $("marketList");
+  for (const pl of r.plugins||[]) {
+    box.innerHTML += `<div class="card tight mt4"><div style="font-weight:600">${esc(pl.name)}</div>
+      <div class="note">${esc(pl.desc)}</div>
+      <div class="row mt4"><button class="btn sm sec" onclick="installMarket('${pl.id}')">安装</button>
+      <button class="btn sm ghost" onclick="viewMarketDetail('${pl.id}')">查看</button></div></div>`;
+  }
+};
+window.installMarket = (id) => { toast("安装指引：查看详情页按步骤操作"); viewMarketDetail(id); };
+window.viewMarketDetail = (id) => {
+  const r = (metaCache||{});
+  openSheet(`<div class="card"><h3>插件详情：${esc(id)}</h3>
+    <div class="note">免费模型插件：在设置页填入大模型 API Base URL 与 Key 即可启用。</div>
+    <div class="mt4">步骤：1) 获取免费 Key（如 Kilo 网关无需 Key）；2) 设置→模型→填写 Base URL/Key；3) 测试连接；4) 返回首页使用 AI 助手。</div>
+    <div class="row mt8"><button class="btn sm" onclick="closeSheet()">关闭</button></div></div>`);
+};
+
 async function loadHub() {
   hubData = await api("/api/sources/hub");
   const rec = hubData.recommended || [];

@@ -1,15 +1,15 @@
 # ExamBoost AI
 
-> 综合型 AI 备考学习工具，覆盖考公考编、考研、四六级、K12、职业资格与自学，提供插件、Skill、独立软件三种形态。
-> Comprehensive AI exam preparation tool covering civil service, public institution, postgraduate entrance, CET-4/6, K12, professional qualifications, and self-study; plugin, Skill, and standalone software forms available.
+> 面向家长、老师、学生的教育辅助 AI 工具：AI 赋能备课、出题、组卷、刷题、复习，内置 K12 课标知识图谱与题库、免费大模型、插件市场。提供**网站嵌入板块**、**DSH 插件**、**Skill 投喂**三种形态，开源非盈利。
+> Comprehensive AI exam-prep tool for parents, teachers and students: AI-powered lesson prep, question generation, paper assembly, drilling and review, with built-in K12 curriculum knowledge graph, free LLM access and plugin market. Three forms: website embed, DSH plugin, Skill. Open source, non-profit.
 
 ---
 
 # ExamBoost AI
 
-综合备考学习工具。一套系统覆盖考公考编、考研、四六级、K12、职业资格与自学，提供四种用法：装进 AI 应用的插件、复制即用的 Skill、以及部署在本机的独立软件。
+综合备考学习工具。覆盖小学、初中、高中、考研、考公考编、四六级、职业资格与自学，提供**网站嵌入板块**、**DSH 插件**、**Skill 投喂**三种形态，功能等价，可按需选一种。
 
-> **v2.0.0 重大更新**：首启先问你是谁/考什么/有无资料（不再上来就刷题）；资料可传 PDF/Word/图片并校对；AI 出题逐句标 🟢来自资料/🟡AI补充/⚠️AI生成，杜绝瞎编；复习换 FSRS-5 算法；导航重排不再混乱。详见 [v2 保姆级指南](docs/V2-GUIDE.md)。
+> **v3.0.0 重大更新**：整合 cn-math-taxonomy K12 知识图谱（13 学科、4,422 知识点、17,858 题，CC BY-NC 4.0）；新增搜题、知识图谱、前置诊断、试卷工坊（题库抽取 / AI 生成 / A4 排版打印）；内置免费大模型（Kilo/Pollinations/自定义 API）与插件市场（免费模型、网盘搜索、OCR 导入）；可接入你已有网站做独立板块，联网使用，用户无需本地部署。
 
 ### 🔥 两大亮点（首页显眼入口）
 
@@ -26,13 +26,33 @@
 
 | 形态 | 位置 | 适合谁 |
 |------|------|--------|
-| 🖥️ 独立软件 | `app/` | 想要一个真正的刷题应用，手机电脑都能用 |
-| 📄 Skill | `skills/examboost/` + `dist/examboost-full.md` | 不想装任何东西，复制规则发给 AI 就用 |
-| 📦 dsh-go 插件 | `dsh-go-plugin/` | 在 DSH 手机 App 里直接看进度、抽题、记错题 |
+| 🌐 网站嵌入板块 | `app/`（后端 API）+ 你的网站前端 | 已有网站，想增加一个备考/出题板块，用户无需安装 |
+| 📦 DSH 插件 | `dsh-go-plugin/` | 在 DSH 手机 App 里直接看进度、抽题、记错题、搜 K12 题、生成试卷 |
+| 📄 Skill | `skills/examboost/` + `dist/examboost-full.md` | 复制规则发给 AI（DSH、豆包、通义千问、Claude Code 等），AI 按 ExamBoost 流程辅导 |
 
 ## 快速开始
 
-### 独立软件（推荐先试这个）
+### 形态一：网站嵌入板块（推荐）
+
+你已有网站，想把 ExamBoost 做成一个独立板块（备课/出题/刷题/试卷工坊），用户点进去直接用，无需安装：
+
+1. 部署一份 ExamBoost 后端（见下方「形态三：独立软件/后端 API」），得到 API 地址，如 `https://api.yourdomain.com`。
+2. 在你网站里嵌入 `app/index.html` 前端（或按需二次开发），前端把 API 请求指向该地址。
+3. 用户在浏览器打开板块，即可搜题、知识图谱、生成试卷、刷题复习，全部联网使用，无需本地装 Python。
+
+前端与后端通过 REST API 通信（`/api/k12/*`、 `/api/paper/*`、 `/api/ai/*` 等），跨域按需在后端开放。
+
+### 形态二：DSH 插件
+
+在 DSH 手机 App 的本机环境里：
+
+```bash
+dsh plugin --profile web add /绝对路径/dsh-examboost-ai/dsh-go-plugin
+```
+
+装完立刻生效。输入框上方会出现「抽一题」「讲这题」「K12 搜题」胶囊，长按 AI 回复可以「记入错题本」，状态条实时显示今日待复习与错题数，「全部功能」里有学习看板、错题本、今日复习三个面板。插件直接读独立软件写在 `data/` 的那些文件，两边数据是同一份，不存在同步问题。
+
+### 形态三：独立软件 / 后端 API
 
 需要 Python 3.8+，除此之外不装任何依赖。
 
@@ -43,6 +63,8 @@ bash deploy.sh
 ```
 
 浏览器会自动打开 `http://localhost:3000`。手机连同一个 WiFi，访问部署结束时打印的局域网地址即可；在浏览器菜单里选「添加到主屏」，它就像一个独立 App。
+
+作为网站嵌入的后端时，将部署好的 API 地址填到你网站前端的请求基址即可；也可部署到服务器对外提供 API。
 
 也可以对你的 AI 说一句「帮我把 ExamBoost 部署到本地」，它会照着 [docs/GUIDE.md](docs/GUIDE.md) 做完这些步骤。
 
@@ -101,6 +123,20 @@ dsh plugin --profile web add /绝对路径/dsh-examboost-ai/dsh-go-plugin
 
 想用自己的模型（DeepSeek、Kimi、本地 Ollama 等 OpenAI 兼容服务），在「设置 → 模型接入」里填 Base URL 即可，会排在最优先。
 
+### 试卷工坊（新增）
+
+- **题库抽取**：按学段/科目/题型/难度/知识点从内置 17,858 道 K12 题与内置题库中抽题，生成蓝图式试卷（单选/填空/解答，每题分值可配）。
+- **AI 出题**：按蓝图调用大模型生成整份试卷，每题带答案解析，AI 生成题标 ⚠️，建议教师审核后再正式使用。
+- **A4 排版**：生成可直接浏览器打印 / 另存为 PDF 的正式试卷，含密封线、考生信息栏、大题分节、解答留白、答题卡、参考答案另起页。
+
+### 插件市场（新增）
+
+内置插件市场，小白按分步指引安装：
+1. 免费大模型（Kilo / Pollinations / 自定义 API）——出题讲题能力，不用注册不用充值
+2. 网盘资源搜索（PanSeek / PanHub / PanSou / 盘小子）——搜网盘上的题库、课本、卷子
+3. OCR 导入——拍照/上传试卷图片识别文字，送入出题或刷题
+4. K12 知识图谱——内置 13 学科课标题库
+
 ### 离线刷题包
 
 把题目打包成**单个 HTML 文件**：零依赖、双击就开、完全离线。文件内自带刷题、背题、错题、SM-2 复习、统计、进度导出导入，答题记录存在浏览器 localStorage 里，关掉再打开还在。可以直接发给同学。
@@ -114,16 +150,19 @@ dsh plugin --profile web add /绝对路径/dsh-examboost-ai/dsh-go-plugin
 
 ```
 dsh-examboost-ai/
-├── app/                      # 独立软件
+├── app/                      # 独立软件 / 后端 API
 │   ├── README.md             # 包内快速上手（解压后先看这个）
 │   ├── server.py             # HTTP 服务与 API 路由（标准库）
 │   ├── edata.py              # 存储层 + SM-2 / BKT 算法
 │   ├── ellm.py               # 模型接入：探测、回落、限流重试
-│   ├── eqbank.py             # 题库加载、筛选、抽题
+│   ├── eqbank.py             # 题库加载（内置 + K12 + 用户）、筛选、抽题
+│   ├── ek12.py               # K12 知识图谱与题库引擎（cn-math-taxonomy 数据）
+│   ├── epaper.py             # 试卷生成与 A4 排版引擎
 │   ├── eqiz.py               # 离线刷题包生成器
 │   ├── index.html            # 前端界面
 │   ├── static/               # 样式、前端逻辑、图标
 │   ├── data_bank/            # 内置题库（320 题）
+│   ├── data_k12/             # K12 知识图谱与题库（cn-math-taxonomy，CC BY-NC 4.0）
 │   ├── sources.json          # 资源中心信息源
 │   ├── pan_search.json       # 网盘搜索服务配置
 │   ├── manifest.json / sw.js # PWA
@@ -140,6 +179,18 @@ dsh-examboost-ai/
 ```
 
 ## 数据与隐私
+
+### 数据来源署名
+
+K12 知识图谱与题库数据来自 **[cn-math-taxonomy](https://github.com/xiaoyang111222/cn-math-taxonomy)**（中小学·高中知识图谱，数据版本 v2026.12.11，CC BY-NC 4.0）：
+
+> 个人学习、教学、研究可免费使用；**商业使用（付费课程、付费 App、机构收费服务等）需单独授权**。
+
+本项目**开源非盈利**，随本仓库分发的 `app/data_k12/` 数据保留该授权。任何基于本项目的付费服务、机构收费部署不得包含本目录数据（可由使用者自行替换或获取授权）。
+
+署名：K12 知识图谱与题库数据来自 [cn-math-taxonomy](https://github.com/xiaoyang111222/cn-math-taxonomy)（CC BY-NC 4.0）。
+
+### 学习数据隐私
 
 学习数据全部写在 `app/data/` 下的 JSON 文件里，程序不上传任何内容。`llm_config.json` 权限设为 0600，接口不会回显完整 Key，`/data/` 路径禁止通过网页直接访问。
 

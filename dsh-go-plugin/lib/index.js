@@ -80,6 +80,72 @@ export function apply(ctx) {
       return { today, total, correct: stats.correct || 0, acc, mistakes, pending, cards, due, knowledge, weak, byDay: stats.by_day || {}, dir: findDataDir() }
     }
 
+    // ---------- K12 数据目录探测（与独立软件版同级的 data_k12/）----------
+    function findK12Dir() {
+      const dir = findDataDir()
+      if (!dir) return null
+      const cand = join(dirname(dir), 'data_k12')
+      if (existsSync(cand) && existsSync(join(cand, 'topics.json'))) return cand
+      // 兜底：直接在 cwd 或 data 同级找
+      for (const base of [process.cwd(), join(process.cwd(), 'app'), join(homedir(), 'dsh-examboost-ai', 'app')]) {
+        const c = join(base, 'data_k12')
+        if (existsSync(c) && existsSync(join(c, 'topics.json'))) return c
+      }
+      return null
+    }
+    function readK12Json(name, fallback) {
+      const dir = findK12Dir()
+      if (!dir) return fallback
+      try {
+        const raw = readFileSync(join(dir, name), 'utf-8')
+        return raw.trim() ? JSON.parse(raw) : fallback
+      } catch { return fallback }
+    }
+    function k12Search(kw, limit) {
+      const k = String(kw || '').toLowerCase().replace(/\s+/g,'')
+      if (!k) return { questions: [], topics: [] }
+      const topics = readK12Json('topics.json', [])
+      const qHits = [], tHits = []
+      for (const f of ['math.json','english.json','chinese.json','physics.json','chemistry.json','biology.json','history.json','geography.json','morality.json','politics.json','science.json','coding.json','ai_literacy.json']) {
+        try {
+          const qs = JSON.parse(readFileSync(join(findK12Dir(), 'questions', f), 'utf-8')) || []
+          for (const q of qs) {
+            const text = ((q.prompt||'') + (q.explanation||'') + (q.topicId||'')).toLowerCase().replace(/\s+/g,'')
+            if (text.includes(k) && qHits.length < limit) {
+              const topic = topics.find((t) => t.id === q.topicId) || {}
+              qHits.push({ id: 'k12_' + q.id, subject: topic.subject || 'K12', stage: topic.grade ? (topic.grade <= 6 ? '小学' : topic.grade <= 9 ? '初中' : '高中') : 'K12', type: q.type, knowledge: topic.name || '', question: q.prompt, answer: q.answer, explanation: q.explanation, difficulty: {basic:1,standard:2,challenge:3,advanced:3}[q.difficulty] || 2 })
+            }
+          }
+        } catch { /* 忽略单个科目缺失 */ }
+      }
+      for (const t of topics) {
+        const text = ((t.name||'') + (t.description||'')).toLowerCase().replace(/\s+/g,'')
+        if (text.includes(k) && tHits.length < 12) {
+          tHits.push({ id: t.id, name: t.name, grade: t.grade || 0, subject_code: t.id.slice(0,4), questions: 0 })
+        }
+      }
+      return { questions: qHits, topics: tHits }
+    }
+    function k12Pick(subjectHint, count) {
+      const dir = findK12Dir()
+      if (!dir) return []
+      const pools = []
+      const hint = String(subjectHint || '').toLowerCase()
+      const files = ['math.json','english.json','chinese.json','physics.json','chemistry.json','biology.json','history.json','geography.json','morality.json','politics.json','science.json','coding.json','ai_literacy.json']
+      for (const f of files) {
+        try {
+          const qs = JSON.parse(readFileSync(join(dir, 'questions', f), 'utf-8')) || []
+          if (hint) {
+            const hit = qs.filter((q) => String(q.topicId||'').toLowerCase().includes(hint))
+            pools.push(...hit)
+          } else pools.push(...qs)
+        } catch { /* ignore */ }
+      }
+      if (!pools.length) return []
+      pools.sort(() => Math.random() - 0.5)
+      return pools.slice(0, Math.max(1, Math.min(count || 10, pools.length)))
+    }
+
     // ---------- 抽题 ----------
     function pickQuestion(subjectHint) {
       const dir = findDataDir()
@@ -168,7 +234,24 @@ export function apply(ctx) {
       return { insert: formatQuestion(q, isZh).slice(0, 2000) }
     })
 
-    // ---------- 胶囊：讲这题 ----------
+    // ---------- 胶囊：K12 搜题 ----------
+    ctx.dshGo.on('eb-k12-search', (scope, event) => {
+      const isZh = zh(event.locale)
+      const kw = String(scope.draft || '').trim()
+      if (!kw) return { toast: isZh ? '输入关键词再搜题' : 'Enter a keyword to search' }
+      const r = k12Search(kw, 10)
+      if (!r.questions.length && !r.topics.length) return { toast: isZh ? '没有命中题目或知识点' : 'No matches' }
+      let lines = isZh ? `「${kw}」搜索结果：\n` : `Results for "${kw}":\n`
+      for (const q of r.questions.slice(0, 6)) {
+        lines += `\nQ. ${q.question}  [${q.subject} · 难度 ${q.difficulty}]\n答：${q.answer}\n解：${q.explanation || '（无解析）'}\n`
+      }
+      for (const t of r.topics.slice(0, 4)) {
+        lines += `\n📌 知识点：${t.name} (${t.subject_code} 初${t.grade || ''})\n`
+      }
+      return { insert: lines.slice(0, 2000) }
+    })
+
+
     ctx.dshGo.on('eb-explain', (scope, event) => {
       const isZh = zh(event.locale)
       const text = String(scope.draft || '').trim()

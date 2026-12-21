@@ -1,10 +1,11 @@
-"""题库层：内置题库（data_bank/）+ 用户自定义 + AI 生成，统一查询与抽题。"""
+"""题库层：内置题库（data_bank/）+ K12 图谱题库（data_k12/）+ 用户自定义 + AI 生成，统一查询与抽题。"""
 import json
 import random
 import threading
 from pathlib import Path
 
 import edata
+import ek12
 
 # 内置题库目录（随仓库分发）
 BANK_DIR_NAME = "data_bank"
@@ -44,6 +45,7 @@ class QuestionBank:
     def __init__(self, app_dir: Path, store: "edata.Store"):
         self.app_dir = Path(app_dir)
         self.store = store
+        self.k12 = ek12.K12Bank(app_dir)
         self._builtin = []
         self._index = {}
         self.reload_builtin()
@@ -121,6 +123,8 @@ class QuestionBank:
     # ---------- 查询 ----------
     def all_questions(self, include_user=True):
         items = list(self._builtin)
+        if self.k12.available():
+            items.extend(self.k12.all_questions())
         if include_user:
             ids = {q["id"] for q in items}
             for q in self.user_questions():

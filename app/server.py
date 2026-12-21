@@ -25,14 +25,17 @@ from pathlib import Path
 
 import edata
 import ellm
+import epaper
 import eqbank
 import eqiz
 import core
+import ek12
 import fsrs
 
 APP_DIR = Path(__file__).resolve().parent
 DATA_DIR = APP_DIR / "data"
-VERSION = "2.0.3"
+VERSION = "3.0.0"
+K12_VERSION = "v2026.12.11 (cn-math-taxonomy)"
 DEFAULT_PORT = 3000
 
 STORE = edata.Store(DATA_DIR)
@@ -568,6 +571,60 @@ class Handler(SimpleHTTPRequestHandler):
                 cards = STORE.load(edata.F_CARDS, [])
                 self.send_json({"total": len(cards), "due": fsrs.due_count(cards),
                                 "algorithm": "FSRS-5 (py-fsrs 官方公式)"})
+            elif p == "/api/k12/meta":
+                self.send_json(BANK.k12.meta())
+            elif p == "/api/k12/topics":
+                items, total = BANK.k12.topics(
+                    subject=q.get("subject", ""),
+                    grade=int(q.get("grade") or 0),
+                    keyword=q.get("q", ""),
+                    limit=min(200, int(q.get("limit") or 80)),
+                    offset=int(q.get("offset") or 0))
+                self.send_json({"topics": items, "total": total})
+            elif p.startswith("/api/k12/topic/"):
+                tid = p.rsplit("/", 1)[-1]
+                detail = BANK.k12.topic_detail(tid)
+                if detail is None:
+                    self.send_json({"error": "知识点不存在"}, 404)
+                else:
+                    if q.get("graph"):
+                        detail["graph"] = BANK.k12.subgraph(
+                            tid, up=int(q.get("up") or 3), down=int(q.get("down") or 1))
+                    self.send_json(detail)
+            elif p.startswith("/api/k12/diagnose/"):
+                tid = p.rsplit("/", 1)[-1]
+                pack = BANK.k12.diagnose_pack(tid)
+                self.send_json(pack or {"error": "知识点不存在"}, 200 if pack else 404)
+            elif p == "/api/k12/questions":
+                items = BANK.k12.questions(
+                    subject=q.get("subject", ""),
+                    grade=int(q.get("grade") or 0),
+                    topic_id=q.get("topicId", ""),
+                    difficulty=int(q.get("difficulty") or 0),
+                    qtype=q.get("type", ""),
+                    keyword=q.get("q", ""),
+                    limit=min(50, int(q.get("limit") or 10)),
+                    seed=q.get("seed") or None)
+                self.send_json({"questions": items, "total": len(items)})
+            elif p == "/api/k12/search":
+                self.send_json(BANK.k12.search(q.get("kw", ""),
+                                               limit=min(30, int(q.get("limit") or 12))))
+            elif p == "/api/market":
+                self.send_json(self.market_payload())
+            elif p == "/api/papers":
+                papers = STORE.load(edata.F_PAPERS, [])
+                self.send_json({"papers": [epaper.paper_brief(x) for x in papers][::-1],
+                                "total": len(papers)})
+            elif p.startswith("/api/paper/"):
+                pid = p.rsplit("/", 1)[-1]
+                paper = next((x for x in STORE.load(edata.F_PAPERS, [])
+                              if x.get("id") == pid), None)
+                if paper is None:
+                    self.send_json({"error": "试卷不存在"}, 404)
+                elif q.get("render"):
+                    self.send_html(epaper.render_paper_html(paper))
+                else:
+                    self.send_json(paper)
             else:
                 self.send_json({"error": "未知接口", "path": p}, 404)
         except Exception as e:
@@ -628,6 +685,14 @@ class Handler(SimpleHTTPRequestHandler):
                 self.handle_generate_tool(body)
             elif p == "/api/questions/import":
                 self.handle_import_questions(body)
+            elif p == "/api/ai/generate-paper":
+                self.handle_ai_generate_paper(body)
+            elif p == "/api/paper/assemble":
+                self.handle_paper_assemble(body)
+            elif p == "/api/papers":
+                self.handle_save_paper(body)
+            elif p == "/api/paper/render":
+                self.handle_paper_render(body)
             elif p == "/api/profile":
                 self.handle_save_profile(body)
             elif p == "/api/analyze-file":
@@ -1078,6 +1143,154 @@ class Handler(SimpleHTTPRequestHandler):
         added, skipped = BANK.add_user_questions(items, source)
         self.send_json({"ok": True, "added": added, "skipped": skipped,
                         "total": len(BANK.all_questions())})
+
+    def handle_ai_generate_paper(self, body):
+        """AI 按蓝图生成整份试卷，返回 sections（未落库），供前端预览/保存。"""
+        title = str(body.get("title") or "AI 生成试卷").strip()
+        subject = str(body.get("subject") or "综合").strip()
+        stage = str(body.get("stage") or "通用").strip()
+        duration = _int(body.get("duration"), 90, 20, 300)
+        blueprint = epaper.normalize_blueprint(body.get("blueprint"), stage)
+        knowledge = str(body.get("knowledge") or "").strip()
+        difficulty = str(body.get("difficulty") or "中").strip()
+        prompt_parts = []
+        for sec in blueprint:
+            prompt_parts.append(epaper.ai_section_prompt(sec, subject, stage,
+                                                         knowledge, difficulty))
+        prompt = "\n\n".join(prompt_parts)
+        prompt += "\n\n全部输出为一个 JSON 对象，形如 {\"sections\":[{\"section\":...,\"type\":...,\"questions\":[...]}]}。不要代码块标记。"
+        ok, raw, used, errs = ellm.chat_chain(
+            provider_chain(), [{"role": "user", "content": prompt}],
+            temperature=0.4, timeout=240,
+            max_tokens=min(20000, 1200 + sum(s["count"] for s in blueprint) * 500))
+        if not ok:
+            self.send_json({"error": "AI 组卷失败：" + "；".join(errs[-3:])}, 502)
+            return
+        raw = raw.replace("```json", "").replace("```", "").strip()
+        m = re.search(r"\{.*\}", raw, flags=re.S)
+        try:
+            data = json.loads(m.group(0) if m else raw)
+        except json.JSONDecodeError:
+            self.send_json({"error": "模型返回无法解析为试卷 JSON，请减少题量或更换模型后重试",
+                            "raw": raw[:1500]}, 502)
+            return
+        sections = []
+        for s in data.get("sections", []):
+            qs = epaper.parse_ai_questions(json.dumps(s.get("questions", [])))
+            if qs:
+                sections.append({"section": str(s.get("section") or "大题"),
+                                 "type": str(s.get("type") or "选择题"),
+                                 "score": max(1, min(60, int(s.get("score") or 3))),
+                                 "questions": qs})
+        if not sections:
+            self.send_json({"error": "AI 未产出可用试卷，请重试", "raw": raw[:1500]}, 502)
+            return
+        meta = {"title": title, "subject": subject, "stage": stage,
+                "duration": duration, "created": edata.now_iso(),
+                "source": "AI 生成 ⚠️", "show_source": True,
+                "include_answers": bool(body.get("include_answers", True)),
+                "answer_card": bool(body.get("answer_card", True)),
+                "seal_line": bool(body.get("seal_line", True)),
+                "school": str(body.get("school") or "").strip()}
+        paper = {"id": epaper.make_paper_id(), "meta": meta, "sections": sections}
+        self.send_json({"ok": True, "paper": paper, "provider": used,
+                        "count": sum(len(s["questions"]) for s in sections),
+                        "score": sum(q.get("score", 0) for s in sections
+                                     for q in s["questions"])})
+
+    def handle_paper_assemble(self, body):
+        """从题库（含 K12）按蓝图抽题组卷，不落库。"""
+        title = str(body.get("title") or "题库抽取试卷").strip()
+        subject = str(body.get("subject") or "").strip()
+        stage = str(body.get("stage") or "").strip()
+        grade = int(body.get("grade") or 0)
+        seed = body.get("seed") or None
+        blueprint = epaper.normalize_blueprint(body.get("blueprint"), stage or "通用")
+        pool = BANK.all_questions()
+        if subject:
+            pool = [q for q in pool if q["subject"] == subject]
+        if stage:
+            pool = [q for q in pool if q["stage"] == stage]
+        sections, missing = epaper.assemble_from_bank(blueprint, pool, seed=seed)
+        meta = {"title": title, "subject": subject or "混合科目", "stage": stage or "混合学段",
+                "duration": _int(body.get("duration"), 90, 20, 300),
+                "created": edata.now_iso(), "source": "题库抽取",
+                "show_source": True, "include_answers": True,
+                "answer_card": True, "seal_line": True}
+        paper = {"id": epaper.make_paper_id(), "meta": meta, "sections": sections}
+        self.send_json({"ok": True, "paper": paper, "count":
+                        sum(len(s["questions"]) for s in sections),
+                        "score": sum(q.get("score", 0) for s in sections
+                                     for q in s["questions"]),
+                        "missing": missing})
+
+    def handle_save_paper(self, body):
+        """把生成/组装好的试卷落库（元数据 + HTML）。"""
+        paper = body.get("paper") or body
+        if not paper or not paper.get("sections"):
+            self.send_json({"error": "试卷内容为空"}, 400)
+            return
+        pid = paper.get("id") or epaper.make_paper_id()
+        paper["id"] = pid
+        html = epaper.render_paper_html(paper)
+        paper["html"] = html
+        paper["saved_at"] = edata.now_iso()
+        papers = STORE.load(edata.F_PAPERS, [])
+        papers = [p for p in papers if p.get("id") != pid]
+        papers.append(paper)
+        STORE.save(edata.F_PAPERS, papers)
+        self.send_json({"ok": True, "id": pid,
+                        "count": sum(len(s["questions"]) for s in paper["sections"]),
+                        "score": sum(q.get("score", 0) for s in paper["sections"]
+                                     for q in s["questions"])})
+
+    def market_payload(self):
+        """插件市场清单：免费模型 / 网盘搜索 / OCR 等，带分步安装指引。"""
+        installed = STORE.load(edata.F_MARKET, [])
+        inst_ids = {x.get("id") for x in installed if isinstance(x, dict)}
+        plugins = [
+            {"id": "free-llm-kilo", "name": "免费大模型（Kilo 网关）",
+             "desc": "无需 Key、无需登录，29+ 免费模型，主力通道，适合家长/老师直接用。",
+             "steps": ["设置→模型→选择 Kilo 匿名网关", "点击测试连接", "返回 AI 助手即可对话"],
+             "category": "model"},
+            {"id": "free-llm-pollinations", "name": "免费大模型（Pollinations）",
+             "desc": "无需 Key 备用池，每 IP 约 45 秒 1 次，作为 Kilo 兜底。",
+             "steps": ["设置→模型→选择 Pollinations 备用池", "测试连接", "启用"],
+             "category": "model"},
+            {"id": "custom-llm", "name": "自定义大模型 API",
+             "desc": "接入 DeepSeek / 豆包 / 通义千问等任意 OpenAI 兼容接口，用自己的积分/Key。",
+             "steps": ["获取模型平台 API Key 与 Base URL", "设置→模型→填写 Base URL/Key/Model", "保存并测试"],
+             "category": "model"},
+            {"id": "pan-search", "name": "网盘资源搜索",
+             "desc": "聚合 PanSeek/PanHub/PanSou/盘小子等，搜索网盘上的题库、课本、卷子资源。",
+             "steps": ["资料中枢→网盘搜索→输入关键词", "点开链接转存/下载", "导入题库做题"],
+             "category": "resource"},
+            {"id": "ocr-import", "name": "试卷/文档 OCR 导入",
+             "desc": "拍照/上传试卷图片，识别文字后送入出题或刷题流程。",
+             "steps": ["首页→学→上传图片/粘贴文本", "AI 校对并导入题库", "生成试卷或刷题"],
+             "category": "tool"},
+            {"id": "k12-taxonomy", "name": "K12 知识图谱（cn-math-taxonomy）",
+             "desc": "内置 13 学科 4422 知识点 + 17856 题，按课标逐条核对，非商业免费。",
+             "steps": ["搜题页面选择学段/科目", "点知识点看先修链与相关题", "加入刷题或组卷"],
+             "category": "data"},
+        ]
+        out = []
+        for pl in plugins:
+            out.append({**pl, "installed": pl["id"] in inst_ids})
+        return {"plugins": out, "total": len(out)}
+
+    def handle_paper_render(self, body):
+        """按 id 渲染已保存试卷的可打印 HTML。"""
+        pid = str(body.get("id") or "").strip()
+        if not pid:
+            self.send_json({"error": "id 必填"}, 400)
+            return
+        paper = next((x for x in STORE.load(edata.F_PAPERS, [])
+                      if x.get("id") == pid), None)
+        if not paper:
+            self.send_json({"error": "试卷不存在"}, 404)
+            return
+        self.send_html(epaper.render_paper_html(paper))
 
     # ---------- v2 统一内核：画像 / 资料 / 溯源出题 ----------
     def handle_save_profile(self, body):
