@@ -317,3 +317,70 @@ def paper_brief(paper):
         "score": sum(q.get("score", 0) for s in paper.get("sections", [])
                      for q in s.get("questions", [])),
     }
+
+
+# ------------------------------------------------------------------
+# 试卷模板识别与复用（老师上传原卷 → 提取版式蓝图 → 一键同款出新卷）
+# ------------------------------------------------------------------
+def template_prompt(text):
+    """让模型从原卷文本提取卷面结构。"""
+    return (
+        "你是试卷版式分析专家。分析下面这份试卷原文，提取卷面结构，"
+        "输出 JSON 对象（不要代码块标记）：\n"
+        "{\n"
+        '  "title_style": "卷首标题写法描述（如：学校+学年+学期+考试类型）",\n'
+        '  "sections": [\n'
+        '    {"section": "大题标题原文（如一、选择题）", "type": "选择题/填空题/判断题/解答题/其他", '
+        '"count": 题数, "score_each": 每题分值, "note": "该大题的特殊要求（如多选、选做题）"}\n'
+        '  ],\n'
+        '  "layout": {"seal_line": true/false, "columns": "single/double", "answer_space": true/false, '
+        '"answer_card": true/false, "include_answers": true/false},\n'
+        '  "duration_minutes": 考试时长分钟数（找不到写90）,\n'
+        '  "total_score": 总分\n'
+        "}\n\n试卷原文：\n" + str(text)[:9000]
+    )
+
+
+def parse_template(raw):
+    """解析模板 JSON，归一为可保存结构。"""
+    t = str(raw or "").strip()
+    t = re.sub(r"^```(?:json)?\s*|\s*```$", "", t, flags=re.S)
+    m = re.search(r"\{.*\}", t, flags=re.S)
+    try:
+        d = json.loads(m.group(0) if m else t)
+    except json.JSONDecodeError:
+        return None
+    secs = []
+    for i, sec in enumerate(d.get("sections") or []):
+        if not isinstance(sec, dict):
+            continue
+        label = str(sec.get("section") or "").strip() or f"第{i+1}大题"
+        secs.append({
+            "section": label,
+            "type": str(sec.get("type") or "解答题").strip(),
+            "count": max(1, min(40, int(sec.get("count") or 5))),
+            "score": max(1, min(60, int(sec.get("score_each") or sec.get("score") or 3))),
+            "note": str(sec.get("note") or "").strip(),
+        })
+    if not secs:
+        return None
+    layout = d.get("layout") or {}
+    return {
+        "title_style": str(d.get("title_style") or "").strip(),
+        "sections": secs,
+        "layout": {
+            "seal_line": bool(layout.get("seal_line", True)),
+            "columns": str(layout.get("columns") or "single"),
+            "answer_space": bool(layout.get("answer_space", True)),
+            "answer_card": bool(layout.get("answer_card", False)),
+            "include_answers": bool(layout.get("include_answers", True)),
+        },
+        "duration": int(d.get("duration_minutes") or 90),
+        "total_score": int(d.get("total_score") or sum(
+            x["count"] * x["score"] for x in secs)),
+    }
+
+
+def blueprint_from_template(tpl, stage="通用"):
+    """模板 → 组卷蓝图（sections 直接复用，label 保留原卷写法）。"""
+    return normalize_blueprint(tpl.get("sections") or [], stage)

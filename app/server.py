@@ -17,6 +17,7 @@ import re
 import socket
 import sys
 import threading
+import time
 import urllib.parse
 from datetime import datetime, timedelta
 from html import escape
@@ -615,6 +616,11 @@ class Handler(SimpleHTTPRequestHandler):
                                                limit=min(30, int(q.get("limit") or 12))))
             elif p == "/api/market":
                 self.send_json(self.market_payload())
+            elif p == "/api/templates":
+                tpls = STORE.load(edata.F_TEMPLATES, [])
+                self.send_json({"templates": tpls[::-1], "total": len(tpls)})
+            elif p == "/api/report":
+                self.handle_report(q)
             elif p == "/api/papers":
                 papers = STORE.load(edata.F_PAPERS, [])
                 self.send_json({"papers": [epaper.paper_brief(x) for x in papers][::-1],
@@ -697,6 +703,22 @@ class Handler(SimpleHTTPRequestHandler):
                 self.handle_save_paper(body)
             elif p == "/api/paper/render":
                 self.handle_paper_render(body)
+            elif p == "/api/paper/recognize-template":
+                self.handle_recognize_template(body)
+            elif p == "/api/templates":
+                self.handle_save_template(body)
+            elif p == "/api/templates/delete":
+                tid = str(body.get("id") or "").strip()
+                tpls = STORE.load(edata.F_TEMPLATES, [])
+                left = [x for x in tpls if x.get("id") != tid]
+                STORE.save(edata.F_TEMPLATES, left)
+                self.send_json({"ok": True, "deleted": len(tpls) - len(left)})
+            elif p == "/api/paper/from-template":
+                self.handle_paper_from_template(body)
+            elif p == "/api/ai/grade":
+                self.handle_ai_grade(body)
+            elif p == "/api/ai/search-solve":
+                self.handle_search_solve(body)
             elif p == "/api/profile":
                 self.handle_save_profile(body)
             elif p == "/api/analyze-file":
@@ -1247,6 +1269,277 @@ class Handler(SimpleHTTPRequestHandler):
                         "count": sum(len(s["questions"]) for s in paper["sections"]),
                         "score": sum(q.get("score", 0) for s in paper["sections"]
                                      for q in s["questions"])})
+
+    # ---------- 试卷模板识别 / 保存 / 复用 ----------
+    def handle_recognize_template(self, body):
+        """老师粘贴/OCR 原卷文本 → AI 提取卷面结构 → 返回模板（未落库）。"""
+        text = str(body.get("text") or "").strip()
+        if len(text) < 30:
+            self.send_json({"error": "原卷内容太短（至少 30 字），请粘贴完整试卷或先 OCR 识别图片"}, 400)
+            return
+        ok, raw, used, errs = ellm.chat_chain(
+            provider_chain(), [{"role": "user", "content": epaper.template_prompt(text)}],
+            temperature=0.2, timeout=180)
+        if not ok:
+            self.send_json({"error": "模板识别失败：" + "；".join(errs[-2:])}, 502)
+            return
+        tpl = epaper.parse_template(raw)
+        if not tpl:
+            self.send_json({"error": "无法从内容中解析出卷面结构，请确认粘贴的是完整试卷",
+                            "raw": raw[:800]}, 502)
+            return
+        tpl["id"] = f"tpl_{int(time.time() * 1000)}"
+        tpl["name"] = str(body.get("name") or "").strip() or (tpl.get("title_style") or "识别的试卷模板")[:30]
+        tpl["source_text"] = text[:2000]
+        tpl["created"] = edata.now_iso()
+        tpl["provider"] = used
+        self.send_json({"ok": True, "template": tpl})
+
+    def handle_save_template(self, body):
+        tpl = body.get("template") or {}
+        if not tpl or not tpl.get("sections"):
+            self.send_json({"error": "模板内容为空"}, 400)
+            return
+        tid = tpl.get("id") or f"tpl_{int(time.time() * 1000)}"
+        tpl["id"] = tid
+        tpl["saved_at"] = edata.now_iso()
+        tpls = STORE.load(edata.F_TEMPLATES, [])
+        tpls = [x for x in tpls if x.get("id") != tid]
+        tpls.append(tpl)
+        STORE.save(edata.F_TEMPLATES, tpls)
+        self.send_json({"ok": True, "id": tid, "total": len(tpls)})
+
+    def handle_paper_from_template(self, body):
+        """按已识别模板出同款新卷：source=bank 题库抽取 / ai 模型生成。"""
+        tid = str(body.get("id") or "").strip()
+        tpls = STORE.load(edata.F_TEMPLATES, [])
+        tpl = next((x for x in tpls if x.get("id") == tid), None)
+        if not tpl:
+            self.send_json({"error": "模板不存在"}, 404)
+            return
+        blueprint = epaper.blueprint_from_template(tpl, str(body.get("stage") or "通用"))
+        source = str(body.get("source") or "bank").strip()
+        title = str(body.get("title") or "").strip() or f"{tpl.get('name', '同款卷')}"
+        meta = {
+            "title": title,
+            "subject": str(body.get("subject") or "").strip(),
+            "stage": str(body.get("stage") or "").strip(),
+            "duration": tpl.get("duration") or 90,
+            "created": edata.now_iso(),
+            "source": f"模板组卷（{tpl.get('name', '')}）",
+            "template_id": tid,
+            "show_source": True,
+            "include_answers": bool((tpl.get("layout") or {}).get("include_answers", True)),
+            "answer_card": bool((tpl.get("layout") or {}).get("answer_card", False)),
+            "seal_line": bool((tpl.get("layout") or {}).get("seal_line", True)),
+            "school": str(body.get("school") or "").strip(),
+        }
+        if source == "bank":
+            subject = meta["subject"]
+            stage = meta["stage"]
+            pool = BANK.all_questions()
+            if subject:
+                pool = [q for q in pool if q["subject"] == subject]
+            if stage:
+                pool = [q for q in pool if q["stage"] == stage]
+            sections, missing = epaper.assemble_from_bank(blueprint, pool, seed=body.get("seed"))
+            if missing:
+                self.send_json({"ok": True, "paper": None, "sections": None,
+                                "missing": missing,
+                                "error": f"题库不足以填满模板（缺 {sum(m['need'] for m in missing)} 题），"
+                                         f"建议改用 AI 生成或降低题量"}, 200)
+                return
+            paper = {"id": epaper.make_paper_id(), "meta": meta, "sections": sections}
+            self.send_json({"ok": True, "paper": paper,
+                            "count": sum(len(x["questions"]) for x in sections),
+                            "score": sum(q.get("score", 0) for x in sections for q in x["questions"])})
+            return
+        # AI 生成
+        prompt_parts = [epaper.ai_section_prompt(sec, meta["subject"] or "综合",
+                                                 meta["stage"] or "通用",
+                                                 str(body.get("knowledge") or ""),
+                                                 str(body.get("difficulty") or ""))
+                        for sec in blueprint]
+        prompt = "\n\n".join(prompt_parts)
+        prompt += ("\n\n全部输出为一个 JSON 对象，形如 {\"sections\":[{\"section\":...,\"type\":...,"
+                   "\"questions\":[...]}]}。不要代码块标记。")
+        ok, raw, used, errs = ellm.chat_chain(
+            provider_chain(), [{"role": "user", "content": prompt}],
+            temperature=0.4, timeout=240,
+            max_tokens=min(20000, 1200 + sum(x["count"] for x in blueprint) * 500))
+        if not ok:
+            self.send_json({"error": "AI 组卷失败：" + "；".join(errs[-3:])}, 502)
+            return
+        raw = raw.replace("```json", "").replace("```", "").strip()
+        m = re.search(r"\{.*\}", raw, flags=re.S)
+        try:
+            data = json.loads(m.group(0) if m else raw)
+        except json.JSONDecodeError:
+            self.send_json({"error": "模型返回无法解析，请减少题量后重试", "raw": raw[:1200]}, 502)
+            return
+        sections = []
+        for sec in data.get("sections", []):
+            qs = epaper.parse_ai_questions(json.dumps(sec.get("questions", [])))
+            if qs:
+                sections.append({"section": str(sec.get("section") or "大题"),
+                                 "type": str(sec.get("type") or "选择题"),
+                                 "score": max(1, min(60, int(sec.get("score") or 3))),
+                                 "questions": qs})
+        if not sections:
+            self.send_json({"error": "AI 未产出可用试卷", "raw": raw[:1200]}, 502)
+            return
+        paper = {"id": epaper.make_paper_id(), "meta": meta, "sections": sections}
+        self.send_json({"ok": True, "paper": paper, "provider": used,
+                        "count": sum(len(x["questions"]) for x in sections),
+                        "score": sum(q.get("score", 0) for x in sections for q in x["questions"])})
+
+    # ---------- AI 批改 ----------
+    def handle_ai_grade(self, body):
+        """学生答案（文本）对照标准答案逐题批改。"""
+        answers = body.get("answers") or []
+        if not isinstance(answers, list) or not answers:
+            self.send_json({"error": "answers 为空，格式 [{question, student_answer, correct_answer, explanation}]"}, 400)
+            return
+        clean = []
+        for i, a in enumerate(answers[:60]):
+            if not isinstance(a, dict):
+                continue
+            clean.append({
+                "no": i + 1,
+                "question": str(a.get("question") or "")[:600],
+                "student_answer": str(a.get("student_answer") or "")[:300],
+                "correct_answer": str(a.get("correct_answer") or "")[:300],
+                "explanation": str(a.get("explanation") or "")[:400],
+            })
+        if not clean:
+            self.send_json({"error": "没有有效答案"}, 400)
+            return
+        prompt = (
+            "你是阅卷老师。逐题批改下面学生答案，判定对错并给分（每题满分按答案条数均摊为 1 分计）。\n"
+            "严格输出 JSON 对象（不要代码块）：{\"results\":[{\"no\":1,\"correct\":true/false,"
+            "\"partial\":0-100 给分百分比,\"comment\":\"一句话点评\"}],\"summary\":\"整体学情总结\"}\n"
+            "判定规则：选择题答案字母一致即对；填空题语义等价即可（如 2/3 与 0.667 视题目要求）；"
+            "解答题按关键步骤给部分分。\n\n题目：\n"
+            + json.dumps(clean, ensure_ascii=False)[:12000]
+        )
+        ok, raw, used, errs = ellm.chat_chain(
+            provider_chain(), [{"role": "user", "content": prompt}],
+            temperature=0.2, timeout=240,
+            max_tokens=min(12000, 400 + len(clean) * 200))
+        if not ok:
+            self.send_json({"error": "批改失败：" + "；".join(errs[-2:])}, 502)
+            return
+        raw = raw.replace("```json", "").replace("```", "").strip()
+        m = re.search(r"\{.*\}", raw, flags=re.S)
+        try:
+            d = json.loads(m.group(0) if m else raw)
+        except json.JSONDecodeError:
+            self.send_json({"error": "批改结果解析失败", "raw": raw[:1200]}, 502)
+            return
+        self.send_json({"ok": True, "results": d.get("results") or [],
+                        "summary": d.get("summary") or "", "provider": used})
+
+    # ---------- 搜题 + AI 解题 ----------
+    def handle_search_solve(self, body):
+        """先在题库/知识图谱搜原题，搜不到就 AI 现场解题。"""
+        text = str(body.get("text") or "").strip()
+        if not text:
+            self.send_json({"error": "题目内容为空"}, 400)
+            return
+        hits = BANK.k12.search(text, limit=5)
+        qhits = hits.get("questions") or []
+        if qhits:
+            best = qhits[0]
+            self.send_json({"ok": True, "mode": "bank", "question": best,
+                            "similar": qhits[1:], "topics": hits.get("topics") or []})
+            return
+        prompt = (
+            "学生发来一道题求解答。请：1) 判断题目完整性，缺条件就指出；2) 给出详细解题步骤"
+            "（分步、说清每一步依据）；3) 给出最终答案；4) 点出考查知识点与易错点。"
+            "语言通俗，适合中小学生。题目：\n" + text[:3000]
+        )
+        ok, raw, used, errs = ellm.chat_chain(
+            provider_chain(), [{"role": "user", "content": prompt}],
+            temperature=0.3, timeout=180)
+        if not ok:
+            self.send_json({"error": "解题失败：" + "；".join(errs[-2:])}, 502)
+            return
+        self.send_json({"ok": True, "mode": "ai", "solution": raw, "provider": used,
+                        "topics": hits.get("topics") or []})
+
+    # ---------- 学情报告（学生版 / 家长版） ----------
+    def handle_report(self, q):
+        for_role = str(q.get("role") or "student").strip()
+        stats = STORE.load(edata.F_STATS, {})
+        mistakes = STORE.load(edata.F_MISTAKES, [])
+        knowledge = STORE.load(edata.F_KNOWLEDGE, {})
+        cards = STORE.load(edata.F_CARDS, [])
+        checkin = STORE.load(edata.F_CHECKIN, [])
+        papers = STORE.load(edata.F_PAPERS, [])
+        total = stats.get("total", 0)
+        correct = stats.get("correct", 0)
+        acc = round(correct / total * 100, 1) if total else 0.0
+        pending = [m for m in mistakes if m.get("status") != "已消灭"]
+        today = edata.today()
+        due = [c for c in cards if c.get("due", today) <= today]
+        weak = sorted([(k, v) for k, v in knowledge.items()
+                       if isinstance(v, dict) and "prob" in v and v["prob"] < 0.6],
+                      key=lambda x: x[1]["prob"])[:5]
+        by_subject = stats.get("by_subject", {})
+        subj_rows = sorted(by_subject.items(),
+                           key=lambda x: -(x[1].get("correct", 0) / max(1, x[1].get("total", 1))))
+        report = {
+            "role": for_role,
+            "generated": edata.now_iso(),
+            "total_answered": total, "correct": correct, "accuracy": acc,
+            "open_mistakes": len(pending),
+            "due_reviews": len(due),
+            "total_cards": len(cards),
+            "checkin_days": len(set(checkin)) if isinstance(checkin, list) else 0,
+            "papers_saved": len(papers),
+            "weak_points": [{"name": k, "mastery": round(v.get("prob", 0) * 100)}
+                            for k, v in weak],
+            "subjects": [{"name": k, "total": v.get("total", 0),
+                          "accuracy": round(v.get("correct", 0) / max(1, v.get("total", 1)) * 100, 1)}
+                         for k, v in subj_rows[:10]],
+        }
+        if for_role == "parent":
+            report["parent_brief"] = self._parent_brief(report)
+        else:
+            report["student_tips"] = self._student_tips(report)
+        self.send_json(report)
+
+    @staticmethod
+    def _parent_brief(r):
+        tips = []
+        if r["total_answered"] == 0:
+            tips.append("孩子还没有开始刷题，先一起完成一次入门测评，摸清水平。")
+        elif r["accuracy"] < 60:
+            tips.append(f"近期正确率 {r['accuracy']}%，偏低。建议先补薄弱知识点，而不是盲目加量。")
+        elif r["accuracy"] < 80:
+            tips.append(f"正确率 {r['accuracy']}%，中等。错题本里有 {r['open_mistakes']} 道待消灭错题，每周清一次。")
+        else:
+            tips.append(f"正确率 {r['accuracy']}%，状态不错，可以适当上强度做真题模拟。")
+        if r["due_reviews"] > 0:
+            tips.append(f"今天有 {r['due_reviews']} 张复习卡到期，提醒孩子先复习再学新内容。")
+        if r["weak_points"]:
+            names = "、".join(w["name"] for w in r["weak_points"][:3])
+            tips.append(f"薄弱点：{names}。这些点不补，后面的内容会越学越吃力。")
+        tips.append("建议固定每天的学习时间，比周末突击效果好得多。")
+        return tips
+
+    @staticmethod
+    def _student_tips(r):
+        tips = []
+        if r["weak_points"]:
+            tips.append("优先补这些薄弱点：" + "、".join(w["name"] for w in r["weak_points"][:3]))
+        if r["open_mistakes"] > 5:
+            tips.append(f"错题本积压 {r['open_mistakes']} 道，先消灭错题再刷新题，否则旧的还会错。")
+        if r["due_reviews"]:
+            tips.append(f"有 {r['due_reviews']} 张到期复习卡，按记忆曲线复习比预习新课划算。")
+        if r["accuracy"] >= 80 and r["total_answered"] >= 50:
+            tips.append("正确率稳定，可以开始限时训练，把会做的题做快。")
+        return tips or ["数据还少，先坚持刷题三天，报告会自动给出针对性建议。"]
 
     def market_payload(self):
         """插件市场清单：免费模型 / 网盘搜索 / OCR 等，带分步安装指引。"""

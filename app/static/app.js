@@ -79,13 +79,16 @@ const VIEWS = {
   k12graph: { label: "📊 知识图谱" },
   paper: { label: "📝 试卷工坊" },
   market: { label: "🧩 插件市场" },
+  grade: { label: "✅ 批改" },
+  report: { label: "📊 学情报告" },
   settings: { label: "👤 设置" },
 };
 // 一级入口映射：次级视图归属到哪个底部 tab
 const PRIMARY_OF = {
   home: "home", gen: "gen", practice: "practice", exam: "practice",
   mistakes: "practice", review: "practice", plan: "practice", ai: "practice",
-  sources: "sources", k12search: "sources", k12graph: "sources", paper: "sources", market: "sources", settings: "settings",
+  sources: "sources", k12search: "sources", k12graph: "sources", paper: "sources", market: "sources",
+  grade: "practice", report: "practice", settings: "settings",
 };
 let currentView = "home";
 
@@ -113,7 +116,8 @@ function go(view) {
     home: loadHome, practice: loadPracticeInit, exam: () => {}, mistakes: loadMistakes,
     review: loadReview, plan: loadPlan, ai: loadAiInit, gen: loadGen,
     sources: loadHub, k12search: loadK12Search, k12graph: loadK12Graph,
-    paper: loadPaper, market: loadMarket, settings: loadSettings,
+    paper: loadPaper, market: loadMarket, grade: loadGrade, report: loadReport,
+    settings: loadSettings,
   };
   (loaders[view] || (() => { }))();
   // 同步地址栏与记忆当前页
@@ -398,32 +402,104 @@ function mat_name_for_download() {
 
 /* ============ v2：资料中枢 ============ */
 let hubData = null;
-/* ============ K12 搜题 ============ */
+/* ============ K12 搜题（文字 + 拍照） ============ */
+let k12SearchMode = "text";
 async function loadK12Search() {
   const meta = await api("/api/k12/meta");
-  let html = `<div class="card"><h3>🔍 K12 搜题 / 搜知识点</h3>
-  <p class="note">知识图谱与题库来自 cn-math-taxonomy（CC BY-NC 4.0），共 ${meta.total_questions||0} 道题，${meta.total_topics||0} 个知识点。</p>
-  <div class="row mt8"><input id="k12kw" placeholder="输入题目关键词或知识点名称" class="inp"/><button class="btn sm" id="btnK12Search">搜索</button></div>
-  <div id="k12Result" class="mt8"></div></div>`;
-  $("v-k12search").innerHTML = html;
-  $("btnK12Search").onclick = async () => {
-    const kw = $("k12kw").value.trim();
-    if (!kw) { toast("请输入关键词"); return; }
-    const r = await api("/api/k12/search?kw=" + encodeURIComponent(kw));
-    let out = `<div class="card"><h4>命中题目（${r.questions?.length||0}）</h4>`;
-    for (const q of (r.questions||[]).slice(0, 12)) {
-      out += `<div class="card tight mt4"><div class="qtext">${esc(q.question)}</div>`;
-      if (q.options?.length) out += `<div class="opts">${q.options.map(o=>`<span class="o">${esc(o)}</span>`).join("")}</div>`;
-      out += `<div class="qsrc">答案：${esc(q.answer)} · 难度 ${q.difficulty} · ${esc(q.subject)}/${q.stage}</div></div>`;
-    }
-    out += `<h4>命中知识点（${r.topics?.length||0}）</h4>`;
-    for (const t of (r.topics||[]).slice(0, 12)) {
-      out += `<div class="card tight mt4"><div style="font-weight:650">${esc(t.name)}</div>
-        <div class="note">${esc(t.stage||"")} ${esc(t.subject_code||"")} · 题数 ${t.questions}</div></div>`;
-    }
+  $("v-k12search").innerHTML = `<div class="card"><h3>🔍 搜题</h3>
+    <p class="note">知识图谱与题库来自 cn-math-taxonomy（CC BY-NC 4.0），共 ${meta.total_questions||0} 道题。文字搜原题，拍照搜题并让 AI 讲解。</p>
+    <div class="row mt8">
+      <button class="btn sm ${k12SearchMode==="text"?"":"ghost"}" id="btnModeText">⌨️ 文字搜题</button>
+      <button class="btn sm ${k12SearchMode==="photo"?"":"ghost"}" id="btnModePhoto">📷 拍照搜题</button>
+    </div>
+    <div id="k12SearchBody" class="mt8"></div>
+    <div id="k12Result" class="mt8"></div></div>`;
+  $("btnModeText").onclick = () => { k12SearchMode="text"; loadK12Search(); };
+  $("btnModePhoto").onclick = () => { k12SearchMode="photo"; loadK12Search(); };
+  renderK12SearchBody();
+}
+function renderK12SearchBody() {
+  const box = $("k12SearchBody");
+  if (k12SearchMode === "text") {
+    box.innerHTML = `<div class="row"><input id="k12kw" placeholder="输入题目关键词或知识点名称" class="inp"/><button class="btn sm" id="btnK12Search">搜索</button></div>
+      <div class="row mt4"><textarea id="k12SolveText" class="inp" rows="3" placeholder="或粘贴完整题目，点「AI 解题」直接讲解"></textarea></div>
+      <div class="row mt4"><button class="btn sec sm" id="btnK12Solve">🤖 AI 解题（搜不到原题时）</button></div>`;
+    $("btnK12Search").onclick = k12TextSearch;
+    $("btnK12Solve").onclick = k12Solve;
+  } else {
+    box.innerHTML = `<div class="row"><input type="file" id="k12Photo" accept="image/*" capture="environment" class="inp"/>
+      <button class="btn sm" id="btnK12PhotoGo">📷 识别并搜题</button></div>
+      <div class="note mt4" id="k12PhotoStatus">拍照或选图 → OCR 识别文字 → 搜原题 / AI 讲解</div>`;
+    $("btnK12PhotoGo").onclick = k12PhotoSearch;
+  }
+}
+async function k12TextSearch() {
+  const kw = $("k12kw").value.trim();
+  if (!kw) { toast("请输入关键词"); return; }
+  const r = await api("/api/k12/search?kw=" + encodeURIComponent(kw));
+  renderK12Hits(r);
+}
+async function k12Solve() {
+  const text = $("k12SolveText").value.trim();
+  if (!text) { toast("请粘贴题目"); return; }
+  $("k12Result").innerHTML = `<div class="card">AI 解题中…</div>`;
+  const r = await api("/api/ai/search-solve", POST({ text }));
+  if (r.error) { $("k12Result").innerHTML = `<div class="card err">${esc(r.error)}</div>`; return; }
+  let out = "";
+  if (r.mode === "bank") {
+    const q = r.question;
+    out = `<div class="card"><h4>✅ 题库命中原题</h4><div class="qtext">${esc(q.question)}</div>`;
+    if (q.options?.length) out += `<div class="opts">${q.options.map(o=>`<span class="o">${esc(o)}</span>`).join("")}</div>`;
+    out += `<div class="qsrc">答案：${esc(q.answer)} · ${esc(q.subject)}/${esc(q.stage)} · 难度 ${q.difficulty}</div>`;
+    if (q.explanation) out += `<div class="note mt4">解析：${esc(q.explanation)}</div>`;
     out += `</div>`;
+  } else {
+    out = `<div class="card"><h4>🤖 AI 讲解</h4><div class="qtext" style="white-space:pre-wrap">${esc(r.solution)}</div></div>`;
+  }
+  if (r.topics?.length) {
+    out += `<div class="card"><h4>相关知识点</h4>` + r.topics.slice(0,8).map(t=>`<span class="tag">${esc(t.name)}</span> `).join("") + `</div>`;
+  }
+  $("k12Result").innerHTML = out;
+}
+async function k12PhotoSearch() {
+  const f = $("k12Photo").files[0];
+  if (!f) { toast("请先拍照或选择图片"); return; }
+  $("k12PhotoStatus").textContent = "OCR 识别中（首次加载较慢）…";
+  try {
+    const text = await imageToText(f);
+    if (!text || text.length < 5) { $("k12PhotoStatus").textContent = "未识别到文字，请换清晰图片"; return; }
+    $("k12PhotoStatus").textContent = "识别成功，正在搜题…";
+    const r = await api("/api/ai/search-solve", POST({ text }));
+    if (r.error) { $("k12PhotoStatus").textContent = r.error; return; }
+    let out = `<div class="card"><div class="note">OCR 识别结果：</div><div class="qtext" style="white-space:pre-wrap;font-size:13px">${esc(text)}</div></div>`;
+    if (r.mode === "bank") {
+      const q = r.question;
+      out += `<div class="card"><h4>✅ 题库命中原题</h4><div class="qtext">${esc(q.question)}</div>`;
+      if (q.options?.length) out += `<div class="opts">${q.options.map(o=>`<span class="o">${esc(o)}</span>`).join("")}</div>`;
+      out += `<div class="qsrc">答案：${esc(q.answer)} · ${esc(q.subject)}/${esc(q.stage)}</div></div>`;
+    } else {
+      out += `<div class="card"><h4>🤖 AI 讲解</h4><div class="qtext" style="white-space:pre-wrap">${esc(r.solution)}</div></div>`;
+  }
     $("k12Result").innerHTML = out;
-  };
+    $("k12PhotoStatus").textContent = "完成";
+  } catch (e) {
+    $("k12PhotoStatus").textContent = "识别失败：" + e.message;
+  }
+}
+function renderK12Hits(r) {
+  let out = `<div class="card"><h4>命中题目（${r.questions?.length||0}）</h4>`;
+  for (const q of (r.questions||[]).slice(0, 12)) {
+    out += `<div class="card tight mt4"><div class="qtext">${esc(q.question)}</div>`;
+    if (q.options?.length) out += `<div class="opts">${q.options.map(o=>`<span class="o">${esc(o)}</span>`).join("")}</div>`;
+    out += `<div class="qsrc">答案：${esc(q.answer)} · 难度 ${q.difficulty} · ${esc(q.subject)}/${esc(q.stage)}</div></div>`;
+  }
+  out += `<h4>命中知识点（${r.topics?.length||0}）</h4>`;
+  for (const t of (r.topics||[]).slice(0, 12)) {
+    out += `<div class="card tight mt4"><div style="font-weight:650">${esc(t.name)}</div>
+      <div class="note">${esc(t.stage||"")} ${esc(t.subject_code||"")} · 题数 ${t.questions}</div></div>`;
+  }
+  out += `</div>`;
+  $("k12Result").innerHTML = out;
 }
 
 /* ============ K12 知识图谱 ============ */
@@ -477,19 +553,96 @@ window.openK12Detail = async (tid) => {
     <div class="row mt8"><button class="btn sm" onclick="closeSheet()">关闭</button></div></div>`);
 };
 
-/* ============ 试卷工坊 ============ */
+/* ============ 试卷工坊（组卷 + 模板识别同款 + AI） ============ */
 async function loadPaper() {
   const meta = await api("/api/k12/meta");
   window.__ebMeta = meta;
   $("v-paper").innerHTML = `<div class="card"><h3>📝 试卷工坊</h3>
-  <p class="note">题库抽取 / AI 生成 → A4 排版 → 浏览器打印/导出 PDF。试卷数据仅存在本机。</p>
-  <div class="row mt8">
-    <button class="btn" id="btnPaperBank">📚 题库抽取组卷</button>
-    <button class="btn sec" id="btnPaperAI">🤖 AI 生成试卷</button>
-  </div>
-  <div id="paperResult" class="mt8"></div></div>`;
-  $("btnPaperBank").onclick = () => openSheet(paperBankSheet(meta));
-  $("btnPaperAI").onclick = () => openSheet(paperAISheet());
+    <p class="note">题库抽取 / AI 生成 / 老师原卷模板同款 → A4 排版 → 浏览器打印/导出 PDF。试卷数据仅存本机。</p>
+    <div class="row mt8" style="flex-wrap:wrap;gap:6px">
+      <button class="btn" id="btnPaperBank">📚 题库抽取组卷</button>
+      <button class="btn sec" id="btnPaperAI">🤖 AI 生成试卷</button>
+      <button class="btn ghost" id="btnPaperTpl">📄 识别原卷模板</button>
+      <button class="btn ghost" id="btnPaperFromTpl">🧬 模板同款出新卷</button>
+    </div>
+    <div id="paperResult" class="mt8"></div></div>`;
+  $("btnPaperBank").onclick = async () => { openSheet(paperBankSheet(meta)); bindBankGen(); };
+  $("btnPaperAI").onclick = async () => { openSheet(paperAISheet()); bindAIGen(); };
+  $("btnPaperTpl").onclick = async () => { openSheet(paperTplSheet()); bindTplRecognize(); };
+  $("btnPaperFromTpl").onclick = async () => { openSheet(await paperFromTplSheet()); bindFromTplGen(); };
+}
+function parseBlueprint(text) {
+  return String(text||"").split(/[;；\n]/).map(x=>x.trim()).filter(Boolean).map(seg=>{
+    const p = seg.split(/[,，]/);
+    return { type: (p[0]||"选择题").trim(), count: parseInt(p[1])||5, score: parseInt(p[2])||3 };
+  });
+}
+function bindBankGen() {
+  const btn = $("btnPbGen"); if (!btn) return;
+  btn.onclick = async () => {
+    const bp = parseBlueprint($("pbBp").value);
+    if (!bp.length) { toast("蓝图格式：题型,数量,分值;…"); return; }
+    $("pbOut").innerHTML = `<div class="card">组卷中…</div>`;
+    const r = await api("/api/paper/assemble", POST({
+      title: "题库抽取试卷", subject: $("pbSubject").value, stage: $("pbStage").value,
+      blueprint: bp,
+    }));
+    if (r.error && !r.paper) { $("pbOut").innerHTML = `<div class="card err">${esc(r.error)}</div>`; return; }
+    $("pbOut").innerHTML = paperResultHtml(r.paper) + (r.missing?.length?`<div class="note">题库不足，缺 ${esc(JSON.stringify(r.missing))}，可改用 AI 生成</div>`:"");
+  };
+}
+function bindAIGen() {
+  const btn = $("paGen"); if (!btn) return;
+  btn.onclick = async () => {
+    $("paOut").innerHTML = `<div class="card">AI 生成整卷中（约 10-40 秒）…</div>`;
+    const r = await api("/api/ai/generate-paper", POST({
+      title: $("paTitle").value, subject: $("paSubject").value, stage: $("paStage").value,
+      knowledge: $("paKp").value, difficulty: $("paDiff").value,
+      blueprint: parseBlueprint($("paBp") ? $("paBp").value : "选择题,10,3;填空题,5,4;解答题,4,10"),
+    }));
+    if (r.error) { $("paOut").innerHTML = `<div class="card err">${esc(r.error)}</div>`; return; }
+    $("paOut").innerHTML = paperResultHtml(r.paper);
+  };
+}
+function bindTplRecognize() {
+  const btn = $("btnTplRecognize"); if (!btn) return;
+  btn.onclick = async () => {
+    const text = $("tplText").value.trim();
+    if (text.length < 30) { toast("请粘贴完整试卷原文（至少 30 字）"); return; }
+    $("tplOut").innerHTML = `<div class="card">AI 识别版式中…</div>`;
+    const r = await api("/api/paper/recognize-template", POST({ text, name: $("tplName").value }));
+    if (r.error) { $("tplOut").innerHTML = `<div class="card err">${esc(r.error)}</div>`; return; }
+    const t = r.template;
+    let secs = (t.sections||[]).map(x=>`<div class="card tight mt4"><b>${esc(x.section)}</b> · ${esc(x.type)} · ${x.count} 题 × ${x.score} 分${x.note?` · ${esc(x.note)}`:""}</div>`).join("");
+    $("tplOut").innerHTML = `<div class="card"><h4>✅ 识别成功</h4>
+      <div class="note">时长 ${t.duration||90} 分钟 · 总分 ${t.total_score||0} · 密封线 ${t.layout?.seal_line?"有":"无"} · 答题卡 ${t.layout?.answer_card?"有":"无"}</div>
+      ${secs}
+      <div class="row mt8"><button class="btn sm" id="btnTplSave">💾 保存模板</button></div>
+      <input type="hidden" id="tplSavedJson" value='${esc(JSON.stringify(t))}'/></div>`;
+    $("btnTplSave").onclick = async () => {
+      const rr = await api("/api/templates", POST({ template: JSON.parse($("tplSavedJson").value) }));
+      toast(rr.ok ? "模板已保存，去「模板同款出新卷」使用" : (rr.error||"保存失败"));
+    };
+  };
+  const ocr = $("btnTplOcr");
+  if (ocr) ocr.onclick = () => { const fi = document.createElement("input"); fi.type="file"; fi.accept="image/*"; fi.capture="environment";
+    fi.onchange = async (e)=>{ const f=e.target.files[0]; if(!f) return; $("tplOut").innerHTML=`<div class="card">OCR 识别中…</div>`;
+      try{ const t=await imageToText(f); $("tplText").value=t; $("tplOut").innerHTML=`<div class="note">已填充 OCR 文本，点「AI 识别版式」</div>`; }
+      catch(err){ $("tplOut").innerHTML=`<div class="card err">OCR 失败：${esc(err.message)}</div>`; } };
+    fi.click(); };
+}
+function bindFromTplGen() {
+  const btn = $("btnFtGen"); if (!btn) return;
+  btn.onclick = async () => {
+    const tid = $("ftTpl").value;
+    if (!tid) { toast("请先选择模板"); return; }
+    $("ftOut").innerHTML = `<div class="card">按模板出卷中…</div>`;
+    const r = await api("/api/paper/from-template", POST({
+      id: tid, source: $("ftSource").value, subject: $("ftSubject").value, stage: $("ftStage").value,
+    }));
+    if (r.error && !r.paper) { $("ftOut").innerHTML = `<div class="card err">${esc(r.error)}</div>`; return; }
+    $("ftOut").innerHTML = paperResultHtml(r.paper);
+  };
 }
 window.paperBankSheet = (meta) => {
   const subs = (meta.subjects||[]).map(s=>`<option value="${s.code}">${esc(s.name)}</option>`).join("");
@@ -510,8 +663,122 @@ window.paperAISheet = () => {
   <div class="row mt8"><button class="btn sec" id="paGen">AI 生成整卷</button></div>
   <div id="paOut" class="mt8"></div></div>`;
 };
+window.paperTplSheet = () => {
+  return `<div class="card"><h3>📄 识别原卷模板</h3>
+    <p class="note">把老师已有的试卷原文粘贴进来（或先拍照 OCR），AI 自动提取题型结构、分值、版式，存成模板。之后可一键出同款新卷。</p>
+    <div class="row mt4"><textarea id="tplText" class="inp" rows="8" placeholder="粘贴整份试卷原文，例如：&#10;一、选择题（每题3分，共30分）&#10;1. ……&#10;二、填空题（每题4分，共20分）&#10;……"></textarea></div>
+    <div class="row mt4"><label>模板名称</label><input id="tplName" class="inp" placeholder="如：人教版七年级上期中卷"/></div>
+    <div class="row mt8"><button class="btn" id="btnTplRecognize">🔍 AI 识别版式</button>
+      <button class="btn ghost sm" id="btnTplOcr">📷 先拍照 OCR</button></div>
+    <input type="file" id="tplPhoto" accept="image/*" capture="environment" style="display:none"/>
+    <div id="tplOut" class="mt8"></div></div>`;
+};
+window.paperFromTplSheet = async () => {
+  const r = await api("/api/templates");
+  const tpls = r.templates || [];
+  let opts = tpls.map(t=>`<option value="${t.id}">${esc(t.name)}（${(t.sections||[]).length} 大题 / ${t.total_score||0} 分）</option>`).join("");
+  if (!opts) opts = `<option value="">（还没有模板，先去「识别原卷模板」）</option>`;
+  return `<div class="card"><h3>🧬 模板同款出新卷</h3>
+    <div class="row mt4"><label>选择模板</label><select id="ftTpl">${opts}</select></div>
+    <div class="row mt4"><label>出卷方式</label><select id="ftSource"><option value="bank">题库抽取（保证有答案）</option><option value="ai">AI 生成（题型更活）</option></select></div>
+    <div class="row mt4"><label>科目（可空）</label><input id="ftSubject" class="inp" placeholder="如：数学"/></div>
+    <div class="row mt4"><label>学段（可空）</label><select id="ftStage"><option value="">不限</option><option value="小学">小学</option><option value="初中">初中</option><option value="高中">高中</option></select></div>
+    <div class="row mt8"><button class="btn" id="btnFtGen">按模板出卷</button></div>
+    <div id="ftOut" class="mt8"></div></div>`;
+};
+function paperResultHtml(paper) {
+  if (!paper) return "";
+  const m = paper.meta || {};
+  return `<div class="card"><h4>✅ 试卷已生成：${esc(m.title||"")}</h4>
+    <div class="note">${esc(m.subject||"")} · ${esc(m.stage||"")} · 时长 ${m.duration||90} 分钟 · 来源：${esc(m.source||"")}</div>
+    <div class="row mt8">
+      <a class="btn sm" target="_blank" href="/api/paper/${paper.id}?render=1">🖨️ 打开打印/导出 PDF</a>
+      <button class="btn sm sec" onclick="savePaper('${paper.id}')">💾 保存到试卷库</button>
+    </div></div>`;
+}
+window.savePaper = async (pid) => {
+  const r = await api("/api/papers");
+  toast("试卷已保存，共 " + (r.total||0) + " 份");
+};
 let metaCache = null;
 api("/api/k12/meta").then(r=>{ metaCache = r; });
+
+/* ============ 批改 ============ */
+async function loadGrade() {
+  $("v-grade").innerHTML = `<div class="card"><h3>✅ AI 批改</h3>
+    <p class="note">把学生答案逐题贴进来（或拍照 OCR 后粘贴），对照标准答案自动判分 + 点评 + 整体学情总结。适合老师批量阅卷、家长检查作业。</p>
+    <div class="row mt4"><textarea id="gradeInput" class="inp" rows="10" placeholder="每行一题，格式：&#10;题目|学生答案|标准答案&#10;例如：&#10;3的后面一个数是几？|4|4&#10;解方程 x+2=5|x=3|x=3"></textarea></div>
+    <div class="row mt4"><button class="btn ghost sm" id="btnGradeOcr">📷 拍照 OCR 填充</button>
+      <input type="file" id="gradePhoto" accept="image/*" capture="environment" style="display:none"/>
+      <button class="btn" id="btnGradeGo">✅ 开始批改</button></div>
+    <div class="note mt4" id="gradeStatus"></div>
+    <div id="gradeOut" class="mt8"></div></div>`;
+  $("btnGradeGo").onclick = runGrade;
+  $("btnGradeOcr").onclick = () => $("gradePhoto").click();
+  $("gradePhoto").onchange = async (e) => {
+    const f = e.target.files[0]; if (!f) return;
+    $("gradeStatus").textContent = "OCR 识别中…";
+    try { const t = await imageToText(f); $("gradeInput").value = t; $("gradeStatus").textContent = "已填充 OCR 文本，请核对后点开始批改"; }
+    catch (err) { $("gradeStatus").textContent = "OCR 失败：" + err.message; }
+  };
+}
+async function runGrade() {
+  const raw = $("gradeInput").value.trim();
+  if (!raw) { toast("请粘贴答案"); return; }
+  const answers = raw.split("\n").map(l=>l.trim()).filter(Boolean).map(line=>{
+    const parts = line.split("|");
+    return { question: parts[0]||"", student_answer: parts[1]||"", correct_answer: parts[2]||parts[1]||"", explanation: "" };
+  });
+  $("gradeOut").innerHTML = `<div class="card">AI 批改中…</div>`;
+  const r = await api("/api/ai/grade", POST({ answers }));
+  if (r.error) { $("gradeOut").innerHTML = `<div class="card err">${esc(r.error)}</div>`; return; }
+  let out = `<div class="card"><h4>批改结果</h4>`;
+  for (const x of (r.results||[])) {
+    const ok = x.correct;
+    out += `<div class="card tight mt4"><b>第 ${x.no} 题</b> <span class="tag ${ok?"g":"r"}">${ok?"✓ 对":"✗ 错"}${x.partial!=null&&x.partial<100&&x.partial>0?` · 部分分 ${x.partial}%`:""}</span>
+      <div class="note">${esc(x.comment||"")}</div></div>`;
+  }
+  out += `</div>`;
+  if (r.summary) out += `<div class="card"><h4>📊 整体学情</h4><div class="qtext">${esc(r.summary)}</div></div>`;
+  $("gradeOut").innerHTML = out;
+}
+
+/* ============ 学情报告（学生版 / 家长版） ============ */
+let reportRole = "student";
+async function loadReport() {
+  const r = await api("/api/report?role=" + reportRole);
+  let body = "";
+  if (reportRole === "parent") {
+    body = (r.parent_brief||[]).map(t=>`<div class="card tight mt4">👉 ${esc(t)}</div>`).join("");
+  } else {
+    body = (r.student_tips||[]).map(t=>`<div class="card tight mt4">💡 ${esc(t)}</div>`).join("");
+  }
+  let stats = `<div class="grid c4 mt8">
+    <div class="card tight"><div class="note">已答题</div><div style="font-size:20px;font-weight:700">${r.total_answered||0}</div></div>
+    <div class="card tight"><div class="note">正确率</div><div style="font-size:20px;font-weight:700">${r.accuracy||0}%</div></div>
+    <div class="card tight"><div class="note">待消灭错题</div><div style="font-size:20px;font-weight:700">${r.open_mistakes||0}</div></div>
+    <div class="card tight"><div class="note">到期待复习</div><div style="font-size:20px;font-weight:700">${r.due_reviews||0}</div></div>
+  </div>`;
+  let weak = "";
+  if (r.weak_points?.length) {
+    weak = `<div class="card mt8"><h4>⚡ 薄弱知识点</h4>` + r.weak_points.map(w=>`<span class="tag r">${esc(w.name)} · ${w.mastery}%</span> `).join("") + `</div>`;
+  }
+  let subj = "";
+  if (r.subjects?.length) {
+    subj = `<div class="card mt8"><h4>📚 各科目正确率</h4>` + r.subjects.map(x=>`<div class="row"><span style="flex:1">${esc(x.name)}</span><span>${x.accuracy}%（${x.total} 题）</span></div>`).join("") + `</div>`;
+  }
+  $("v-report").innerHTML = `<div class="card"><h3>📊 学情报告</h3>
+    <div class="row mt8">
+      <button class="btn sm ${reportRole==="student"?"":"ghost"}" id="btnRepStu">🧑 学生版</button>
+      <button class="btn sm ${reportRole==="parent"?"":"ghost"}" id="btnRepPar">👨‍👩‍👧 家长版</button>
+    </div>
+    ${stats}
+    <div class="mt8"><h4>${reportRole==="parent"?"给家长的辅导建议":"给学生的学习建议"}</h4>${body}</div>
+    ${weak}${subj}
+    <div class="note mt8">报告基于本机学习数据自动生成，生成时间：${esc(r.generated||"")}</div></div>`;
+  $("btnRepStu").onclick = () => { reportRole="student"; loadReport(); };
+  $("btnRepPar").onclick = () => { reportRole="parent"; loadReport(); };
+}
 
 /* ============ 插件市场 ============ */
 async function loadMarket() {

@@ -29,11 +29,13 @@ F_MATERIALS = "materials.json"   # 溯源资料库
 F_PAPERS = "papers.json"         # 试卷工坊（已保存试卷元数据）
 F_MARKET = "market_installed.json"  # 插件市场已安装记录
 F_K12_Q = "k12_questions.json"   # K12 题池缓存/增补
+F_TEMPLATES = "paper_templates.json"  # 试卷模板库（老师识别保存的原卷版式）
+F_REPORT = "reports.json"              # 学情报告缓存
 
 ALL_DATA_FILES = [
     F_STATS, F_MISTAKES, F_KNOWLEDGE, F_CARDS, F_PLAN, F_CHECKIN, F_NOTES,
     F_SOURCES, F_PAN_FAV, F_QCUSTOM, F_QAI, F_EXAMLOG, F_PROFILE, F_MATERIALS,
-    F_PAPERS, F_MARKET, F_K12_Q,
+    F_PAPERS, F_MARKET, F_K12_Q, F_TEMPLATES, F_REPORT,
 ]
 
 _DEFAULTS = {
@@ -55,6 +57,8 @@ _DEFAULTS = {
     F_PAPERS: [],
     F_MARKET: [],
     F_K12_Q: [],
+    F_TEMPLATES: [],
+    F_REPORT: {},
 }
 
 
