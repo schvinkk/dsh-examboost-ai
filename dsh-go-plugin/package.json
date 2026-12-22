@@ -66,6 +66,22 @@
             "en": "K12 prereq"
           },
           "icon": "graph"
+        },
+        {
+          "id": "eb-paper-template",
+          "label": {
+            "zh": "识别试卷模板",
+            "en": "Exam template"
+          },
+          "icon": "document"
+        },
+        {
+          "id": "eb-grade",
+          "label": {
+            "zh": "AI批改",
+            "en": "Grade"
+          },
+          "icon": "check"
         }
       ],
       "message.actions": [

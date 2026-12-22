@@ -556,7 +556,28 @@ window.openK12Detail = async (tid) => {
     <div class="mt4"><b>先修链：</b>${chainHtml}</div>
     ${g}
     <h4>相关试题（${d.questions?.length||0}）</h4>${qsHtml}
-    <div class="row mt8"><button class="btn sm" onclick="closeSheet()">关闭</button></div></div>`);
+    <div class="row mt8"><button class="btn sm" id="btnGenReview">🤖 生成知识点复习</button>
+      <button class="btn sm ghost" onclick="closeSheet()">关闭</button></div>
+    <div id="reviewOut" class="mt8"></div></div>`);
+  const gb = $("btnGenReview");
+  if (gb) gb.onclick = () => genKnowledgeReview("${tid}", d);
+};
+window.genKnowledgeReview = async (tid, d) => {
+  const out = $("reviewOut");
+  out.innerHTML = `<div class="card">AI 生成复习内容中…</div>`;
+  const r = await api("/api/ai/knowledge-review", POST({ topicId: tid, knowledge: d.name, subject: d.subject_code, stage: d.stage }));
+  if (r.error) { out.innerHTML = `<div class="card err">${esc(r.error)}</div>`; return; }
+  const v = r.review;
+  const sec = (title, arr, fmt) => (arr && arr.length) ? `<h4 style="margin:8px 0 2px">${title}</h4>` + arr.map(fmt).join("") : "";
+  out.innerHTML = `<div class="card">
+    <div class="note">${esc(v.overview || "")}</div>
+    ${sec("📌 核心概念", v.concepts, (x)=>`<div class="note">· ${esc(x)}</div>`)}
+    ${sec("📐 公式/定理", v.formulas, (x)=>`<div class="note">· ${esc(x)}</div>`)}
+    ${sec("🎯 常见考法", v.typical_questions, (x)=>`<div class="note">· ${esc(x)}</div>`)}
+    ${sec("⚠️ 易错点", v.mistakes, (x)=>`<div class="note">· ${esc(x)}</div>`)}
+    ${sec("🧠 记忆口诀", v.mnemonics, (x)=>`<div class="note">· ${esc(x)}</div>`)}
+    ${sec("✍️ 自测", v.self_test, (x)=>`<div class="note">Q：${esc(x.q||"")}<br>A：${esc(x.a||"")}</div>`)}
+  </div>`;
 };
 
 /* ============ 试卷工坊（组卷 + 模板识别同款 + AI） ============ */
@@ -1243,7 +1264,8 @@ async function loadMistakes() {
     list.innerHTML = `<div class="card"><div class="empty"><div class="big">🎉</div>这里没有错题${mistakeFilter ? "（当前筛选）" : ""}</div></div>`;
     return;
   }
-  list.innerHTML = items.map((m) => {
+  window.__mistakes = items;
+  list.innerHTML = items.map((m, mi) => {
     const opts = (m.options || []).map((op) => {
       const L = /^[A-F][..、)）]/.test(String(op).trim()) ? String(op).trim()[0].toUpperCase() : "";
       let cls = "opt";
@@ -1264,10 +1286,37 @@ async function loadMistakes() {
         · ${esc((m.created || "").slice(0, 10))}</div>
       <div class="acts">
         <button class="btn xs sec" onclick="relearn('${esc(m.qid || "")}','${esc(m.id)}')">重做这题</button>
+        <button class="btn xs" onclick="genVariant(${mi})">🔁 变式练习（举一反三）</button>
         <button class="btn xs ghost" onclick="clearMistake('${esc(m.id)}')">${m.status === "已消灭" ? "恢复为待消灭" : "标记已掌握"}</button>
       </div></div>`;
   }).join("");
 }
+window.genVariant = async (mi) => {
+  const m = (window.__mistakes || [])[mi];
+  if (!m) { toast("题目数据丢失"); return; }
+  openSheet(`<div class="card"><h3>🔁 变式练习 · 举一反三</h3>
+    <p class="note">原错题：${esc(String(m.question || "").slice(0, 120))}</p>
+    <div class="row mt8"><label>生成几道</label><select id="varCount"><option>3</option><option>5</option></select>
+      <button class="btn sm" id="btnVarGo">生成变式题</button></div>
+    <div id="varOut" class="mt8"></div>
+    <div class="row mt8"><button class="btn ghost sm" onclick="closeSheet()">关闭</button></div></div>`);
+  $("btnVarGo").onclick = async () => {
+    $("varOut").innerHTML = `<div class="card">AI 出题中…</div>`;
+    const r = await api("/api/ai/variant", POST({
+      question: m.question, answer: m.correct_answer || m.answer,
+      knowledge: m.knowledge, count: parseInt($("varCount").value) || 3,
+    }));
+    if (r.error) { $("varOut").innerHTML = `<div class="card err">${esc(r.error)}</div>`; return; }
+    let html = "";
+    (r.questions || []).forEach((q, i) => {
+      html += `<div class="card tight mt4"><b>变式 ${i + 1}.</b> <span class="qtext">${esc(q.question)}</span>`;
+      if (q.options && q.options.length) html += `<div class="opts mt4">${q.options.map(o=>`<span class="o">${esc(o)}</span>`).join("")}</div>`;
+      html += `<details style="margin-top:6px"><summary class="note" style="cursor:pointer">看答案与解析</summary>
+        <div class="note mt4">答案：${esc(q.answer)}<br>解析：${esc(q.explanation || "")}</div></details></div>`;
+    });
+    $("varOut").innerHTML = html || `<div class="card">没有生成变式题</div>`;
+  };
+};
 window.clearMistake = async (id) => {
   await api("/api/mistakes/clear", POST({ id }));
   toast("已更新"); loadMistakes();
@@ -1607,6 +1656,8 @@ async function loadSettings() {
 
   const bank = await api("/api/bank/stats");
   $("myBankCount").textContent = bank.user;
+  renderQrPlatforms();
+  bindQrActions();
 }
 async function saveLlm() {
   const body = { base_url: $("llmUrl").value.trim(), model: $("llmModel").value.trim() };
@@ -1729,6 +1780,139 @@ function bind() {
       if (btn && !btn.disabled) btn.click();
     }
   });
+}
+
+/* ============ 扫码添加大模型 ============ */
+const QR_LIBS = [
+  "https://cdn.jsdelivr.net/gh/davidshimjs/qrcodejs/qrcode.min.js",
+  "https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js",
+];
+let _qrLibsLoaded = false;
+async function ensureQrLibs() {
+  if (_qrLibsLoaded && window.QRCode && window.jsQR) return true;
+  try {
+    for (const src of QR_LIBS) { if (!window.QRCode || !window.jsQR) await loadScript(src); }
+    _qrLibsLoaded = !!(window.QRCode && window.jsQR);
+  } catch (e) { _qrLibsLoaded = false; }
+  return _qrLibsLoaded;
+}
+const QR_PLATFORMS = [
+  { name: "Kilo 免费网关", desc: "无需 Key、无需登录，29+ 免费模型。扫码了解，回到工具直接选它即可用。", url: "https://kilo.ai" },
+  { name: "DeepSeek 开放平台", desc: "低成本国产模型，扫码打开 API Key 页面获取 Key。", url: "https://platform.deepseek.com/api_keys" },
+  { name: "阿里云百炼（通义千问）", desc: "新用户有免费额度，扫码打开 API-KEY 页面。", url: "https://bailian.console.aliyun.com/?apiKey=1" },
+  { name: "硅基流动 SiliconFlow", desc: "含免费模型的开放平台，扫码查看模型与 Key。", url: "https://cloud.siliconflow.cn/models" },
+];
+async function renderQrPlatforms() {
+  const box = $("qrPlatforms");
+  if (!box) return;
+  const ok = await ensureQrLibs();
+  if (!ok) {
+    box.innerHTML = `<div class="card tight"><div class="note">二维码库加载失败（需联网）。可直接点链接打开平台：<br>` +
+      QR_PLATFORMS.map((p) => `<a href="${esc(p.url)}" target="_blank" rel="noopener">${esc(p.name)} ↗</a>`).join(" · ") + `</div></div>`;
+    return;
+  }
+  box.innerHTML = QR_PLATFORMS.map((p, i) => `
+    <div class="card tight"><b>${esc(p.name)}</b>
+      <div class="note">${esc(p.desc)}</div>
+      <div id="qrPlat${i}" style="display:flex;justify-content:center;margin:8px 0"></div>
+      <a class="btn xs ghost" href="${esc(p.url)}" target="_blank" rel="noopener" style="width:100%;text-align:center">或直接打开 ↗</a>
+    </div>`).join("");
+  QR_PLATFORMS.forEach((p, i) => {
+    const el = $("qrPlat" + i);
+    if (el) { try { new window.QRCode(el, { text: p.url, width: 120, height: 120, correctLevel: window.QRCode.CorrectLevel.M }); } catch (e) { el.innerHTML = `<span class="note">二维码生成失败</span>`; } }
+  });
+}
+function _llmConfigPayload() {
+  return {
+    type: "examboost-llm",
+    base_url: $("llmUrl").value.trim(),
+    model: $("llmModel").value.trim(),
+    api_key: $("llmKey").value.trim(),
+  };
+}
+async function genMyQr() {
+  const box = $("qrMineBox");
+  const ok = await ensureQrLibs();
+  const payload = _llmConfigPayload();
+  const codeStr = "EXAMBOOST_LLM:" + JSON.stringify(payload);
+  if (!payload.base_url) { toast("请先在上方填写 Base URL 和模型 ID"); return; }
+  if (!ok) {
+    box.innerHTML = `<div class="card tight"><div class="note">二维码库未加载，复制下面的配置码文本发给另一台设备粘贴导入：</div>
+      <textarea class="inp mt4" rows="3" readonly>${esc(codeStr)}</textarea></div>`;
+    return;
+  }
+  box.innerHTML = `<div class="card tight"><div class="note">用另一台设备「扫码/传图导入」扫这个码即可同步配置（含 Key，勿公开）：</div>
+    <div id="qrMine" style="display:flex;justify-content:center;margin:8px 0"></div>
+    <details><summary class="note" style="cursor:pointer">或复制配置码文本</summary>
+    <textarea class="inp mt4" rows="3" readonly>${esc(codeStr)}</textarea></details></div>`;
+  const el = $("qrMine");
+  try { new window.QRCode(el, { text: codeStr, width: 160, height: 160, correctLevel: window.QRCode.CorrectLevel.M }); }
+  catch (e) { el.innerHTML = `<span class="note">生成失败，请用下方文本</span>`; }
+}
+function _applyLlmConfig(obj) {
+  if (!obj || obj.type !== "examboost-llm") return false;
+  if (obj.base_url) $("llmUrl").value = obj.base_url;
+  if (obj.model) $("llmModel").value = obj.model;
+  if (obj.api_key) $("llmKey").value = obj.api_key;
+  return true;
+}
+function _parseConfigText(text) {
+  const t = String(text || "").trim();
+  const i = t.indexOf("{");
+  if (i < 0) return null;
+  try { return JSON.parse(t.slice(i)); } catch (e) { return null; }
+}
+async function scanImportFile(file) {
+  const box = $("qrScanBox");
+  const ok = await ensureQrLibs();
+  if (!ok) { box.innerHTML = `<div class="card tight err">二维码识别库加载失败（需联网）。可改用下方粘贴配置码。</div>`; return; }
+  const img = new Image();
+  const url = URL.createObjectURL(file);
+  img.onload = async () => {
+    const canvas = document.createElement("canvas");
+    const scale = Math.min(1, 1200 / Math.max(img.width, img.height));
+    canvas.width = Math.round(img.width * scale);
+    canvas.height = Math.round(img.height * scale);
+    const ctx = canvas.getContext("2d");
+    ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+    const data = ctx.getImageData(0, 0, canvas.width, canvas.height);
+    const code = window.jsQR(data.data, canvas.width, canvas.height);
+    URL.revokeObjectURL(url);
+    if (!code || !code.data) { box.innerHTML = `<div class="card tight err">没识别到二维码，换清晰的图或直接用粘贴导入</div>`; return; }
+    const obj = _parseConfigText(code.data);
+    if (obj && _applyLlmConfig(obj)) {
+      box.innerHTML = `<div class="card tight ok">✅ 已识别配置：${esc(obj.base_url || "")} · ${esc(obj.model || "")}。点上方「保存」生效。</div>`;
+      toast("配置已填入，记得点保存");
+    } else {
+      box.innerHTML = `<div class="card tight err">二维码内容不是 ExamBoost 配置码</div>`;
+    }
+  };
+  img.onerror = () => { box.innerHTML = `<div class="card tight err">图片加载失败</div>`; };
+  img.src = url;
+}
+function bindQrActions() {
+  const bm = $("btnQrMine");
+  if (bm && !bm.__bound) { bm.__bound = true; bm.onclick = genMyQr; }
+  const bs = $("btnQrScan");
+  const fi = $("qrScanFile");
+  if (bs && fi && !bs.__bound) {
+    bs.__bound = true;
+    bs.onclick = () => fi.click();
+    fi.onchange = (e) => { const f = e.target.files[0]; if (f) scanImportFile(f); };
+  }
+  // 粘贴导入入口（追加到扫码卡片）
+  const box = $("qrScanBox");
+  if (box && !box.__init) {
+    box.__init = true;
+    box.innerHTML = `<div class="card tight"><div class="note">或粘贴配置码文本导入：</div>
+      <textarea id="qrPasteBox" class="inp mt4" rows="2" placeholder="粘贴 EXAMBOOST_LLM:{...} 配置码"></textarea>
+      <button class="btn sm sec mt4" id="btnQrPaste">导入粘贴的配置</button></div>`;
+    $("btnQrPaste").onclick = () => {
+      const obj = _parseConfigText($("qrPasteBox").value);
+      if (obj && _applyLlmConfig(obj)) { toast("配置已填入，记得点保存"); $("qrScanBox").querySelector(".card").classList.add("ok"); }
+      else toast("配置码格式不对");
+    };
+  }
 }
 
 /* ---------------- 启动 ---------------- */

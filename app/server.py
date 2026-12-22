@@ -725,6 +725,10 @@ class Handler(SimpleHTTPRequestHandler):
                 self.handle_ai_grade(body)
             elif p == "/api/ai/search-solve":
                 self.handle_search_solve(body)
+            elif p == "/api/ai/knowledge-review":
+                self.handle_knowledge_review(body)
+            elif p == "/api/ai/variant":
+                self.handle_variant(body)
             elif p == "/api/profile":
                 self.handle_save_profile(body)
             elif p == "/api/analyze-file":
@@ -1452,6 +1456,87 @@ class Handler(SimpleHTTPRequestHandler):
             return
         self.send_json({"ok": True, "results": d.get("results") or [],
                         "summary": d.get("summary") or "", "provider": used})
+
+    # ---------- AI 知识点复习生成 ----------
+    def handle_knowledge_review(self, body):
+        """给定知识点（名称或 K12 topicId），AI 生成结构化复习内容。"""
+        knowledge = str(body.get("knowledge") or "").strip()
+        subject = str(body.get("subject") or "").strip()
+        stage = str(body.get("stage") or "").strip()
+        tid = str(body.get("topicId") or "").strip()
+        extra = ""
+        if tid:
+            detail = BANK.k12.topic_detail(tid)
+            if detail:
+                knowledge = detail.get("name", knowledge)
+                subject = subject or detail.get("subject_code", "")
+                pre = "、".join(p.get("name", "") for p in detail.get("prerequisites", []))
+                mc = "；".join(detail.get("mastery_criteria", [])[:3])
+                extra = f"\n该知识点先修：{pre or '无'}。掌握标准：{mc or '见课标'}。"
+        if not knowledge:
+            self.send_json({"error": "knowledge 或 topicId 必填"}, 400)
+            return
+        prompt = (
+            f"你是资深{stage or ''}{subject or ''}教研老师。为知识点「{knowledge}」生成一份系统复习内容。"
+            f"{extra}\n严格输出 JSON 对象（不要代码块标记）：\n"
+            "{\"overview\":\"一句话概括这个知识点\"，"
+            "\"concepts\":[\"核心概念/定义，逐条\"],"
+            "\"formulas\":[\"公式/定理/规则，含简短说明\"],"
+            "\"typical_questions\":[\"常见考法/题型\"],"
+            "\"mistakes\":[\"易错点/易混点\"],"
+            "\"mnemonics\":[\"记忆口诀/助记（没有就空数组）\"],"
+            "\"self_test\":[{\"q\":\"自测题\",\"a\":\"答案\"}] 3-5 道自测\"}"
+        )
+        ok, raw, used, errs = ellm.chat_chain(
+            provider_chain(), [{"role": "user", "content": prompt}],
+            temperature=0.4, timeout=180, max_tokens=4000)
+        if not ok:
+            self.send_json({"error": "复习生成失败：" + "；".join(errs[-2:])}, 502)
+            return
+        raw = raw.replace("```json", "").replace("```", "").strip()
+        m = re.search(r"\{.*\}", raw, flags=re.S)
+        try:
+            d = json.loads(m.group(0) if m else raw)
+        except json.JSONDecodeError:
+            self.send_json({"error": "复习内容解析失败", "raw": raw[:800]}, 502)
+            return
+        d["knowledge"] = knowledge
+        d["provider"] = used
+        self.send_json({"ok": True, "review": d})
+
+    # ---------- 错题变式题（举一反三） ----------
+    def handle_variant(self, body):
+        """基于一道错题生成同考点变式题，换数字/情境/角度，考点不变。"""
+        question = str(body.get("question") or "").strip()
+        answer = str(body.get("answer") or "").strip()
+        knowledge = str(body.get("knowledge") or "").strip()
+        count = _int(body.get("count"), 3, 1, 8)
+        if not question:
+            self.send_json({"error": "question 必填"}, 400)
+            return
+        prompt = (
+            f"你是命题老师。基于这道错题，出 {count} 道「举一反三」变式题：考查知识点不变，"
+            f"但更换数字/情境/设问角度，让学生真正掌握而非背答案。\n"
+            f"原错题：{question[:600]}\n"
+            f"原答案：{answer[:200] or '（未提供）'}\n考查知识点：{knowledge or '（自行判断）'}\n"
+            "严格输出 JSON 数组（不要代码块），每题字段：question/options(字符串数组,非选择题留空)/"
+            "answer/explanation/knowledge。"
+        )
+        ok, raw, used, errs = ellm.chat_chain(
+            provider_chain(), [{"role": "user", "content": prompt}],
+            temperature=0.6, timeout=180, max_tokens=2000 + count * 400)
+        if not ok:
+            self.send_json({"error": "变式题生成失败：" + "；".join(errs[-2:])}, 502)
+            return
+        qs = epaper.parse_ai_questions(raw)
+        if not qs:
+            self.send_json({"error": "变式题解析失败", "raw": raw[:800]}, 502)
+            return
+        for i, q in enumerate(qs):
+            q["id"] = f"var_{int(time.time() * 1000)}_{i}"
+            q["knowledge"] = q.get("knowledge") or knowledge
+            q["variant_of"] = question[:80]
+        self.send_json({"ok": True, "questions": qs, "provider": used})
 
     # ---------- 搜题 + AI 解题 ----------
     def handle_search_solve(self, body):

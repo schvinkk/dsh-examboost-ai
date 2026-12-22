@@ -298,6 +298,30 @@ export function apply(ctx) {
     })
 
 
+    // ---------- 胶囊：试卷模板识别（让 DSH AI 提取原卷版式）----------
+    ctx.dshGo.on('eb-paper-template', (scope, event) => {
+      const isZh = zh(event.locale)
+      const text = String(scope.draft || '').trim()
+      if (!text) return { toast: isZh ? '先把原卷内容粘贴到输入框' : 'Paste the exam text first' }
+      return {
+        insert: (isZh
+          ? `请识别下面这份试卷的卷面结构，提取：各大题的题型/题数/每题分值、考试时长、总分、是否有密封线/答题卡/答案页，整理成一份清晰的"卷面蓝图"，方便我按同款格式再出一份新卷。\n\n${text}`
+          : `Analyze this exam's layout into a reusable blueprint: each section's question type/count/score, duration, total score, seal line/answer card/answer key.\n\n${text}`).slice(0, 3000),
+      }
+    })
+
+    // ---------- 胶囊：AI 批改 ----------
+    ctx.dshGo.on('eb-grade', (scope, event) => {
+      const isZh = zh(event.locale)
+      const text = String(scope.draft || '').trim()
+      if (!text) return { toast: isZh ? '把学生答案和标准答案粘贴进来' : 'Paste the answers first' }
+      return {
+        insert: (isZh
+          ? `请逐题批改下面的内容：对照标准答案判定对错，解答题按关键步骤给部分分，每题写一句话点评，最后给一段整体学情总结。\n\n${text}`
+          : `Grade each item against the answer key: mark right/wrong, give partial credit for multi-step answers, a one-line comment each, then an overall summary.\n\n${text}`).slice(0, 3000),
+      }
+    })
+
     ctx.dshGo.on('eb-explain', (scope, event) => {
       const isZh = zh(event.locale)
       const text = String(scope.draft || '').trim()

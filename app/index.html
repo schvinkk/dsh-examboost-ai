@@ -318,6 +318,20 @@
     </div>
 
     <div class="card">
+      <h3>📱 扫码添加大模型</h3>
+      <p class="note">扫平台二维码→打开注册/Key 页面→复制 Key 回来填；或扫别人分享的配置码一键导入；或生成自己的配置码跨设备同步。</p>
+      <div id="qrPlatforms" class="grid c2 mt8"></div>
+      <div class="row mt8" style="flex-wrap:wrap;gap:6px">
+        <button class="btn sm" id="btnQrMine">🔗 生成我的配置二维码</button>
+        <button class="btn sm sec" id="btnQrScan">📷 扫码/传图导入配置</button>
+        <input type="file" id="qrScanFile" accept="image/*" capture="environment" style="display:none"/>
+      </div>
+      <div id="qrMineBox" class="mt8"></div>
+      <div id="qrScanBox" class="mt8"></div>
+      <p class="note mt8">⚠️ 配置码含 API Key，只扫给信任的设备；扫码功能需联网加载二维码库。</p>
+    </div>
+
+    <div class="card">
       <h3>📥 我的题库<span class="sp"></span><span class="tag plain" id="myBankCount">0</span></h3>
       <p class="note">导入或 AI 生成的题目会存在这里，可在刷题时按「来源=我的题目」筛选。</p>
       <div class="row mt8">
