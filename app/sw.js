@@ -2,7 +2,7 @@
  * 策略：导航与 HTML 走网络优先（改了立刻生效，断网才回落缓存）；
  *       静态资源走缓存优先 + 后台更新；/api/ 一律不缓存，保证数据实时。
  */
-const CACHE = 'examboost-v3';
+const CACHE = 'examboost-v4';
 const CORE = [
   '/',
   '/index.html',
@@ -10,6 +10,9 @@ const CORE = [
   '/static/style.css',
   '/static/app.js',
   '/static/icon.svg',
+  '/static/icon-maskable.svg',
+  '/static/icon-192.png',
+  '/static/icon-512.png',
 ];
 
 self.addEventListener('install', (e) => {

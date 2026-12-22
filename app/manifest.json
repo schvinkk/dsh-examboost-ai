@@ -10,7 +10,11 @@
   "orientation": "portrait",
   "background_color": "#0b1120",
   "theme_color": "#4f46e5",
-  "categories": ["education", "productivity", "reference"],
+  "categories": [
+    "education",
+    "productivity",
+    "reference"
+  ],
   "icons": [
     {
       "src": "/static/icon.svg",
@@ -23,11 +27,62 @@
       "sizes": "any",
       "type": "image/svg+xml",
       "purpose": "maskable"
+    },
+    {
+      "src": "/static/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/static/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/static/icon-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
     }
   ],
   "shortcuts": [
-    { "name": "刷题", "short_name": "刷题", "url": "/#practice", "description": "按学段与知识点抽题练习" },
-    { "name": "AI 助手", "short_name": "AI", "url": "/#ai", "description": "讲题、出题、拆资料" },
-    { "name": "错题本", "short_name": "错题", "url": "/#mistakes", "description": "查看并消灭错题" }
+    {
+      "name": "刷题",
+      "short_name": "刷题",
+      "url": "/#practice",
+      "description": "按学段与知识点抽题练习"
+    },
+    {
+      "name": "AI 助手",
+      "short_name": "AI",
+      "url": "/#ai",
+      "description": "讲题、出题、拆资料"
+    },
+    {
+      "name": "错题本",
+      "short_name": "错题",
+      "url": "/#mistakes",
+      "description": "查看并消灭错题"
+    },
+    {
+      "name": "搜题",
+      "short_name": "搜题",
+      "url": "/#k12search",
+      "description": "拍照或文字搜题、AI 解题"
+    },
+    {
+      "name": "试卷工坊",
+      "short_name": "试卷",
+      "url": "/#paper",
+      "description": "组卷、AI 出题、模板同款、A4 打印"
+    },
+    {
+      "name": "知识图谱",
+      "short_name": "图谱",
+      "url": "/#k12graph",
+      "description": "K12 知识点与先修链"
+    }
   ]
 }
