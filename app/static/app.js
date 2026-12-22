@@ -25,8 +25,23 @@ async function _fetchConfig() {
   } catch(e) { /* 忽略，保留默认 */ }
 }
 _fetchConfig();
+/* 设备标识：公网部署时服务端按它隔离每个用户的学习数据（错题本/画像/试卷）。
+   生成一次存 localStorage，之后每个 API 请求都带上。 */
+function ebDevice() {
+  try {
+    let d = localStorage.getItem("eb_device");
+    if (!d) {
+      d = "dev_" + Date.now().toString(36) + Math.random().toString(36).slice(2, 12) + Math.random().toString(36).slice(2, 12);
+      localStorage.setItem("eb_device", d);
+    }
+    return d;
+  } catch (e) { return "dev_anon"; }
+}
+const EB_DEVICE = ebDevice();
 async function api(path, opts) {
   const url = (path.startsWith("http") ? "" : API_BASE) + path;
+  opts = opts || {};
+  opts.headers = Object.assign({ "X-EB-Device": EB_DEVICE }, opts.headers || {});
   const res = await fetch(url, opts);
   const text = await res.text();
   let data;
@@ -1689,15 +1704,14 @@ async function viewMyBank() {
       <button class="btn xs ghost" onclick="delQuestion('${esc(q.id)}')">删除</button></div>`).join("");
 }
 window.delQuestion = async (id) => {
-  const res = await fetch("/api/question/" + encodeURIComponent(id), { method: "DELETE" });
-  const d = await res.json();
+  const d = await api("/api/question/" + encodeURIComponent(id), { method: "DELETE" });
   if (d.ok) { toast("已删除"); viewMyBank(); } else toast(d.error || "删除失败");
 };
 async function clearMyBank() {
   if (!confirm("确定清空自己导入的所有题目？错题与统计不受影响。")) return;
   const d = await api("/api/questions?source=user&count=500");
   for (const q of d.questions) {
-    await fetch("/api/question/" + encodeURIComponent(q.id), { method: "DELETE" });
+    await api("/api/question/" + encodeURIComponent(q.id), { method: "DELETE" });
   }
   toast("已清空"); loadSettings();
 }

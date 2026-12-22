@@ -10,6 +10,7 @@
 - AI 能力零配置：自动探测本机免费模型 → 匿名免费池，开箱即用
 """
 import argparse
+import hashlib
 import json
 import os
 import random
@@ -39,7 +40,43 @@ VERSION = "3.4.0"
 K12_VERSION = "v2026.12.11 (cn-math-taxonomy)"
 DEFAULT_PORT = 3000
 
-STORE = edata.Store(DATA_DIR)
+ROOT_STORE = edata.Store(DATA_DIR)
+
+# ---- 多租户：按请求头 X-EB-Device 隔离学习数据 ----
+# 公网部署时每台设备写自己的 data/devices/<id>/ 子目录，
+# 否则所有访客共享同一份错题本/画像/试卷。
+# 不带头的请求（单机本地使用）仍走 data/ 根目录，行为与旧版一致。
+_TL = threading.local()
+_DEV_STORES = {}
+_DEV_LOCK = threading.Lock()
+_DEV_ID_RE = re.compile(r"^[A-Za-z0-9_-]{8,64}$")
+_DEV_CACHE_MAX = 4096
+
+def _device_dir_name(dev: str) -> str:
+    if _DEV_ID_RE.match(dev):
+        return dev
+    return "h" + hashlib.sha256(dev.encode("utf-8", "ignore")).hexdigest()[:31]
+
+def _scoped_store():
+    dev = getattr(_TL, "device", "")
+    if not dev:
+        return ROOT_STORE
+    with _DEV_LOCK:
+        st = _DEV_STORES.get(dev)
+        if st is None:
+            if len(_DEV_STORES) >= _DEV_CACHE_MAX:
+                _DEV_STORES.clear()
+            st = edata.Store(ROOT_STORE.root / "devices" / _device_dir_name(dev))
+            _DEV_STORES[dev] = st
+        return st
+
+class _ScopedStoreProxy:
+    """把 STORE 的属性访问转发到当前请求线程所属设备的数据目录，
+    全部 STORE.load/save/mutate 调用点无需改动。"""
+    def __getattr__(self, name):
+        return getattr(_scoped_store(), name)
+
+STORE = _ScopedStoreProxy()
 BANK = eqbank.QuestionBank(APP_DIR, STORE)
 
 REASONS = ["概念不清", "公式记错", "审题失误", "计算粗心", "方法选错", "时间不够", "蒙错", "未分类"]
@@ -407,7 +444,11 @@ class Handler(SimpleHTTPRequestHandler):
         return p
 
     # ---------- 静态文件（保护 data/） ----------
+    def _bind_device(self):
+        _TL.device = (self.headers.get("X-EB-Device") or "").strip()[:64]
+
     def do_GET(self):
+        self._bind_device()
         p = self.route_path()
         if p.startswith("/data/") or p.startswith("/data%2F"):
             self.send_json({"error": "学习数据不允许通过网页直接访问"}, 403)
@@ -448,11 +489,12 @@ class Handler(SimpleHTTPRequestHandler):
         self.send_response(204)
         self.send_header("Access-Control-Allow-Origin", "*")
         self.send_header("Access-Control-Allow-Methods", "GET,POST,DELETE,OPTIONS")
-        self.send_header("Access-Control-Allow-Headers", "Content-Type")
+        self.send_header("Access-Control-Allow-Headers", "Content-Type, X-EB-Device")
         self.send_header("Content-Length", "0")
         self.end_headers()
 
     def do_POST(self):
+        self._bind_device()
         p = self.route_path()
         if not p.startswith("/api/"):
             self.send_json({"error": "not found"}, 404)
@@ -460,6 +502,7 @@ class Handler(SimpleHTTPRequestHandler):
         self.handle_api_post(p)
 
     def do_DELETE(self):
+        self._bind_device()
         p = self.route_path()
         if p.startswith("/api/"):
             self.handle_api_delete(p)
@@ -2081,9 +2124,9 @@ def main():
     parser.add_argument("--no-auto-port", action="store_true", help="端口被占用时直接报错")
     args = parser.parse_args()
 
-    global STORE, BANK
+    global ROOT_STORE, BANK
     data_dir = Path(args.data_dir)
-    STORE = edata.Store(data_dir)
+    ROOT_STORE = edata.Store(data_dir)
     BANK = eqbank.QuestionBank(APP_DIR, STORE)
 
     host = args.host
