@@ -4,8 +4,11 @@
 """
 import json
 import os
+import queue
 import threading
 import time
+import urllib.parse
+import urllib.request
 from datetime import datetime, timedelta
 from pathlib import Path
 
@@ -124,6 +127,98 @@ class Store:
 
     def protected_names(self):
         return set(ALL_DATA_FILES) | {F_LLM}
+
+
+class SyncStore(Store):
+    """本地目录当缓存、Supabase 表 eb_device_data 当持久层的 Store。
+
+    公网部署在免费容器平台（Render 等）时磁盘随重启清空，
+    没有远程同步用户的学习数据就会丢。读写策略：
+    - save：先写本地（权威），再丢进后台队列异步 upsert 远端，不阻塞请求；
+    - load：本地有就用本地；本地没有时同步查一次远端——
+      查到就落盘返回，确认远端也没有就把默认值落盘（避免每次都打远端），
+      远端请求失败（网络/5xx）时只返回默认值、不落盘，防止用默认值覆盖真数据。
+    未配置远端时 server.py 仍用普通 Store，单机行为完全不变。
+    """
+
+    def __init__(self, root: Path, url: str, key: str, device: str, timeout: float = 6.0):
+        super().__init__(root)
+        self._url = url.rstrip("/")
+        self._key = key
+        self._device = device
+        self._timeout = timeout
+        self._q = queue.Queue(maxsize=512)
+        threading.Thread(target=self._drain, daemon=True).start()
+
+    # ---- 远端 IO（纯标准库）----
+    def _headers(self, extra=None):
+        h = {"apikey": self._key, "Authorization": "Bearer " + self._key,
+             "Content-Type": "application/json"}
+        if extra:
+            h.update(extra)
+        return h
+
+    def _remote_get(self, name):
+        """返回 (found, data)；网络/服务异常返回 None（调用方不得落盘默认值）。"""
+        q = urllib.parse.urlencode({
+            "device_id": "eq." + self._device,
+            "name": "eq." + name,
+            "select": "data",
+        })
+        req = urllib.request.Request(
+            self._url + "/rest/v1/eb_device_data?" + q, headers=self._headers())
+        try:
+            with urllib.request.urlopen(req, timeout=self._timeout) as r:
+                rows = json.loads(r.read().decode("utf-8"))
+            if isinstance(rows, list) and rows:
+                return True, rows[0].get("data")
+            return False, None
+        except Exception:
+            return None
+
+    def _drain(self):
+        while True:
+            name, blob = self._q.get()
+            try:
+                body = json.dumps([{
+                    "device_id": self._device,
+                    "name": name,
+                    "data": json.loads(blob),
+                    "updated_at": now_iso(),
+                }]).encode("utf-8")
+                req = urllib.request.Request(
+                    self._url + "/rest/v1/eb_device_data", data=body,
+                    headers=self._headers({"Prefer": "resolution=merge-duplicates"}),
+                    method="POST")
+                urllib.request.urlopen(req, timeout=self._timeout).read()
+            except Exception:
+                pass  # 尽力而为：本地已写入，远端故障等下一次 save 再补
+            finally:
+                self._q.task_done()
+
+    # ---- Store 覆写 ----
+    def load(self, name: str, default=None):
+        if not self.path(name).exists():
+            got = self._remote_get(name)
+            if got is not None:
+                found, data = got
+                if found and data is not None:
+                    super().save(name, data)
+                    return data
+                base = _DEFAULTS.get(name) if default is None else default
+                super().save(name, _clone(base))
+        return super().load(name, default)
+
+    def save(self, name: str, data) -> None:
+        super().save(name, data)
+        try:
+            blob = json.dumps(data, ensure_ascii=False)
+        except (TypeError, ValueError):
+            return
+        try:
+            self._q.put_nowait((name, blob))
+        except queue.Full:
+            pass
 
 
 def _clone(v):

@@ -57,6 +57,11 @@ def _device_dir_name(dev: str) -> str:
         return dev
     return "h" + hashlib.sha256(dev.encode("utf-8", "ignore")).hexdigest()[:31]
 
+# 可选远程持久层：配置 EB_SUPABASE_URL + EB_SUPABASE_KEY 后，
+# 每个设备的学习数据同步存进 Supabase（免费容器平台磁盘不持久）。
+_SYNC_URL = os.environ.get("EB_SUPABASE_URL", "").strip()
+_SYNC_KEY = os.environ.get("EB_SUPABASE_KEY", "").strip()
+
 def _scoped_store():
     dev = getattr(_TL, "device", "")
     if not dev:
@@ -66,7 +71,12 @@ def _scoped_store():
         if st is None:
             if len(_DEV_STORES) >= _DEV_CACHE_MAX:
                 _DEV_STORES.clear()
-            st = edata.Store(ROOT_STORE.root / "devices" / _device_dir_name(dev))
+            dev_id = _device_dir_name(dev)
+            root = ROOT_STORE.root / "devices" / dev_id
+            if _SYNC_URL and _SYNC_KEY:
+                st = edata.SyncStore(root, _SYNC_URL, _SYNC_KEY, dev_id)
+            else:
+                st = edata.Store(root)
             _DEV_STORES[dev] = st
         return st
 
@@ -2117,7 +2127,9 @@ def find_free_port(host, start, tries=20):
 
 def main():
     parser = argparse.ArgumentParser(description="ExamBoost AI Server")
-    parser.add_argument("--port", type=int, default=DEFAULT_PORT)
+    parser.add_argument("--port", type=int,
+                        default=int(os.environ.get("PORT") or DEFAULT_PORT),
+                        help="监听端口（默认读环境变量 PORT，其次 3000）")
     parser.add_argument("--host", default="0.0.0.0",
                         help="绑定地址：0.0.0.0 允许局域网访问，127.0.0.1 仅本机")
     parser.add_argument("--data-dir", default=str(DATA_DIR), help="学习数据目录")

@@ -1,0 +1,14 @@
+services:
+  - type: web
+    name: examboost
+    runtime: python
+    plan: free
+    rootDirectory: app
+    buildCommand: echo "pure Python stdlib, no dependencies to install"
+    startCommand: python3 server.py --host 0.0.0.0 --data-dir ./data
+    healthCheckPath: /api/config
+    envVars:
+      - key: EB_SUPABASE_URL
+        sync: false
+      - key: EB_SUPABASE_KEY
+        sync: false
