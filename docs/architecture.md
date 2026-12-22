@@ -2,18 +2,23 @@
 
 ## 分层
 
-后端按职责切成五个模块，每个都能单独读懂：
+后端按职责切成八个模块，每个都能单独读懂：
 
 ```
 app/
 ├── server.py    HTTP 服务 + API 路由 + 业务编排
 ├── edata.py     存储层（JSON 读写、原子替换、损坏自愈）+ SM-2 / BKT 算法
-├── eqbank.py    题库层（内置 + 自定义 + AI 生成，统一 normalize 与筛选抽题）
-├── ellm.py      模型层（通道探测、优先级回落、限流冷却）
+├── eqbank.py    题库层（内置 + K12 + 自定义 + AI，统一 normalize 与筛选抽题）
+├── ek12.py      K12 知识图谱引擎（检索、先修链回溯、图谱子图、前置诊断）
+├── epaper.py    试卷引擎（组卷、模板识别、A4 排版渲染）
+├── ellm.py      模型层（通道探测、优先级回落、限流冷却、备用模型重试）
+├── core.py      画像、溯源资料库、防幻觉提示词、资源中枢
 └── eqiz.py      离线刷题包生成器（单 HTML 模板 + 数据注入）
 ```
 
 前端是 `index.html` + `static/style.css` + `static/app.js`，无构建步骤，无框架。
+
+题库数据分两处：`data_bank/`（内置考公/考研/模拟原创，随仓库分发）与 `data_k12/`（K12 知识图谱与题库，CC BY-NC），`eqbank.all_questions()` 合并两者 + 用户题，统一对外。
 
 ## 模型接入
 
@@ -69,10 +74,13 @@ app/
 | `llm_config.json` | 模型配置（权限 0600，接口只回显指纹） |
 | `sources_custom.json` | 自定义信息源 |
 | `pan_favorites.json` | 网盘收藏 |
+| `papers.json` | 试卷工坊已保存的试卷 |
+| `paper_templates.json` | 识别保存的试卷模板 |
+| `reports.json` | 学情报告缓存 |
 
 写入策略：临时文件 + `os.replace` 原子替换，进程内 `RLock` 串行化；读到损坏 JSON 时把坏文件改名备份再返回默认值，不让服务崩掉。
 
-内置题库在 `app/data_bank/`（随仓库分发，只读），与 `data/` 分开，升级不会覆盖用户数据，也不会把用户数据当题库。
+内置题库在 `app/data_bank/` 与 `app/data_k12/`（随仓库分发，只读），与 `data/` 分开，升级不会覆盖用户数据，也不会把用户数据当题库。
 
 ## 并发
 
