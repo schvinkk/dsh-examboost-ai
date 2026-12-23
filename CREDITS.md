@@ -116,6 +116,12 @@ K12 知识图谱与题库数据（`app/data_k12/`）来自 **[cn-math-taxonomy](
 
 ---
 
+## 古诗词数据专项署名
+
+诗句接龙背诵题（`app/data_bank/poetry_recite.json`，1558 题）由 **[chinese-poetry](https://github.com/chinese-poetry/chinese-poetry)**（MIT）的水墨唐诗（176 首）与诗经（305 篇）自动生成：每句诗拆为「上句→下句」接龙，解析附全诗原文。感谢 chinese-poetry 项目让古典文学数据自由流通。
+
+---
+
 ## 使用声明
 
 - 本项目所有功能均为**原创设计**，借鉴内容仅限**功能思想与设计方法论**，未复制任何上游项目的源码或受保护内容。

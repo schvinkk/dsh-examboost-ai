@@ -1,1 +1,191 @@
-[{"id": "gongkao-zhenti", "name": "公考真题知识库", "group": "考公考编", "url": "https://github.com/36hxqw/gongkao-zhenti-knowledge", "license": "MIT", "integrated": true, "desc": "国考/广东省考/湖北省考 2000–2026 行测 11393 题 + 申论 419 题，含答案解析考点难度。已集成 7815 道纯文本行测 + 419 申论。"}, {"id": "kaoyan-english", "name": "考研英语结构化数据集", "group": "考研", "url": "https://github.com/LIziak112/structured-kaoyan-english", "license": "试题自由使用 / 解析 CC BY-NC 4.0", "integrated": true, "desc": "1998–2025 英语一/二 44 套 2152 题结构化 JSON。已集成 1730 道含阅读材料的选择题。解析限非商业。"}, {"id": "cn-math-taxonomy", "name": "中小学知识图谱", "group": "K12", "url": "https://github.com/xiaoyang111222/cn-math-taxonomy", "license": "CC BY-NC 4.0", "integrated": true, "desc": "13 学科 4422 知识点 7077 先修关系 17856 题，按课标核对。已全量集成。"}, {"id": "daan", "name": "答岸 · 公考全端题库", "group": "考公考编", "url": "https://github.com/wookat/daan", "license": "MIT（代码）/ 题目数据仅供个人学习", "integrated": false, "desc": "16.5 万行测题 + 609 套真题 + 49 套申论 + AI 批改 + 花生十三六步法。数据版权归原作者，未随本仓库分发，可自行克隆个人使用。"}, {"id": "xingcezhenti", "name": "行测真题原题副本", "group": "考公考编", "url": "https://github.com/ERRRC/xingcezhenti", "license": "仅个人学习，禁商用/二次分发", "integrated": false, "desc": "2016–2026 国考+省考行测真题，图片本地化。许可限制二次分发，故仅提供入口链接。"}, {"id": "gongkao-naoku", "name": "考公脑库 · SM-2 复习", "group": "考公考编", "url": "https://github.com/jangviktor-web/GongkaoNaoku", "license": "Apache-2.0（代码）", "integrated": false, "desc": "27506 道行测真题 + SM-2 间隔重复，零依赖可自托管。数据源自 xingcezhenti，自行克隆个人使用。"}, {"id": "kaoyan-politics", "name": "知政 · 考研政治专题", "group": "考研", "url": "https://github.com/Nishino0525Nanase/kaoyan-politics", "license": "见仓库", "integrated": false, "desc": "2007–2026 考研政治 760 题 53 专题，单选/多选/分析，本地进度。"}, {"id": "kaoyan-anki", "name": "考研真题 Anki  pipeline", "group": "考研", "url": "https://github.com/CHNragdoll/anki-pipeline", "license": "MIT", "integrated": false, "desc": "考研数学/政治/英语/408/管综历年真题 PDF + Anki 卡包，1987–2026。"}, {"id": "408-exam", "name": "计算机 408 真题重构", "group": "考研", "url": "https://github.com/neville-studio/408-exam-paper", "license": "MIT", "integrated": false, "desc": "2009–2026 计算机 408 真题重构版 + 答案。"}, {"id": "kaoyan-math2", "name": "考研数学二真题", "group": "考研", "url": "https://github.com/wangziyu1234/Mathematics-II-", "license": "见仓库", "integrated": false, "desc": "1987–2026 考研数学二真题 Markdown + 习题册 + 答案解析，按题型分类。"}, {"id": "kaoyan-hub", "name": "考研资料总库", "group": "考研", "url": "https://github.com/3456038583-gif/kaoyan-hub", "license": "个人学习，勿商用", "integrated": false, "desc": "考研数学/英语/政治真题 + 61 套模拟卷 + 红宝书词汇 + 知识库，纯静态站点。"}, {"id": "gwy-zhenti", "name": "公务员真题 Markdown 库", "group": "考公考编", "url": "https://github.com/ProfessorZhi/gwy-zhenti", "license": "见仓库", "integrated": false, "desc": "国考+省考行测 735 份 / 申论 934 份，Markdown 图文，人和 AI 均可读。"}]
+[
+ {
+  "id": "gongkao-zhenti",
+  "name": "公考真题知识库",
+  "group": "考公考编",
+  "url": "https://github.com/36hxqw/gongkao-zhenti-knowledge",
+  "license": "MIT",
+  "integrated": true,
+  "desc": "国考/广东省考/湖北省考 2000–2026 行测 11393 题 + 申论 419 题，含答案解析考点难度。已集成 7815 道纯文本行测 + 419 申论。"
+ },
+ {
+  "id": "kaoyan-english",
+  "name": "考研英语结构化数据集",
+  "group": "考研",
+  "url": "https://github.com/LIziak112/structured-kaoyan-english",
+  "license": "试题自由使用 / 解析 CC BY-NC 4.0",
+  "integrated": true,
+  "desc": "1998–2025 英语一/二 44 套 2152 题结构化 JSON。已集成 1730 道含阅读材料的选择题。解析限非商业。"
+ },
+ {
+  "id": "cn-math-taxonomy",
+  "name": "中小学知识图谱",
+  "group": "K12",
+  "url": "https://github.com/xiaoyang111222/cn-math-taxonomy",
+  "license": "CC BY-NC 4.0",
+  "integrated": true,
+  "desc": "13 学科 4422 知识点 7077 先修关系 17856 题，按课标核对。已全量集成。"
+ },
+ {
+  "id": "daan",
+  "name": "答岸 · 公考全端题库",
+  "group": "考公考编",
+  "url": "https://github.com/wookat/daan",
+  "license": "MIT（代码）/ 题目数据仅供个人学习",
+  "integrated": false,
+  "desc": "16.5 万行测题 + 609 套真题 + 49 套申论 + AI 批改 + 花生十三六步法。数据版权归原作者，未随本仓库分发，可自行克隆个人使用。"
+ },
+ {
+  "id": "xingcezhenti",
+  "name": "行测真题原题副本",
+  "group": "考公考编",
+  "url": "https://github.com/ERRRC/xingcezhenti",
+  "license": "仅个人学习，禁商用/二次分发",
+  "integrated": false,
+  "desc": "2016–2026 国考+省考行测真题，图片本地化。许可限制二次分发，故仅提供入口链接。"
+ },
+ {
+  "id": "gongkao-naoku",
+  "name": "考公脑库 · SM-2 复习",
+  "group": "考公考编",
+  "url": "https://github.com/jangviktor-web/GongkaoNaoku",
+  "license": "Apache-2.0（代码）",
+  "integrated": false,
+  "desc": "27506 道行测真题 + SM-2 间隔重复，零依赖可自托管。数据源自 xingcezhenti，自行克隆个人使用。"
+ },
+ {
+  "id": "kaoyan-politics",
+  "name": "知政 · 考研政治专题",
+  "group": "考研",
+  "url": "https://github.com/Nishino0525Nanase/kaoyan-politics",
+  "license": "见仓库",
+  "integrated": false,
+  "desc": "2007–2026 考研政治 760 题 53 专题，单选/多选/分析，本地进度。"
+ },
+ {
+  "id": "kaoyan-anki",
+  "name": "考研真题 Anki  pipeline",
+  "group": "考研",
+  "url": "https://github.com/CHNragdoll/anki-pipeline",
+  "license": "MIT",
+  "integrated": false,
+  "desc": "考研数学/政治/英语/408/管综历年真题 PDF + Anki 卡包，1987–2026。"
+ },
+ {
+  "id": "408-exam",
+  "name": "计算机 408 真题重构",
+  "group": "考研",
+  "url": "https://github.com/neville-studio/408-exam-paper",
+  "license": "MIT",
+  "integrated": false,
+  "desc": "2009–2026 计算机 408 真题重构版 + 答案。"
+ },
+ {
+  "id": "kaoyan-math2",
+  "name": "考研数学二真题",
+  "group": "考研",
+  "url": "https://github.com/wangziyu1234/Mathematics-II-",
+  "license": "见仓库",
+  "integrated": false,
+  "desc": "1987–2026 考研数学二真题 Markdown + 习题册 + 答案解析，按题型分类。"
+ },
+ {
+  "id": "kaoyan-hub",
+  "name": "考研资料总库",
+  "group": "考研",
+  "url": "https://github.com/3456038583-gif/kaoyan-hub",
+  "license": "个人学习，勿商用",
+  "integrated": false,
+  "desc": "考研数学/英语/政治真题 + 61 套模拟卷 + 红宝书词汇 + 知识库，纯静态站点。"
+ },
+ {
+  "id": "gwy-zhenti",
+  "name": "公务员真题 Markdown 库",
+  "group": "考公考编",
+  "url": "https://github.com/ProfessorZhi/gwy-zhenti",
+  "license": "见仓库",
+  "integrated": false,
+  "desc": "国考+省考行测 735 份 / 申论 934 份，Markdown 图文，人和 AI 均可读。"
+ },
+ {
+  "id": "chinese-poetry",
+  "name": "中华古典文集数据库",
+  "group": "语文/文化",
+  "url": "https://github.com/chinese-poetry/chinese-poetry",
+  "license": "MIT",
+  "integrated": true,
+  "desc": "5.5万首唐诗、26万首宋诗、2.1万首宋词、诗经、论语、蒙学等。已集成水墨唐诗+诗经生成 1558 道诗句接龙背诵题。"
+ },
+ {
+  "id": "cet4-exam-quiz",
+  "name": "四级真题刷题系统",
+  "group": "四六级",
+  "url": "https://github.com/123xzw999/cet4-exam-quiz",
+  "license": "无开源许可（版权归原出版方，仅个人学习）",
+  "integrated": false,
+  "desc": "CET-4 2020–2026 共 46 套 2530 题，带逐题解析与听力。数据不可二次分发，仅提供入口，个人可克隆使用。"
+ },
+ {
+  "id": "cet46-resources",
+  "name": "四六级历年真题整理",
+  "group": "四六级",
+  "url": "https://github.com/0609x/CET46-Resources",
+  "license": "见仓库",
+  "integrated": false,
+  "desc": "四级 28 个考次 + 六级 27 个考次的真题 PDF/答案/听力，2013–2026。"
+ },
+ {
+  "id": "cet6-corpus",
+  "name": "六级翻译写作语料库",
+  "group": "四六级",
+  "url": "https://github.com/xzyj50609/cet6-translation-writing-corpus",
+  "license": "MIT",
+  "integrated": false,
+  "desc": "2015–2025 全部 73 套翻译真题 + 30 套作文真题，纯净 Markdown，MIT。"
+ },
+ {
+  "id": "fadao",
+  "name": "法渡·法考刷题",
+  "group": "职业资格",
+  "url": "https://github.com/andesiwangzhiyi-alt/fadao",
+  "license": "MIT（代码）/题库版权归众合教育，仅个人学习",
+  "integrated": false,
+  "desc": "18 部门法 1532 道客观题（单选/多选/不定项），逐选项解析，艾宾浩斯错题本。题库不可二次分发。"
+ },
+ {
+  "id": "408-exam-paper",
+  "name": "计算机 408 真题重构版",
+  "group": "考研",
+  "url": "https://github.com/neville-studio/408-exam-paper",
+  "license": "MIT",
+  "integrated": false,
+  "desc": "2009–2026 计算机 408 真题重构版 + 答案。"
+ },
+ {
+  "id": "chiji-accounting",
+  "name": "初级会计练习自测",
+  "group": "职业资格",
+  "url": "https://github.com/longsuyaun/primary-accounting-quiz",
+  "license": "见仓库",
+  "integrated": false,
+  "desc": "初级会计实务+经济法 300 题，JSON 题库，章节分类难度分级。"
+ },
+ {
+  "id": "jiaozi-summary",
+  "name": "教资主观题归纳",
+  "group": "职业资格",
+  "url": "https://github.com/Chen-Jialin/Teacher-Certification-Exam-Summary",
+  "license": "MIT",
+  "integrated": false,
+  "desc": "教师资格证考试主观题记忆内容归纳（MIT），配合本工具知识点复习功能使用。"
+ },
+ {
+  "id": "cicpa",
+  "name": "CPA 注册会计师学习手册",
+  "group": "职业资格",
+  "url": "https://github.com/CacinieP/CICPA-Learning",
+  "license": "MIT（代码）/文档 CC BY-NC-SA",
+  "integrated": false,
+  "desc": "注册会计师六科考试时间/题型分值/资料索引。"
+ }
+]
