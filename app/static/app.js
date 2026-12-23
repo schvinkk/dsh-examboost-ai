@@ -1024,7 +1024,7 @@ async function chooseProvider(id) {
 }
 
 /* ---------------- 刷题 ---------------- */
-let quiz = { list: [], idx: 0, answered: {}, mode: "normal" };
+let quiz = { list: [], idx: 0, answered: {}, ok: {}, mode: "normal" };
 
 function filters() {
   return {
@@ -1071,7 +1071,7 @@ async function drawQuestions(count, extra) {
     toast(d.hint || "没有符合条件的题目");
     return;
   }
-  quiz = { list: d.questions, idx: 0, answered: {}, mode: d.mode || "normal" };
+  quiz = { list: d.questions, idx: 0, answered: {}, ok: {}, mode: d.mode || "normal" };
   renderQuestion();
 }
 
@@ -1093,7 +1093,15 @@ function renderQuestion() {
       <span class="lt">${letter}</span><span class="tx">${esc(text)}</span></button>`;
   }).join("");
   const chosen = quiz.answered[q.id];
-  const expl = chosen ? explHtml(chosen === q.answer, q) : "";
+  const okFlag = quiz.ok[q.id] !== undefined ? quiz.ok[q.id] : (chosen === q.answer);
+  const isFill = !(q.options && q.options.length);
+  const fillBox = isFill
+    ? `<div class="mt8"><label>${q.type === "诗句接龙" ? "接下一句" : "填写答案"}</label>
+         <div class="row"><input class="inp" id="fillIn" placeholder="输入答案后提交，自动判分"
+           value="${chosen ? esc(String(chosen)) : ""}" ${chosen ? "disabled" : ""}>
+         <button class="btn" id="fillGo" ${chosen ? "disabled" : ""}>提交</button></div></div>`
+    : "";
+  const expl = chosen ? explHtml(!!okFlag, q) : "";
   area.innerHTML = `
     <div class="card">
       <div class="row">
@@ -1105,7 +1113,8 @@ function renderQuestion() {
         <span class="note">${"★".repeat(q.difficulty || 1)}</span>
       </div>
       <div class="q-text">${esc(q.question)}</div>
-      <div class="opts">${opts || '<div class="note">本题为开放题，请自评</div>'}</div>
+      <div class="opts">${opts}${isFill ? "" : ""}</div>
+      ${fillBox}
       ${expl}
       <div class="row mt14">
         <button class="btn sm ghost" id="qPrev" ${quiz.idx === 0 ? "disabled" : ""}>← 上一题</button>
@@ -1116,6 +1125,10 @@ function renderQuestion() {
       ${done === quiz.list.length ? `<div class="alert ok mt8">本组 ${quiz.list.length} 题已完成，正确 ${countRight()} 题。要不要<a href="javascript:go('review')" style="color:inherit">去复习</a>？</div>` : ""}
     </div>`;
   area.querySelectorAll(".opt:not([disabled])").forEach((b) => (b.onclick = () => answer(b.dataset.l)));
+  const fgo = $("fillGo");
+  if (fgo) fgo.onclick = () => answerFill();
+  const fin = $("fillIn");
+  if (fin) fin.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); answerFill(); } });
   $("qPrev").onclick = () => { quiz.idx--; renderQuestion(); };
   $("qNext").onclick = () => { if (quiz.idx < quiz.list.length - 1) { quiz.idx++; renderQuestion(); } };
   $("qExplain").onclick = () => explainQuestion(q);
@@ -1147,12 +1160,22 @@ async function answer(letter) {
     toast("本题无标准答案，请自评");
     return;
   }
+  quiz.ok[q.id] = !!d.correct;
   quiz.answered[q.id] = letter;
   renderQuestion();
   if (!d.correct) setTimeout(() => {
     const bad = document.querySelector(".opt.wrong");
     if (bad) bad.scrollIntoView({ block: "nearest", behavior: "smooth" });
   }, 60);
+}
+
+async function answerFill() {
+  const q = quiz.list[quiz.idx];
+  if (!q || quiz.answered[q.id]) return;
+  const el = $("fillIn");
+  const v = (el && el.value ? el.value : "").trim();
+  if (!v) { toast("先输入答案再提交"); if (el) el.focus(); return; }
+  await answer(v);
 }
 
 async function explainQuestion(q) {
@@ -1219,6 +1242,8 @@ function renderExam() {
       </div>
       <div class="q-text">${esc(q.question)}</div>
       <div class="opts">${opts}</div>
+      ${(q.options && q.options.length) ? "" : `<div class="mt8"><label>${q.type === "诗句接龙" ? "接下一句" : "作答"}</label>
+        <input class="inp" id="examFill" placeholder="输入答案（交卷后统一判分）" value="${esc(String(exam.answers[q.id] || ""))}"></div>`}
       <div class="row mt14">
         <button class="btn sm ghost" onclick="examJump(${exam.idx - 1})" ${exam.idx === 0 ? "disabled" : ""}>← 上一题</button>
         <button class="btn sm ghost" onclick="examJump(${exam.idx + 1})" ${exam.idx >= exam.list.length - 1 ? "disabled" : ""}>下一题 →</button>
@@ -1230,6 +1255,8 @@ function renderExam() {
   area.querySelectorAll(".opt").forEach((b) => (b.onclick = () => {
     exam.answers[q.id] = b.dataset.l; renderExam(); renderExamClock();
   }));
+  const ef = $("examFill");
+  if (ef) ef.addEventListener("input", () => { exam.answers[q.id] = ef.value; });
   renderExamClock();
 }
 window.examJump = (i) => { if (exam && i >= 0 && i < exam.list.length) { exam.idx = i; renderExam(); } };
@@ -1354,7 +1381,7 @@ window.relearn = async (qid, mid) => {
   if (!qid) { toast("该题已不在题库中，无法重做"); return; }
   const q = await api("/api/question/" + encodeURIComponent(qid));
   if (q.error || !q.question) { toast("题目已不存在"); return; }
-  quiz = { list: [q], idx: 0, answered: {}, mode: "retry" };
+  quiz = { list: [q], idx: 0, answered: {}, ok: {}, mode: "retry" };
   go("practice");
   renderQuestion();
   toast("已载入，重新作答");

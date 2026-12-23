@@ -36,7 +36,7 @@ import fsrs
 
 APP_DIR = Path(__file__).resolve().parent
 DATA_DIR = APP_DIR / "data"
-VERSION = "3.4.0"
+VERSION = "3.5.0"
 K12_VERSION = "v2026.12.11 (cn-math-taxonomy)"
 DEFAULT_PORT = 3000
 
@@ -100,6 +100,28 @@ _asked = {"ids": [], "lock": threading.Lock()}
 # ------------------------------------------------------------------
 def llm_config():
     return STORE.load(edata.F_LLM, {})
+
+
+_PUNCT_MAP = str.maketrans("", "", "，。、；：？！,.;:?!「」『』\"'‘’“”()（）《》〈〉【】[] 　\t\n\r")
+
+
+def _norm_text(s) -> str:
+    return str(s or "").translate(_PUNCT_MAP).strip()
+
+
+def _grade_answer(q, raw):
+    """统一判分：带选项 / 单字答案按字母比对；填空与诗句接龙按全串比对（忽略空白标点）。
+
+    返回 (chosen, is_correct)；无标准答案时 is_correct 为 None（调用方跳过计分）。
+    """
+    correct = str(q.get("answer") or "").strip()
+    raw_s = str(raw or "").strip()
+    if not correct:
+        return raw_s, None
+    if (q.get("options") or []) or len(correct) == 1:
+        chosen = raw_s.upper()[:1]
+        return chosen, chosen == correct.upper()
+    return raw_s, _norm_text(raw_s) == _norm_text(correct)
 
 
 def provider_chain(relay_key=None):
@@ -918,13 +940,12 @@ class Handler(SimpleHTTPRequestHandler):
         if not q or not q.get("question"):
             self.send_json({"error": "题目不存在或已删除"}, 404)
             return
-        chosen = str(body.get("answer") or "").strip().upper()[:1]
-        correct_answer = str(q.get("answer") or "").strip().upper()
-        if not correct_answer:
+        correct_answer = str(q.get("answer") or "").strip()
+        chosen, is_correct = _grade_answer(q, body.get("answer"))
+        if is_correct is None:
             self.send_json({"error": "本题未设置标准答案，请自评后手动记入错题本",
                             "self_grade": True}, 200)
             return
-        is_correct = chosen == correct_answer
         reason = str(body.get("reason") or "").strip()
         record_answer(q.get("subject", ""), q.get("knowledge", ""), is_correct, q.get("stage", ""))
         if not is_correct:
@@ -949,8 +970,9 @@ class Handler(SimpleHTTPRequestHandler):
             q = BANK.get(qid)
             if not q:
                 continue
-            chosen = str(it.get("answer") or "").strip().upper()[:1]
-            ok = bool(chosen) and chosen == str(q.get("answer", "")).upper()
+            chosen, ok = _grade_answer(q, it.get("answer"))
+            if ok is None:      # 无标准答案：跳过计分，不误判为错题
+                continue
             if ok:
                 right += 1
             else:
