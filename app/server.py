@@ -102,8 +102,21 @@ def llm_config():
     return STORE.load(edata.F_LLM, {})
 
 
-def provider_chain():
-    """按优先级给出可用模型链（含缓存，避免每次请求都探测）。"""
+def provider_chain(relay_key=None):
+    """按优先级给出可用模型链（含缓存，避免每次请求都探测）。
+
+    relay_key：小K 中转站的用户 API Key（来自 X-Relay-Key 头）。
+    有值时把中转站通道插到链首，走用户站内余额；失败自动降级到免费通道。
+    """
+    if relay_key is None:
+        relay_key = getattr(_TL, "relay_key", "") or ""
+    base = _provider_chain_base()
+    if relay_key:
+        return [ellm.relay_provider(relay_key)] + [p for p in base if p.get("id") != "relay"]
+    return base
+
+
+def _provider_chain_base():
     global _prov_cache
     with _prov_lock:
         now = datetime.now().timestamp()
@@ -456,6 +469,7 @@ class Handler(SimpleHTTPRequestHandler):
     # ---------- 静态文件（保护 data/） ----------
     def _bind_device(self):
         _TL.device = (self.headers.get("X-EB-Device") or "").strip()[:64]
+        _TL.relay_key = (self.headers.get("X-Relay-Key") or "").strip()[:200]
 
     def do_GET(self):
         self._bind_device()

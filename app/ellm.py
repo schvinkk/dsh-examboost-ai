@@ -32,6 +32,23 @@ KILO_HEADERS = {
 KILO_MODELS = ["kilo-auto/free", "openrouter/free", "nvidia/nemotron-3.5-lightning:free"]
 
 ANON_BASE = "https://text.pollinations.ai/v1"
+
+# 小K 中转站（账号额度通道）：主站登录后由父页 postMessage 传入 Key，
+# 每次 AI 请求带 X-Relay-Key 头，这里按请求注入到候选链最前面。
+import os as _os
+RELAY_BASE = _os.environ.get("EB_RELAY_BASE", "https://kcbnsjcrhnekkltdxuhi.supabase.co/functions/v1/ai-auth/v1")
+RELAY_MODEL = _os.environ.get("EB_RELAY_MODEL", "DeepSeek-V4-Flash")
+
+
+def relay_provider(key):
+    """中转站通道（走用户站内余额）。不预探测，调用失败会由 chat_chain 自动降级。"""
+    return {
+        "id": "relay", "label": "小K 中转站（账号额度）",
+        "desc": "登录主站后自动启用，走站内余额",
+        "base_url": RELAY_BASE.rstrip("/"), "key": key, "model": RELAY_MODEL,
+        "available": True, "models": [], "error": "", "anon": False,
+        "headers": {}, "weight": -1,
+    }
 ANON_MODELS = ["openai", "searchgpt"]
 
 # 全局节流：记录每个通道的下次可用时间，避免连续撞限流
@@ -214,7 +231,7 @@ def discover(custom=None):
 
 
 def pick_default(providers):
-    for pid in ("ofm-forward", "ofm-standalone", "custom"):
+    for pid in ("relay", "ofm-forward", "ofm-standalone", "custom"):
         for p in providers:
             if p["id"] == pid and p["available"]:
                 return p

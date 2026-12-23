@@ -38,10 +38,24 @@ function ebDevice() {
   } catch (e) { return "dev_anon"; }
 }
 const EB_DEVICE = ebDevice();
+/* 中转站账号 Key：主站登录后通过 postMessage 传入，AI 请求带上它走站内余额 */
+let RELAY_KEY = "";
+try { RELAY_KEY = localStorage.getItem("eb_relay_key") || ""; } catch (e) {}
+window.addEventListener("message", (e) => {
+  const d = e.data || {};
+  if (d.type === "xkb-relay-key") {
+    RELAY_KEY = String(d.key || "");
+    try { RELAY_KEY ? localStorage.setItem("eb_relay_key", RELAY_KEY) : localStorage.removeItem("eb_relay_key"); } catch (err) {}
+    if (typeof toast === "function") {
+      toast(RELAY_KEY ? "已接入中转站账号，AI 走站内余额" : "已断开中转站账号，改用免费通道");
+    }
+  }
+});
 async function api(path, opts) {
   const url = (path.startsWith("http") ? "" : API_BASE) + path;
   opts = opts || {};
   opts.headers = Object.assign({ "X-EB-Device": EB_DEVICE }, opts.headers || {});
+  if (RELAY_KEY) opts.headers["X-Relay-Key"] = RELAY_KEY;
   const res = await fetch(url, opts);
   const text = await res.text();
   let data;
