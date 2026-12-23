@@ -88,6 +88,9 @@ body {
 
 /* ---------- 主内容 ---------- */
 main { max-width: 860px; margin: 0 auto; padding: 14px 13px calc(var(--nav-h) + 26px + env(safe-area-inset-bottom)); }
+/* 原生态嵌入（?embed=1）：隐藏自带顶栏（主站板块已有标题），缩小上下留白 */
+body.embed-mode .topbar { display: none; }
+body.embed-mode main { padding-top: 6px; }
 .view { display: none; }
 .view.on { display: block; animation: fade .18s ease; }
 @keyframes fade { from { opacity: 0; transform: translateY(5px); } to { opacity: 1; transform: none; } }

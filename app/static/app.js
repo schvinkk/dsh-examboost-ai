@@ -38,6 +38,8 @@ function ebDevice() {
   } catch (e) { return "dev_anon"; }
 }
 const EB_DEVICE = ebDevice();
+/* 原生态嵌入：父页带 ?embed=1 时隐藏自带顶栏，看起来就是主站的一部分 */
+if (/[?&]embed=1/.test(location.search)) { try { document.body.classList.add("embed-mode"); } catch (e) {} }
 /* 中转站账号 Key：主站登录后通过 postMessage 传入，AI 请求带上它走站内余额 */
 let RELAY_KEY = "";
 try { RELAY_KEY = localStorage.getItem("eb_relay_key") || ""; } catch (e) {}
