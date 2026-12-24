@@ -377,3 +377,76 @@ input[type="file"] {
 }
 .err { color: var(--err); }
 
+
+/* ==========================================================================
+   原生态嵌入（主站 iframe 里 ?embed=1）：跟主站设计系统对齐
+   - 配色换成主站的青绿主色 + 暖橙强调，浅色为基准、跟随系统暗色
+   - 底部导航（.botnav）在嵌入时被 JS 移到 <main> 前，改成横向分段胶囊条
+   - 顶栏隐藏（主站已有页头），卡片/按钮圆角与主站一致
+   ========================================================================== */
+body.embed-mode {
+  --p: #0d9488;
+  --p2: #14b8a6;
+  --p-soft: #e0f5f1;
+  --p-ink: #0f766e;
+  --bg: #f7f8f5;
+  --card: #ffffff;
+  --bd: #e7ece8;
+  --tx: #22301f;
+  --mu: #6b7a70;
+  --ok: #0f9d8a;
+  --ok-bg: #e0f5f1;
+  --err: #b8402f;
+  --err-bg: #fdecea;
+  --warn: #9a6b10;
+  --warn-bg: #fff6e3;
+  --r: 18px;
+  --r-sm: 14px;
+  --sh: 0 1px 2px rgba(34, 48, 31, .04), 0 2px 8px rgba(34, 48, 31, .04);
+  --sh-lg: 0 8px 24px rgba(34, 48, 31, .10);
+}
+@media (prefers-color-scheme: dark) {
+  body.embed-mode {
+    --bg: #111713; --card: #1b231d; --bd: #26302a; --tx: #e9f0e9; --mu: #a3b3a6;
+    --p: #2dd4bf; --p2: #5eead4; --p-soft: #0f2a27; --p-ink: #5eead4;
+    --ok: #2dd4bf; --ok-bg: #0f2a27;
+    --err: #f5a0a0; --err-bg: #33191a;
+    --warn: #f0cf85; --warn-bg: #2c2414;
+    --sh: 0 1px 2px rgba(0, 0, 0, .3); --sh-lg: 0 10px 30px rgba(0, 0, 0, .5);
+  }
+}
+
+/* 顶栏已在 embed 隐藏；底部导航改为顶部横向胶囊条（由 app.js 挪到 main 前面） */
+body.embed-mode .botnav {
+  position: sticky; top: 0; z-index: 30;
+  display: flex; gap: 2px; padding: 6px 10px 6px;
+  background: var(--bg); border-bottom: 1px solid var(--bd);
+  box-shadow: none; overflow-x: auto; scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+}
+body.embed-mode .botnav::-webkit-scrollbar { display: none; }
+body.embed-mode .botnav button {
+  flex: 0 0 auto; flex-direction: row; gap: 5px;
+  padding: 7px 12px; border-radius: 999px;
+  font-size: 12.5px; font-weight: 700; color: var(--mu);
+  white-space: nowrap;
+}
+body.embed-mode .botnav button .ic { font-size: 15px; }
+body.embed-mode .botnav button.on {
+  background: var(--card); color: var(--p);
+  box-shadow: 0 1px 2px rgba(34, 48, 31, .06), 0 2px 6px rgba(34, 48, 31, .05);
+}
+body.embed-mode main { padding: 10px 12px 26px; }
+body.embed-mode .subnav { top: 45px; margin: 0 -12px 12px; padding: 4px 12px; background: var(--bg); }
+body.embed-mode .btn { border-radius: 999px; }
+body.embed-mode .btn.sm, body.embed-mode .btn.xs { border-radius: 999px; }
+body.embed-mode .btn.ghost { background: var(--card); border-color: var(--bd); }
+body.embed-mode .card { border-radius: var(--r); box-shadow: var(--sh); }
+body.embed-mode input:focus, body.embed-mode select:focus, body.embed-mode textarea:focus {
+  box-shadow: 0 0 0 3px rgba(13, 148, 136, .14);
+}
+body.embed-mode .hl-card, body.embed-mode .hero-card {
+  background: linear-gradient(135deg, var(--p-soft), var(--card));
+}
+body.embed-mode .hl-card { border-color: transparent; }
+body.embed-mode .hl-card:active { border-color: var(--p); }

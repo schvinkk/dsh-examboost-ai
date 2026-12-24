@@ -39,7 +39,15 @@ function ebDevice() {
 }
 const EB_DEVICE = ebDevice();
 /* 原生态嵌入：父页带 ?embed=1 时隐藏自带顶栏，看起来就是主站的一部分 */
-if (/[?&]embed=1/.test(location.search)) { try { document.body.classList.add("embed-mode"); } catch (e) {} }
+if (/[?&]embed=1/.test(location.search)) {
+  try {
+    document.body.classList.add("embed-mode");
+    /* 把底部导航挪到主内容前面，CSS 在 embed-mode 里把它改成顶部横向胶囊条，
+       避免和主站自己的底部 tabbar 打架 */
+    var _bn = document.querySelector(".botnav"), _mn = document.querySelector("main");
+    if (_bn && _mn && _mn.parentNode) _mn.parentNode.insertBefore(_bn, _mn);
+  } catch (e) {}
+}
 /* 中转站账号 Key：主站登录后通过 postMessage 传入，AI 请求带上它走站内余额 */
 let RELAY_KEY = "";
 try { RELAY_KEY = localStorage.getItem("eb_relay_key") || ""; } catch (e) {}
