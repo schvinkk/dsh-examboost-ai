@@ -43,7 +43,10 @@ if (/[?&]embed=1/.test(location.search)) { try { document.body.classList.add("em
 /* 中转站账号 Key：主站登录后通过 postMessage 传入，AI 请求带上它走站内余额 */
 let RELAY_KEY = "";
 try { RELAY_KEY = localStorage.getItem("eb_relay_key") || ""; } catch (e) {}
+// 只有主站域名能送来中转站 Key；不校验 origin 的话任何页面都能冒充
+const RELAY_ALLOWED_ORIGINS = ["https://xiaokai-useful-box.us.ci", "https://schvinkk.github.io"];
 window.addEventListener("message", (e) => {
+  if (!RELAY_ALLOWED_ORIGINS.includes(String(e.origin || ""))) return;
   const d = e.data || {};
   if (d.type === "xkb-relay-key") {
     RELAY_KEY = String(d.key || "");

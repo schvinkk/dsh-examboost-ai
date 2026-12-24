@@ -51,7 +51,7 @@ if [ "$SCRIPT_DIR" = "$INSTALL_DIR" ]; then
   echo "  · 已在目标目录中，跳过复制"
 else
   mkdir -p "$INSTALL_DIR" || { echo "  ✗ 无法创建 $INSTALL_DIR"; exit 1; }
-  for item in server.py edata.py ellm.py eqbank.py eqiz.py ek12.py epaper.py index.html sw.js \
+  for item in server.py core.py fsrs.py edata.py ellm.py eqbank.py eqiz.py ek12.py epaper.py index.html sw.js \
               manifest.json sources.json pan_search.json open_resources.json start.bat static data_bank data_k12; do
     if [ -e "$SCRIPT_DIR/$item" ]; then
       rm -rf "$INSTALL_DIR/$item"

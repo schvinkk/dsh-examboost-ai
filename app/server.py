@@ -40,6 +40,13 @@ VERSION = "3.5.0"
 K12_VERSION = "v2026.12.11 (cn-math-taxonomy)"
 DEFAULT_PORT = 3000
 
+# CORS 白名单：默认只放主站。自建实例用 EB_ALLOWED_ORIGINS 追加自己的父站域名（逗号分隔）。
+ALLOWED_ORIGINS = {o.strip().rstrip("/") for o in (os.environ.get("EB_ALLOWED_ORIGINS") or "").split(",") if o.strip()}
+ALLOWED_ORIGINS |= {"https://xiaokai-useful-box.us.ci", "https://schvinkk.github.io"}
+
+# 允许通过 HTTP 直接取用的公开文件（其余目录一律不外发）
+PUBLIC_FILES = {"index.html", "sw.js", "manifest.json", "config.json"}
+
 ROOT_STORE = edata.Store(DATA_DIR)
 
 # ---- 多租户：按请求头 X-EB-Device 隔离学习数据 ----
@@ -428,13 +435,22 @@ class Handler(SimpleHTTPRequestHandler):
         super().__init__(*a, directory=str(APP_DIR), **kw)
 
     # ---------- 基础 ----------
+    def _cors_origin(self):
+        # 只在 Origin 命中白名单时才回显；命中不了就不发这个头，浏览器自会拦下跨站读取。
+        # 同源请求浏览器不带 Origin，天然不受影响。
+        origin = (self.headers.get("Origin") or "").strip().rstrip("/")
+        return origin if origin in ALLOWED_ORIGINS else ""
+
     def send_json(self, data, status=200):
         body = json.dumps(data, ensure_ascii=False).encode("utf-8")
         self.send_response(status)
         self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store")
-        self.send_header("Access-Control-Allow-Origin", "*")
+        origin = self._cors_origin()
+        if origin:
+            self.send_header("Access-Control-Allow-Origin", origin)
+            self.send_header("Vary", "Origin")
         self.end_headers()
         try:
             self.wfile.write(body)
@@ -504,11 +520,22 @@ class Handler(SimpleHTTPRequestHandler):
             return
         # 导航请求走网络，禁用缓存，改了立刻生效
         if p in ("/", "/index.html") or not Path(p).suffix or Path(p).suffix in (".html", ".htm"):
-            file_path = APP_DIR / (p.lstrip("/") or "index.html")
+            # 解码后的路径可能带 ../ ，必须确认仍落在 APP_DIR 内才读盘
+            try:
+                file_path = (APP_DIR / (p.lstrip("/") or "index.html")).resolve()
+                file_path.relative_to(APP_DIR)
+            except (ValueError, OSError):
+                self.send_json({"error": "not found"}, 404)
+                return
             if file_path.is_file():
                 self.serve_file(file_path, no_cache=True)
                 return
-        super().do_GET()
+        # 其余只放行公开静态资源：源码、题库原始文件一律不外发
+        rel = p.lstrip("/")
+        if rel.startswith("static/") or rel in PUBLIC_FILES:
+            super().do_GET()
+            return
+        self.send_json({"error": "not found"}, 404)
 
     def serve_file(self, file_path: Path, no_cache=False):
         try:
@@ -533,9 +560,12 @@ class Handler(SimpleHTTPRequestHandler):
 
     def do_OPTIONS(self):
         self.send_response(204)
-        self.send_header("Access-Control-Allow-Origin", "*")
-        self.send_header("Access-Control-Allow-Methods", "GET,POST,DELETE,OPTIONS")
-        self.send_header("Access-Control-Allow-Headers", "Content-Type, X-EB-Device")
+        origin = self._cors_origin()
+        if origin:
+            self.send_header("Access-Control-Allow-Origin", origin)
+            self.send_header("Vary", "Origin")
+            self.send_header("Access-Control-Allow-Methods", "GET,POST,DELETE,OPTIONS")
+            self.send_header("Access-Control-Allow-Headers", "Content-Type, X-EB-Device, X-Relay-Key")
         self.send_header("Content-Length", "0")
         self.end_headers()
 
