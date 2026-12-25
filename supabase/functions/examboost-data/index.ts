@@ -242,11 +242,14 @@ function aiContent(data: any): string {
 }
 
 async function requestAiProvider(
-  provider: string, model: string, messages: any[], options: any = {},
+  provider: string, model: string, messages: any[], options: any = {}, config: any = {},
 ): Promise<any> {
   let base = AI_KILO_BASE;
   const headers: Record<string, string> = { "content-type": "application/json", accept: "application/json" };
-  if (provider === "kilo") {
+  if (provider === "custom") {
+    base = String(config.base_url || "").replace(/\/$/, "");
+    if (config.api_key) headers.authorization = "Bearer " + String(config.api_key);
+  } else if (provider === "kilo") {
     headers["http-referer"] = "https://kilo.ai/";
     headers["x-title"] = "ExamBoost";
     headers["user-agent"] = "ExamBoost/1.0";
@@ -268,11 +271,12 @@ async function requestAiProvider(
   return { status: response.status, data, content: response.ok ? aiContent(data) : "" };
 }
 
-async function chatWithFallback(_req: Request, messages: any[], options: any = {}): Promise<any> {
+async function chatWithFallback(_req: Request, messages: any[], options: any = {}, config: any = {}): Promise<any> {
   const preferred = String(options.provider || "");
   // This migration path is intentionally free-only. It never calls the
   // account-balance relay or the metered llm-proxy; Kilo/Pollinations can rate-limit.
   const providers = [
+    ...(config.base_url ? [{ id: "custom", models: [String(config.model || "default")] }] : []),
     { id: "kilo", models: AI_KILO_MODELS },
     { id: "anon", models: ["openai", "searchgpt"] },
   ];
@@ -281,7 +285,7 @@ async function chatWithFallback(_req: Request, messages: any[], options: any = {
   for (const provider of providers) {
     for (const [index, model] of provider.models.entries()) {
       try {
-        const result = await requestAiProvider(provider.id, model, messages, options);
+        const result = await requestAiProvider(provider.id, model, messages, options, config);
         if (result.status === 200 && result.content) {
           return { ok: true, content: result.content, provider: provider.id, fallbacks: errors.length, errors };
         }
@@ -302,6 +306,107 @@ function extractJsonPayload(raw: string): any {
   const text = String(raw || "").trim().replace(/^\x60\x60\x60(?:json)?\s*|\s*\x60\x60\x60$/gs, "");
   const match = text.match(/\{[\s\S]*\}/);
   try { return JSON.parse(match ? match[0] : text); } catch { return null; }
+}
+
+async function readAccountLlmConfig(
+  supabaseUrl: string, serviceKey: string, accountId: number,
+): Promise<Record<string, any>> {
+  const url = new URL(`${supabaseUrl}/rest/v1/eb_account_settings`);
+  url.searchParams.set("account_id", `eq.${accountId}`);
+  url.searchParams.set("select", "llm_config");
+  const response = await fetch(url, { headers: { apikey: serviceKey, authorization: `Bearer ${serviceKey}` } });
+  if (!response.ok) throw new Error("account_settings_read_failed");
+  const rows = await response.json();
+  const config = Array.isArray(rows) && rows.length ? rows[0].llm_config : {};
+  return config && typeof config === "object" && !Array.isArray(config) ? config : {};
+}
+
+async function writeAccountLlmConfig(
+  supabaseUrl: string, serviceKey: string, accountId: number, config: Record<string, any>,
+): Promise<void> {
+  const response = await fetch(`${supabaseUrl}/rest/v1/eb_account_settings?on_conflict=account_id`, {
+    method: "POST",
+    headers: {
+      apikey: serviceKey, authorization: `Bearer ${serviceKey}`,
+      "content-type": "application/json", prefer: "resolution=merge-duplicates,return=minimal",
+    },
+    body: JSON.stringify({ account_id: accountId, llm_config: config, updated_at: new Date().toISOString() }),
+  });
+  if (!response.ok) throw new Error("account_settings_write_failed");
+}
+
+function maskedApiKey(value: string): string {
+  const key = String(value || "");
+  return key.length > 8 ? key.slice(0, 4) + "…" + key.slice(-4) : (key ? "已设置" : "");
+}
+
+function validCustomAiBase(value: unknown): string {
+  const raw = String(value || "").trim();
+  if (!raw) return "";
+  let url: URL;
+  try { url = new URL(raw); } catch { throw new Error("Base URL 格式无效"); }
+  const host = url.hostname.toLowerCase();
+  const blockedHost = host === "localhost" || host.endsWith(".localhost") ||
+    host.endsWith(".local") || host.endsWith(".internal") || host.endsWith(".lan") ||
+    host === "metadata.google.internal" || host === "169.254.169.254" ||
+    /^127\./.test(host) || /^10\./.test(host) || /^192\.168\./.test(host) ||
+    /^172\.(1[6-9]|2\d|3[01])\./.test(host) || host === "0.0.0.0" || host === "::1";
+  if (url.protocol !== "https:" || url.username || url.password || blockedHost) {
+    throw new Error("自定义模型地址必须是公网 HTTPS 地址");
+  }
+  return raw.replace(/\/$/, "").slice(0, 400);
+}
+
+function accountAiProviders(config: Record<string, any> = {}) {
+  const providers: any[] = [];
+  if (config.base_url) providers.push({
+    id: "custom", label: "自定义服务", desc: config.base_url,
+    base_url: config.base_url, model: config.model || "", available: true,
+    models: config.model ? [config.model] : [], error: "", anon: false, weight: 0,
+  });
+  providers.push({
+    id: "kilo", label: "Kilo 免费网关（推荐）",
+    desc: "无需 Key；上游免费额度和速率限制以服务方为准。",
+    base_url: AI_KILO_BASE, model: AI_KILO_MODELS[0], available: true,
+    models: AI_KILO_MODELS, error: "", anon: true, weight: 3,
+  });
+  providers.push({
+    id: "anon", label: "Pollinations 匿名池（备用）",
+    desc: "无需 Key；可能遇到共享速率限制。",
+    base_url: AI_ANON_BASE, model: "openai", available: true,
+    models: ["openai", "searchgpt"], error: "", anon: true, weight: 4,
+  });
+  const preferred = String(config.preferred || "");
+  providers.sort((a, b) => (a.id === preferred ? -1 : b.id === preferred ? 1 : a.weight - b.weight));
+  return providers;
+}
+
+async function testAiProvider(
+  provider: string, config: Record<string, any>, selected: any,
+): Promise<any> {
+  let base = provider === "custom" ? String(config.base_url || "") :
+    provider === "kilo" ? AI_KILO_BASE : provider === "anon" ? AI_ANON_BASE : "";
+  if (!base) return { ok: false, provider, error: "没有可测试的模型通道" };
+  const headers: Record<string, string> = { accept: "application/json" };
+  if (provider === "custom" && config.api_key) headers.authorization = "Bearer " + String(config.api_key);
+  if (provider === "kilo") {
+    headers["http-referer"] = "https://kilo.ai/";
+    headers["x-title"] = "ExamBoost";
+  }
+  try {
+    const response = await fetch(base.replace(/\/$/, "") + "/models", {
+      headers, signal: AbortSignal.timeout(12000),
+    });
+    const text = await response.text();
+    let data: any = {};
+    try { data = JSON.parse(text); } catch { data = {}; }
+    const models = Array.isArray(data?.data) ? data.data.map((item: any) => item.id).filter(Boolean).slice(0, 40) :
+      Array.isArray(data?.models) ? data.models.map((item: any) => item.id || item).filter(Boolean).slice(0, 40) : [];
+    return { ok: response.ok, provider, label: selected?.label || provider, models, count: models.length,
+      error: response.ok ? "" : `HTTP ${response.status}` };
+  } catch {
+    return { ok: false, provider, label: selected?.label || provider, models: [], count: 0, error: "通道暂时无法连接" };
+  }
 }
 
 async function readUserDataset(
