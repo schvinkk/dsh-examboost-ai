@@ -7,7 +7,9 @@ import {
   K12_SUBJECTS, k12Meta, k12Topics, k12TopicDetail, k12PrereqChain, k12Subgraph,
   k12FilterQuestions, k12Search, k12DiagnosePack, k12ConvertQuestion,
   normalizePaperBlueprint, assemblePaperFromBank, paperBrief, renderPaperHtml,
-  parsePaperTemplate, blueprintFromTemplate,
+  parsePaperTemplate, blueprintFromTemplate, splitMaterialPassages, makeMaterial,
+  buildLearningReport, OFFICIAL_SOURCES, RESOURCE_SEARCH, recommendedOfficialSources,
+  makeSource, mutatePanFavorites, marketPayload,
   aiSectionPrompt, parseAiQuestions, paperTemplatePrompt,
 } from "./domain.mjs";
 // Custom account keys are validated by ai-auth; the service-role key stays inside this function.
@@ -53,6 +55,21 @@ const BANK_PREFIXES = {
   sj: "poetry_recite",
 };
 const bankCache = new Map<string, { at: number; questions: any[] }>();
+const STATIC_APP_JSON = new Set(["sources.json", "pan_search.json", "open_resources.json"]);
+const appJsonCache = new Map<string, { at: number; data: any }>();
+
+async function loadStaticAppJson(filename: string): Promise<any> {
+  if (!STATIC_APP_JSON.has(filename)) throw new Error("static_asset_not_allowed");
+  const cached = appJsonCache.get(filename);
+  if (cached && Date.now() - cached.at < 6 * 60 * 60 * 1000) return cached.data;
+  const url = `https://raw.githubusercontent.com/schvinkk/dsh-examboost-ai/${BANK_COMMIT}/app/${filename}`;
+  const response = await fetch(url, { headers: { accept: "application/json" } });
+  if (!response.ok) throw new Error("static_data_unavailable");
+  const data = await response.json();
+  appJsonCache.set(filename, { at: Date.now(), data });
+  return data;
+}
+
 let allBankCache: { at: number; questions: any[] } | null = null;
 const recentAsked = new Map<number, string[]>();
 
@@ -364,6 +381,73 @@ Deno.serve(async (req: Request) => {
   const route = url.searchParams.get("route") ?? "";
   if (req.method === "GET" && route) {
     try {
+      if (route === "/api/sources") {
+        const [builtin, custom] = await Promise.all([
+          loadStaticAppJson("sources.json"),
+          readUserDataset(supabaseUrl, serviceKey, accountId, "sources_custom", []),
+        ]);
+        const customItems = Array.isArray(custom) ? custom : [];
+        const builtinItems = Array.isArray(builtin) ? builtin : [];
+        return json({ sources: [...builtinItems, ...customItems], total: builtinItems.length + customItems.length,
+          builtin: builtinItems.length, custom: customItems.length }, 200, origin);
+      }
+      if (route === "/api/pan-search") {
+        const [services, favorites] = await Promise.all([
+          loadStaticAppJson("pan_search.json"),
+          readUserDataset(supabaseUrl, serviceKey, accountId, "pan_favorites", []),
+        ]);
+        return json({ services, favorites: Array.isArray(favorites) ? favorites : [],
+          service_count: Array.isArray(services) ? services.length : 0,
+          total_favorites: Array.isArray(favorites) ? favorites.length : 0 }, 200, origin);
+      }
+      if (route === "/api/materials") {
+        const materials = await readUserDataset(supabaseUrl, serviceKey, accountId, "materials", []);
+        const list = Array.isArray(materials) ? materials : [];
+        const brief = list.map((item) => Object.fromEntries(
+          ["id", "name", "exam", "source_url", "char_count", "created"]
+            .filter((key) => Object.prototype.hasOwnProperty.call(item || {}, key))
+            .map((key) => [key, item[key]])
+        ));
+        return json({ materials: brief, total: brief.length }, 200, origin);
+      }
+      if (route.startsWith("/api/material/")) {
+        const id = route.split("/").pop() || "";
+        const materials = await readUserDataset(supabaseUrl, serviceKey, accountId, "materials", []);
+        const item = (Array.isArray(materials) ? materials : []).find((material) => material.id === id);
+        return item ? json(item, 200, origin) : json({ error: "资料不存在" }, 404, origin);
+      }
+      if (route === "/api/sources/hub") {
+        const profile = await readUserDataset(supabaseUrl, serviceKey, accountId, "profile", {});
+        return json({ official: OFFICIAL_SOURCES, search: RESOURCE_SEARCH,
+          recommended: recommendedOfficialSources(profile || {}), provenance: {
+            material: { tag: "🟢", label: "来自你的资料", desc: "可追溯到资料和段落，能核对" },
+            ai: { tag: "🟡", label: "AI 补充", desc: "AI 加的背景知识，可能和老师讲的不一样" },
+            generated: { tag: "⚠️", label: "AI 生成", desc: "资料里没有，AI 自己编的，务必自己核对" },
+          } }, 200, origin);
+      }
+      if (route === "/api/report") {
+        const [stats, mistakes, knowledge, cards, checkin, papers] = await Promise.all([
+          readUserDataset(supabaseUrl, serviceKey, accountId, "stats", {}),
+          readUserDataset(supabaseUrl, serviceKey, accountId, "mistakes", []),
+          readUserDataset(supabaseUrl, serviceKey, accountId, "knowledge", {}),
+          readUserDataset(supabaseUrl, serviceKey, accountId, "cards", []),
+          readUserDataset(supabaseUrl, serviceKey, accountId, "checkin", []),
+          readUserDataset(supabaseUrl, serviceKey, accountId, "papers", []),
+        ]);
+        return json(buildLearningReport({ stats, mistakes, knowledge, cards, checkin, papers },
+          url.searchParams.get("role") || "student"), 200, origin);
+      }
+      if (route === "/api/market") {
+        const installed = await readUserDataset(supabaseUrl, serviceKey, accountId, "market_installed", []);
+        return json(marketPayload(installed), 200, origin);
+      }
+      if (route === "/api/open-resources") {
+        const resources = await loadStaticAppJson("open_resources.json");
+        const group = url.searchParams.get("group") || "";
+        const items = group ? (Array.isArray(resources) ? resources.filter((item) => item.group === group) : []) : resources;
+        return json({ resources: items, total: Array.isArray(items) ? items.length : 0 }, 200, origin);
+      }
+
       if (route === "/api/papers") {
         const papers = await readUserDataset(supabaseUrl, serviceKey, accountId, "papers", []);
         const list = Array.isArray(papers) ? papers : [];
