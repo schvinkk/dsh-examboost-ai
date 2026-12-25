@@ -151,7 +151,7 @@ export function addCheckin(days = [], stats = {}, body = {}, today = new Date().
     ? Math.trunc(rawMinutes)
     : typeof rawMinutes === "boolean"
       ? Number(rawMinutes)
-      : typeof rawMinutes === "string" && /^[+-]?\\d+$/.test(rawMinutes.trim())
+      : typeof rawMinutes === "string" && /^[+-]?\d+$/.test(rawMinutes.trim())
         ? Number(rawMinutes.trim()) : 0;
   const minutes = Math.max(0, Math.min(1440, parsedMinutes));
   const updated = [...days];
@@ -240,7 +240,7 @@ export function normalizeProfile(raw = {}, now = new Date()) {
     ? Math.trunc(rawDaily)
     : typeof rawDaily === "boolean"
       ? Number(rawDaily)
-      : typeof rawDaily === "string" && /^[+-]?\\d+$/.test(rawDaily.trim())
+      : typeof rawDaily === "string" && /^[+-]?\d+$/.test(rawDaily.trim())
         ? Number(rawDaily.trim()) : Number.NaN;
   profile.daily_minutes = Number.isFinite(daily) ? Math.max(5, Math.min(480, daily)) : 30;
   profile.onboarded = Boolean(raw.onboarded || raw.skip);
@@ -305,7 +305,7 @@ export function generatePlan(payload = {}, today = new Date(), now = new Date())
   const subject = String(payload.subject || "综合").trim();
   const focus = String(payload.focus || "").trim();
   const target = new Date(examDate + "T00:00:00Z");
-  if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(examDate) || Number.isNaN(target.getTime()) ||
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(examDate) || Number.isNaN(target.getTime()) ||
       dateText(target) !== examDate) {
     return { error: "考试日期格式应为 YYYY-MM-DD" };
   }
