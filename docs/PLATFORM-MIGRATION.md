@@ -45,6 +45,10 @@ The existing Store defines these 19 user datasets in `ALL_DATA_FILES`:
 4. The current backend is a Python `ThreadingHTTPServer` with JSON-file storage. It cannot run unchanged as a Supabase Edge Function; every route and domain rule must be ported and tested.
 5. The main site's current `#examRoot` contains markup but does not load the standalone ExamBoost `app.js`. The actual application logic remains in `dsh-examboost-ai/app/static/app.js`; final integration must use that canonical source rather than leave a nonfunctional duplicate shell.
 
+## K12 data licensing
+
+The K12 taxonomy and question-bank assets are from `cn-math-taxonomy`, licensed under **CC BY-NC 4.0**. Keep the attribution in `app/data_k12/DATA-SOURCE.md` with the application. The data may be used for personal learning, teaching and research; commercial distribution or paid services that include these assets require separate permission. Hosting the files on Cloudflare/Supabase does not change the license. A commercial edition must remove these assets or replace them with appropriately licensed data.
+
 ## Account and database boundary
 
 The main site already authenticates users through the Supabase Edge Function `ai-auth`. Its `/auth/me` endpoint validates the user's `sk_proxy_*` key and returns the numeric `llm_users.id`.
@@ -68,13 +72,13 @@ An earlier iteration created an `auth.users`-based `eb_user_data` table. It had 
 - [x] Add an offline validator and server-side import check that reject missing datasets, inconsistent counts, credential-shaped fields and checksum mismatches.
 - [x] Create `eb_account_data` with RLS enabled and service-role-only database privileges.
 - [x] Add atomic per-dataset upsert and all-19-dataset import RPCs.
-- [x] Deploy `examboost-data` Edge Function version 17. It validates the existing site account key through `ai-auth`, derives the account ID server-side, verifies complete backup checksums, and keeps service-role access server-side.
-- [x] Port authenticated data routes for questions, facets, question-bank statistics, answer grading, answer batches, mistakes, review queue, knowledge, plan, stats, check-in, notes, profile, FSRS status and FSRS review submissions. The static built-in question bank is pinned to a Git commit; the Edge Function prefers the Cloudflare cached bank route and falls back to the pinned GitHub raw assets.
+- [x] Deploy `examboost-data` Edge Function version 18. It validates the existing site account key through `ai-auth`, derives the account ID server-side, verifies complete backup checksums, and keeps service-role access server-side.
+- [x] Port authenticated data routes for built-in questions, facets, question-bank statistics, K12 metadata/topics/graphs/diagnostics/questions/search, answer grading, answer batches, mistakes, review queue, knowledge, plan, stats, check-in, notes, profile, FSRS status and FSRS review submissions. Static banks are pinned to a Git commit; the Edge Function prefers Cloudflare cached assets and falls back to pinned GitHub raw files.
 - [x] Port writes for answers, mistakes, knowledge, check-in, notes, profile and study-plan generation, using one atomic multi-dataset write for answer recording.
 - [x] Add Python backup tests, Node domain contract tests, cross-runtime checksum tests and browser JavaScript syntax checks.
 - [x] Add a feature-flagged frontend adapter that reads the main site's existing `xz_acct.key` and routes the first migrated endpoints through the same-origin Worker; the flag remains OFF until import and end-to-end checks pass.
 - [ ] Wire the canonical ExamBoost frontend to the main site's existing `xz_acct.key` account session and Cloudflare Worker route.
-- [ ] Port the remaining Python API and domain modules: question-bank operations, answer recording, FSRS scheduling, paper workshop, K12, materials, AI orchestration and file storage.
+- [ ] Port the remaining Python API and domain modules: paper workshop, materials, AI orchestration and file storage.
 - [ ] Import a real, independently validated backup into the correct site account and reconcile every dataset count.
 - [ ] Pass two-account isolation tests and full route-by-route end-to-end parity tests.
 - [ ] Switch production traffic only after all release gates pass.
