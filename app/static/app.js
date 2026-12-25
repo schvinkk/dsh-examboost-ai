@@ -64,6 +64,40 @@ window.addEventListener("message", (e) => {
     }
   }
 });
+async function downloadBackup() {
+  const btn = $("btnBackup");
+  if (btn) { btn.disabled = true; btn.textContent = "正在准备备份…"; }
+  try {
+    // A normal anchor navigation cannot attach X-EB-Device. Fetch explicitly so
+    // the export is scoped to this browser's existing legacy data partition.
+    const response = await fetch((API_BASE || "") + "/api/export", {
+      method: "GET",
+      cache: "no-store",
+      headers: { "X-EB-Device": EB_DEVICE }
+    });
+    if (!response.ok) {
+      let message = "备份下载失败（HTTP " + response.status + "）";
+      try { const error = await response.json(); if (error.error) message = error.error; } catch (_) {}
+      throw new Error(message);
+    }
+    const blob = await response.blob();
+    if (!blob.size) throw new Error("备份文件为空，未下载");
+    const objectUrl = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = objectUrl;
+    link.download = "examboost-backup-" + new Date().toISOString().slice(0, 10) + ".json";
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
+    toast("完整备份已开始下载");
+  } catch (error) {
+    toast(error && error.message ? error.message : "备份下载失败");
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = "下载完整备份"; }
+  }
+}
+
 async function api(path, opts) {
   const url = (path.startsWith("http") ? "" : API_BASE) + path;
   opts = opts || {};
@@ -1824,6 +1858,7 @@ function bind() {
   $("btnMyBankView").onclick = viewMyBank;
   $("btnMyBankClear").onclick = clearMyBank;
   $("btnAbout").onclick = about;
+  $("btnBackup").onclick = downloadBackup;
   $("btnReset").onclick = resetData;
   document.querySelectorAll("#mkFilter button").forEach((b) => (b.onclick = () => {
     mistakeFilter = b.dataset.f;
