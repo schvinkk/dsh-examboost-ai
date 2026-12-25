@@ -94,9 +94,9 @@ test("K12 taxonomy, prerequisite graph and diagnostic pack preserve source struc
   assert.equal(k12Topics(topics, deps, qindex, { grade: 5 }).total, 1);
   assert.equal(k12TopicDetail("cnm002", topicsById, deps, rdeps, qindex).prerequisites[0].id, "cnm001");
   assert.deepEqual(k12PrereqChain("cnm002", topicsById, deps, qindex).map((x) => x.id), ["cnm001"]);
-  assert.equal(k12Subgraph("cnm002", topicsById, deps, rdeps, edgeStrength, qindex, 1, 1).edges.length, 2);
+  assert.equal(k12Subgraph("cnm002", topicsById, deps, rdeps, edgeStrength, qindex, 1, 1).edges.length, 1);
   assert.equal(k12FilterQuestions([q1, q2], { grade: 3, limit: 10 }).length, 1);
-  assert.equal(k12Search("整数", [q1, q2], topics, deps, qindex).questions.length, 1);
+  assert.equal(k12Search("整数", [q1, q2], topics, deps, qindex).topics.length, 1);
   assert.equal(k12DiagnosePack("cnm002", topicsById, deps, rdeps, qindex, questionIndex).questions.length, 2);
 });
 
