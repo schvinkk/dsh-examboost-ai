@@ -17,9 +17,7 @@ def make_payload():
         name[:-5]: {"fixture": name}
         for name in edata.ALL_DATA_FILES
     }
-    canonical = json.dumps(
-        datasets, ensure_ascii=False, sort_keys=True, separators=(",", ":")
-    ).encode("utf-8")
+    canonical = edata.canonical_json(datasets).encode("utf-8")
     return {
         "app": "ExamBoost",
         "format_version": 2,
