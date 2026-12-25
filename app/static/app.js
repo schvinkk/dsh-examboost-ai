@@ -101,6 +101,8 @@ async function downloadBackup() {
 // The canonical app can reuse the main site's existing account session.
 // Keep this feature flag OFF until the full data import and route-parity gates pass.
 const SUPABASE_DATA_ROUTES = new Set([
+  "/api/facets", "/api/questions", "/api/bank/stats",
+  "/api/answer", "/api/answer-batch",
   "/api/mistakes", "/api/mistakes/clear", "/api/mistakes/delete",
   "/api/review", "/api/review/submit", "/api/knowledge", "/api/plan", "/api/stats",
   "/api/checkin", "/api/notes", "/api/notes/delete", "/api/profile",
@@ -131,7 +133,7 @@ async function api(path, opts) {
   const accountKey = siteAccountKey();
   const routePath = path.startsWith("http") ? "" : new URL(path, location.origin).pathname;
   if (window.EXAMBOOST_SUPABASE_DATA_ENABLED === true &&
-      accountKey && SUPABASE_DATA_ROUTES.has(routePath) && !path.startsWith("http")) {
+      accountKey && (SUPABASE_DATA_ROUTES.has(routePath) || routePath.startsWith("/api/question/")) && !path.startsWith("http")) {
     const request = supabaseDataRequest(path, requestOptions, accountKey);
     url = request.url;
     requestOptions = request.options;
