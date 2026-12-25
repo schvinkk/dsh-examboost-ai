@@ -681,9 +681,6 @@ export function fsrsReview(card, rating, now = new Date(), desiredRetention = 0.
   };
 }
 
-export function fsrsDueCount(cards = [], today = new Date().toISOString().slice(0, 10)) {
-  return cards.filter((card) => String(card?.due || "9999-12-31") <= today).length;
-}
 export function fsrsToLegacy(card) {
   const interval = Number.parseInt(card.interval || 1, 10);
   return {
