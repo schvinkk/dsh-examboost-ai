@@ -570,3 +570,125 @@ export const SEED_QUESTIONS = [
     difficulty: 1, source: "模拟原创题",
   },
 ];
+
+export const FSRS_AGAIN = 1;
+export const FSRS_HARD = 2;
+export const FSRS_GOOD = 3;
+export const FSRS_EASY = 4;
+export const FSRS_DEFAULT_PARAMS = [
+  0.212, 1.2931, 2.3065, 8.2956, 6.4133, 0.8334, 3.0194, 0.001,
+  1.8722, 0.1666, 0.796, 1.4835, 0.0614, 0.2629, 1.6483, 0.6014,
+  1.8729, 0.5425, 0.0912, 0.0658, 0.1542,
+];
+const FSRS_STABILITY_MIN = 0.001;
+const FSRS_DECAY = -FSRS_DEFAULT_PARAMS[20];
+const FSRS_FACTOR = 0.9 ** (1 / FSRS_DECAY) - 1;
+const FSRS_MAX_INTERVAL = 36500;
+
+function clamp(value, min, max) {
+  return Math.max(min, Math.min(max, value));
+}
+function round4(value) {
+  return pythonRound(value * 10000) / 10000;
+}
+export function fsrsInitialStability(rating, weights = FSRS_DEFAULT_PARAMS) {
+  return Math.max(FSRS_STABILITY_MIN, weights[rating - 1]);
+}
+export function fsrsInitialDifficulty(rating, weights = FSRS_DEFAULT_PARAMS) {
+  const difficulty = weights[4] - Math.exp(weights[5] * (rating - 1)) + 1;
+  return clamp(difficulty, 1, 10);
+}
+export function fsrsRetrievability(elapsedDays, stability) {
+  if (!stability || stability <= 0) return 0;
+  return (1 + FSRS_FACTOR * Math.max(0, elapsedDays) / stability) ** FSRS_DECAY;
+}
+export function fsrsNextInterval(stability, desiredRetention = 0.9) {
+  const interval = (stability / FSRS_FACTOR) * (desiredRetention ** (1 / FSRS_DECAY) - 1);
+  return Math.max(1, Math.min(FSRS_MAX_INTERVAL, pythonRound(interval)));
+}
+function fsrsNextDifficulty(difficulty, rating, weights = FSRS_DEFAULT_PARAMS) {
+  const arg1 = weights[4] - Math.exp(weights[5] * (FSRS_EASY - 1)) + 1;
+  const delta = -(weights[6] * (rating - 3));
+  const arg2 = difficulty + (10 - difficulty) * delta / 9;
+  return clamp(weights[7] * arg1 + (1 - weights[7]) * arg2, 1, 10);
+}
+function fsrsNextForgetStability(difficulty, stability, retrievability, weights = FSRS_DEFAULT_PARAMS) {
+  const longTerm = weights[11] * (difficulty ** -weights[12]) *
+    (((stability + 1) ** weights[13]) - 1) * Math.exp((1 - retrievability) * weights[14]);
+  const shortTerm = stability / Math.exp(weights[17] * weights[18]);
+  return Math.min(longTerm, shortTerm);
+}
+function fsrsNextRecallStability(difficulty, stability, retrievability, rating, weights = FSRS_DEFAULT_PARAMS) {
+  const hardPenalty = rating === FSRS_HARD ? weights[15] : 1;
+  const easyBonus = rating === FSRS_EASY ? weights[16] : 1;
+  return stability * (1 +
+    Math.exp(weights[8]) * (11 - difficulty) * (stability ** -weights[9]) *
+    (Math.exp((1 - retrievability) * weights[10]) - 1) * hardPenalty * easyBonus);
+}
+function fsrsShortTermStability(stability, rating, weights = FSRS_DEFAULT_PARAMS) {
+  let increase = Math.exp(weights[17] * (rating - 3 + weights[18])) * (stability ** -weights[19]);
+  if ([FSRS_HARD, FSRS_GOOD, FSRS_EASY].includes(rating)) increase = Math.max(increase, 1);
+  return Math.max(FSRS_STABILITY_MIN, stability * increase);
+}
+
+export function fsrsReview(card, rating, now = new Date(), desiredRetention = 0.9) {
+  const currentTime = now instanceof Date ? now : new Date(now);
+  let grade = Number.parseInt(rating, 10);
+  if (![FSRS_AGAIN, FSRS_HARD, FSRS_GOOD, FSRS_EASY].includes(grade)) grade = FSRS_GOOD;
+  const reps = Number.parseInt(card.reps || 0, 10) || 0;
+  let lapses = Number.parseInt(card.lapses || 0, 10) || 0;
+  let stability = card.stability;
+  let difficulty = card.difficulty;
+  let elapsed = null;
+  if (card.last_review) {
+    const previous = new Date(card.last_review);
+    if (!Number.isNaN(previous.getTime())) elapsed = Math.floor((currentTime.getTime() - previous.getTime()) / 86400000);
+  }
+  if (!stability || !difficulty) {
+    stability = fsrsInitialStability(grade);
+    difficulty = fsrsInitialDifficulty(grade);
+  } else if (elapsed !== null && elapsed < 1) {
+    stability = fsrsShortTermStability(stability, grade);
+    difficulty = fsrsNextDifficulty(difficulty, grade);
+  } else {
+    const retrievability = fsrsRetrievability(elapsed || 0, stability);
+    stability = grade === FSRS_AGAIN
+      ? fsrsNextForgetStability(difficulty, stability, retrievability)
+      : fsrsNextRecallStability(difficulty, stability, retrievability, grade);
+    stability = Math.max(FSRS_STABILITY_MIN, stability);
+    difficulty = fsrsNextDifficulty(difficulty, grade);
+  }
+  let interval;
+  if (grade === FSRS_AGAIN) {
+    lapses += 1;
+    interval = 1;
+  } else if (reps === 0) {
+    interval = 1;
+  } else {
+    interval = fsrsNextInterval(stability, desiredRetention);
+  }
+  const nextDue = new Date(currentTime.getTime() + interval * 86400000);
+  return {
+    ...card,
+    stability: round4(stability),
+    difficulty: round4(difficulty),
+    reps: reps + 1,
+    lapses,
+    last_review: currentTime.toISOString().slice(0, 19),
+    due: nextDue.toISOString().slice(0, 10),
+    interval,
+    retrievability: round4(fsrsRetrievability(interval, stability)),
+  };
+}
+
+export function fsrsDueCount(cards = [], today = new Date().toISOString().slice(0, 10)) {
+  return cards.filter((card) => String(card?.due || "9999-12-31") <= today).length;
+}
+export function fsrsToLegacy(card) {
+  const interval = Number.parseInt(card.interval || 1, 10);
+  return {
+    repetitions: Number.parseInt(card.reps || 0, 10),
+    interval,
+    ease: pythonRound((1 + (10 - Number(card.difficulty ?? 5)) * 0.2) * 100) / 100,
+  };
+}
