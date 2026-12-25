@@ -88,6 +88,15 @@ Source: `app/server.py` on the migration branch. This is the porting checklist; 
 - `ek12.py`: K12 taxonomy, topic and question search.
 - `ellm.py`: provider discovery, chat, generation and model fallback.
 
+## Backend ports implemented (not yet end-to-end wired)
+
+The Supabase Edge Function now implements authenticated equivalents for these data-backed routes:
+
+- GET: `/api/mistakes`, `/api/review`, `/api/knowledge`, `/api/plan`, `/api/stats`, `/api/checkin`, `/api/notes`, `/api/profile`, `/api/fsrs/status`.
+- POST: `/api/mistakes`, `/api/mistakes/clear`, `/api/mistakes/delete`, `/api/knowledge`, `/api/plan`, `/api/checkin`, `/api/notes`, `/api/notes/delete`, `/api/profile`.
+
+Pure domain behavior is covered by Node contract tests. These routes remain unchecked in the matrix until the frontend is wired to the authenticated endpoint and end-to-end request/response parity is verified.
+
 ## Acceptance rule
 
 For each route, add request/response fixtures and verify method, auth, validation, status code, response shape, side effects and failure behavior. Also run a two-account test: account A cannot read, overwrite, delete, or infer account B's data. No route may silently fall back to a shared device ID or public table.
