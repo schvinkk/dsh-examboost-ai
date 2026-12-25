@@ -254,3 +254,94 @@ export function profileGreeting(profile = {}) {
   else if (profile.has_material === false) parts.push("你还没有资料 → 建议从「找资料」开始，我帮你找带出处的来源");
   return parts.join(" ｜ ");
 }
+
+function pythonRound(value) {
+  const lower = Math.floor(value);
+  const fraction = value - lower;
+  if (fraction < 0.5) return lower;
+  if (fraction > 0.5) return lower + 1;
+  return lower % 2 === 0 ? lower : lower + 1;
+}
+
+function dateText(date) {
+  return date.toISOString().slice(0, 10);
+}
+
+export function buildWeekly(startDate, daysLeft, dailyHours, subject) {
+  const weeks = [];
+  let offset = 0;
+  let weekNo = 1;
+  while (offset < daysLeft && weekNo <= 24) {
+    const segmentDays = Math.min(7, daysLeft - offset);
+    const start = new Date(startDate.getTime() + offset * 86400000);
+    const end = new Date(start.getTime() + (segmentDays - 1) * 86400000);
+    const phase = offset < daysLeft / 3 ? "基础" : (offset < daysLeft * 2 / 3 ? "强化" : "冲刺");
+    weeks.push({
+      week: weekNo,
+      start: dateText(start),
+      end: dateText(end),
+      phase,
+      hours: pythonRound(dailyHours * segmentDays),
+      goal: `${phase}阶段第 ${weekNo} 周：${subject} 按计划推进，错题当天清零`,
+    });
+    offset += segmentDays;
+    weekNo += 1;
+  }
+  return weeks;
+}
+
+export function generatePlan(payload = {}, today = new Date(), now = new Date()) {
+  const examDate = String(payload.exam_date || "").trim();
+  let daily = Number(payload.daily_hours || 2);
+  if (!Number.isFinite(daily)) daily = 2;
+  daily = Math.max(0.25, Math.min(16, daily));
+  const subject = String(payload.subject || "综合").trim();
+  const focus = String(payload.focus || "").trim();
+  const target = new Date(examDate + "T00:00:00Z");
+  if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(examDate) || Number.isNaN(target.getTime()) ||
+      dateText(target) !== examDate) {
+    return { error: "考试日期格式应为 YYYY-MM-DD" };
+  }
+  const todayDate = new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate()));
+  const daysLeft = Math.floor((target.getTime() - todayDate.getTime()) / 86400000);
+  if (daysLeft <= 0) return { error: "考试日期已过，请把日期改成未来某天" };
+  if (daysLeft > 1500) return { error: "距考试超过 4 年，计划价值不大，建议填更近的目标日期" };
+
+  const n1 = Math.max(1, Math.floor(daysLeft / 3));
+  const n2 = Math.max(1, Math.floor(daysLeft * 2 / 3) - n1);
+  const n3 = Math.max(1, daysLeft - n1 - n2);
+  const s1 = todayDate;
+  const s2 = new Date(s1.getTime() + n1 * 86400000);
+  const s3 = new Date(s1.getTime() + (n1 + n2) * 86400000);
+  const phases = [
+    {
+      name: "基础阶段", start: dateText(s1), end: dateText(new Date(s2.getTime() - 86400000)),
+      days: n1, hours: pythonRound(daily * n1),
+      focus: "过一遍考纲与教材，建立知识框架，配套基础题",
+      tasks: ["梳理考纲章节，列出知识点清单", "每个知识点做 5-10 道基础题",
+        "错题当天录入错题本并写错因", "每周日做一次本周复盘"],
+    },
+    {
+      name: "强化阶段", start: dateText(s2), end: dateText(new Date(s3.getTime() - 86400000)),
+      days: n2, hours: pythonRound(daily * n2),
+      focus: "专项突破薄弱模块，刷题提速，错题二刷",
+      tasks: ["按薄弱点排专项训练（优先掌握度 < 60% 的科目）", "限时刷题，训练答题节奏",
+        "错题二刷，三次答错的题重点标记", "整理高频考点速记卡"],
+    },
+    {
+      name: "冲刺阶段", start: dateText(s3), end: examDate,
+      days: n3, hours: pythonRound(daily * n3),
+      focus: "整卷模拟，查漏补缺，调整状态",
+      tasks: ["按真实考试时间做整卷模拟", "只复习错题本与标记题，不刷新题",
+        "考前 3 天回归基础与考纲，停止熬夜", "准备好证件、文具与考试路线"],
+    },
+  ];
+  return {
+    plan: {
+      subject, exam_date: examDate, days_left: daysLeft, daily_hours: daily,
+      total_hours: pythonRound(daily * daysLeft), focus, phases,
+      weekly: buildWeekly(s1, daysLeft, daily, subject),
+      generated: now.toISOString().slice(0, 19),
+    },
+  };
+}
