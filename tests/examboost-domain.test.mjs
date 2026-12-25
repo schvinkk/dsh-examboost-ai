@@ -80,6 +80,16 @@ test("backup secret-field scan rejects credential-shaped keys only", () => {
   }), ["$.profile.apiKey"]);
 });
 
+test("grounded material paragraph matching selects the source section", async () => {
+  const { matchMaterialParagraph } = await import("../supabase/functions/examboost-data/ai.mjs");
+  const material = { passages: [
+    { text: "行政处罚应当遵循公正公开的原则，处罚应与违法行为的事实、性质、情节以及社会危害程度相当。" },
+    { text: "行政复议机关收到行政复议申请后，应当在法定期限内进行审查并作出处理。" },
+  ] };
+  assert.equal(matchMaterialParagraph(material, "行政复议机关收到行政复议申请后，应当审查并作出处理"), "[2]");
+  assert.equal(matchMaterialParagraph({ passages: [] }, "没有对应资料"), "");
+});
+
 test("AI output parsers salvage JSON and preserve normalized question metadata", async () => {
   const { parseJsonArray, parseJsonObject, parseAiQuestions, buildGroundedGeneratePrompt, groundedSystemPrompt, aiSectionPrompt, buildQuizHtml } =
     await import("../supabase/functions/examboost-data/ai.mjs");
