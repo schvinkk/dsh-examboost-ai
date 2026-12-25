@@ -1,15 +1,16 @@
-// ExamBoost authenticated per-user data API.
+// ExamBoost data API authenticated through the site's existing ai-auth account system.
 import {
   addCheckin, addMistake, addNote, buildStats, calcStreak, clearMistake,
   deleteMistake, deleteNote, dueCards, fsrsDueCount, generatePlan, listMistakes, normalizeProfile, profileGreeting, reviewSummary, STAGES, EXAM_GOALS, updateKnowledge,
 } from "./domain.mjs";
-// Caller JWT is forwarded to PostgREST; RLS and auth.uid() are the authorization boundary.
+// Custom account keys are validated by ai-auth; the service-role key stays inside this function.
 const DATASETS = new Set([
   "stats", "mistakes", "knowledge", "cards", "plan", "checkin", "notes",
   "sources_custom", "pan_favorites", "questions_custom", "questions_ai",
   "exam_log", "profile", "materials", "papers", "market_installed",
   "k12_questions", "paper_templates", "reports",
 ]);
+const AUTH_BASE = Deno.env.get("EXAMBOOST_AUTH_URL") ?? "https://kcbnsjcrhnekkltdxuhi.supabase.co/functions/v1/ai-auth/ai";
 const ALLOWED_ORIGINS = new Set([
   "https://xiaokai-useful-box.us.ci",
   "https://schvinkk.github.io",
@@ -29,17 +30,17 @@ async function sha256Hex(value: string): Promise<string> {
 
 async function readUserDataset(
   supabaseUrl: string,
-  anonKey: string,
+  serviceKey: string,
   authorization: string,
-  userId: string,
+  accountId: number,
   dataset: string,
   fallback: unknown,
 ): Promise<any> {
-  const restUrl = new URL(`${supabaseUrl}/rest/v1/eb_user_data`);
-  restUrl.searchParams.set("user_id", `eq.${userId}`);
+  const restUrl = new URL(`${supabaseUrl}/rest/v1/eb_account_data`);
+  restUrl.searchParams.set("account_id", `eq.${accountId}`);
   restUrl.searchParams.set("dataset", `eq.${dataset}`);
   restUrl.searchParams.set("select", "data");
-  const response = await fetch(restUrl, { headers: { apikey: anonKey, authorization } });
+  const response = await fetch(restUrl, { headers: { apikey: serviceKey, authorization: `Bearer ${serviceKey}` } });
   if (!response.ok) throw new Error("dataset_read_failed");
   const rows = await response.json();
   return Array.isArray(rows) && rows.length ? rows[0].data : fallback;
@@ -47,15 +48,16 @@ async function readUserDataset(
 
 async function writeUserDataset(
   supabaseUrl: string,
-  anonKey: string,
+  serviceKey: string,
   authorization: string,
+  accountId: number,
   dataset: string,
   data: unknown,
 ): Promise<void> {
-  const response = await fetch(`${supabaseUrl}/rest/v1/rpc/eb_upsert_user_dataset`, {
+  const response = await fetch(`${supabaseUrl}/rest/v1/rpc/eb_upsert_account_dataset`, {
     method: "POST",
     headers: { apikey: anonKey, authorization, "content-type": "application/json" },
-    body: JSON.stringify({ p_dataset: dataset, p_data: data, p_schema_version: 1 }),
+    body: JSON.stringify({ p_account_id: accountId, p_dataset: dataset, p_data: data, p_schema_version: 1 }),
   });
   if (!response.ok) throw new Error("dataset_write_failed");
 }
@@ -78,22 +80,23 @@ Deno.serve(async (req: Request) => {
   if (req.method !== "GET" && req.method !== "PUT" && req.method !== "POST") return json({ error: "method_not_allowed" }, 405, origin);
 
   const supabaseUrl = Deno.env.get("SUPABASE_URL");
-  const anonKey = Deno.env.get("SUPABASE_ANON_KEY");
+  const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
   const authorization = req.headers.get("authorization") ?? "";
-  if (!supabaseUrl || !anonKey || !authorization.startsWith("Bearer ")) return json({ error: "authentication_required" }, 401, origin);
+  if (!supabaseUrl || !serviceKey || !authorization.startsWith("Bearer ")) return json({ error: "authentication_required" }, 401, origin);
 
-  // Validate session; ignore any user_id submitted by the client.
-  const authResponse = await fetch(`${supabaseUrl}/auth/v1/user`, { headers: { apikey: anonKey, authorization } });
-  if (!authResponse.ok) return json({ error: "invalid_session" }, 401, origin);
-  const user = await authResponse.json();
-  if (!user?.id) return json({ error: "invalid_session" }, 401, origin);
+  // Reuse the existing main-site account. Never trust an account id supplied by the browser.
+  const authResponse = await fetch(`${AUTH_BASE}/auth/me`, { headers: { authorization } });
+  if (!authResponse.ok) return json({ error: "invalid_account_key" }, 401, origin);
+  const account = await authResponse.json();
+  const accountId = Number(account?.id ?? account?.user_id);
+  if (!Number.isSafeInteger(accountId) || accountId <= 0) return json({ error: "invalid_account_key" }, 401, origin);
 
   const url = new URL(req.url);
   const route = url.searchParams.get("route") ?? "";
   if (req.method === "GET" && route) {
     try {
       if (route === "/api/mistakes") {
-        const mistakes = await readUserDataset(supabaseUrl, anonKey, authorization, user.id, "mistakes", []);
+        const mistakes = await readUserDataset(supabaseUrl, serviceKey, authorization, accountId, "mistakes", []);
         return json(listMistakes(Array.isArray(mistakes) ? mistakes : [], url.searchParams.get("status") ?? ""), 200, origin);
       }
       if (route === "/api/review") {
@@ -150,7 +153,7 @@ Deno.serve(async (req: Request) => {
         const current = await readUserDataset(supabaseUrl, anonKey, authorization, user.id, "mistakes", []);
         const result = addMistake(Array.isArray(current) ? current : [], body);
         if (result.error) return json({ error: result.error }, 400, origin);
-        await writeUserDataset(supabaseUrl, anonKey, authorization, "mistakes", result.mistakes);
+        await writeUserDataset(supabaseUrl, serviceKey, authorization, accountId, "mistakes", result.mistakes);
         return json({ ok: true, id: result.item.id }, 200, origin);
       }
       if (route === "/api/mistakes/clear") {
@@ -248,10 +251,10 @@ Deno.serve(async (req: Request) => {
     if (actualChecksum !== archive.sha256) {
       return json({ error: "backup_checksum_mismatch" }, 400, origin);
     }
-    const imported = await fetch(`${supabaseUrl}/rest/v1/rpc/eb_import_user_datasets`, {
+    const imported = await fetch(`${supabaseUrl}/rest/v1/rpc/eb_import_account_datasets`, {
       method: "POST",
-      headers: { apikey: anonKey, authorization, "content-type": "application/json" },
-      body: JSON.stringify({ p_datasets: datasets, p_schema_version: 1 }),
+      headers: { apikey: serviceKey, authorization: `Bearer ${serviceKey}`, "content-type": "application/json" },
+      body: JSON.stringify({ p_account_id: accountId, p_datasets: datasets, p_schema_version: 1 }),
     });
     return new Response(await imported.text() || "0", { status: imported.status, headers: {
       "content-type": "application/json; charset=utf-8", "cache-control": "no-store",
@@ -261,13 +264,13 @@ Deno.serve(async (req: Request) => {
 
   const dataset = url.searchParams.get("dataset") ?? "";
   if (!DATASETS.has(dataset)) return json({ error: "invalid_dataset" }, 400, origin);
-  const restUrl = new URL(`${supabaseUrl}/rest/v1/eb_user_data`);
-  restUrl.searchParams.set("user_id", `eq.${user.id}`);
+  const restUrl = new URL(`${supabaseUrl}/rest/v1/eb_account_data`);
+  restUrl.searchParams.set("account_id", `eq.${accountId}`);
   restUrl.searchParams.set("dataset", `eq.${dataset}`);
   restUrl.searchParams.set("select", "dataset,data,schema_version,revision,updated_at");
 
   if (req.method === "GET") {
-    const response = await fetch(restUrl, { headers: { apikey: anonKey, authorization } });
+    const response = await fetch(restUrl, { headers: { apikey: serviceKey, authorization: `Bearer ${serviceKey}` } });
     return new Response(await response.text() || "[]", { status: response.status, headers: {
       "content-type": "application/json; charset=utf-8", "cache-control": "no-store",
       ...(origin ? { "access-control-allow-origin": origin, vary: "Origin" } : {}),
@@ -280,11 +283,11 @@ Deno.serve(async (req: Request) => {
   try { body = JSON.parse(raw); } catch { return json({ error: "invalid_json" }, 400, origin); }
   if (!Object.prototype.hasOwnProperty.call(body, "data")) return json({ error: "data_required" }, 400, origin);
 
-  // RPC is SECURITY INVOKER and derives user_id from auth.uid(); revision increments atomically.
-  const response = await fetch(`${supabaseUrl}/rest/v1/rpc/eb_upsert_user_dataset`, {
+  // RPC is callable only by service_role; accountId was resolved by ai-auth above.
+  const response = await fetch(`${supabaseUrl}/rest/v1/rpc/eb_upsert_account_dataset`, {
     method: "POST",
     headers: { apikey: anonKey, authorization, "content-type": "application/json" },
-    body: JSON.stringify({ p_dataset: dataset, p_data: body.data, p_schema_version: 1 }),
+    body: JSON.stringify({ p_account_id: accountId, p_dataset: dataset, p_data: body.data, p_schema_version: 1 }),
   });
   return new Response(await response.text() || "[]", { status: response.status, headers: {
     "content-type": "application/json; charset=utf-8", "cache-control": "no-store",
