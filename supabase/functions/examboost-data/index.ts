@@ -780,7 +780,8 @@ Deno.serve(async (req: Request) => {
             new Date().toISOString().slice(0, 10), new Date().toISOString().slice(0, 19),
             String(body.reason || "").trim());
           if (result.error) return json({ error: result.error, self_grade: true }, 200, origin);
-          current = result.datasets;
+          if (!result.datasets) return json({ error: "answer_recording_failed" }, 500, origin);
+          current = result.datasets as typeof current;
           right = graded.is_correct ? 1 : 0;
           await writeUserDatasets(supabaseUrl, serviceKey, accountId, current);
           return json({
