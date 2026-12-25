@@ -8,6 +8,11 @@
 
 检查项：JSON 合法性、字段完整性、选项数量与前缀规范、答案与解析一致性、
 id 唯一性、题干自洽（不依赖缺失的图表材料）、无占位符、题干去重、分布统计。
+
+题型口径与 app/eqbank.py 保持一致：
+- 有选项且答案为 A-F 字母的按选择题（单选/多选）校验选项、前缀与答案；
+- 无选项的（申论、诗句接龙、填空、解答等）按主观/文本题校验，答案为完整文本，
+  不再强制 4 个选项和 A/B/C/D 字母。
 """
 import argparse
 import collections
@@ -21,8 +26,8 @@ BANK_DIR = ROOT / "app" / "data_bank"
 
 REQ_FIELDS = ["id", "stage", "subject", "type", "knowledge", "question",
               "options", "answer", "explanation", "difficulty", "source"]
-ANSWER_LETTERS = "ABCD"
-OPTION_PREFIX = ["A. ", "B. ", "C. ", "D. "]
+ANSWER_LETTERS = "ABCDEF"
+OPTION_PREFIX = [f"{c}. " for c in ANSWER_LETTERS]
 BAD_WORDS = ("TODO", "占位符", "此处略", "XXX", "xxx")
 # 题干若引用外部图表却没有自带材料，视为残缺
 MISSING_REF = re.compile(r"如图|见图|如下表所示|如右图|见下图|参考附图")
@@ -42,6 +47,7 @@ def validate(path: Path):
 
     ids, stems = set(), collections.Counter()
     by_stage, by_subject, by_type, by_diff, by_answer = (collections.Counter() for _ in range(5))
+    free_nonempty = 0
 
     for i, it in enumerate(data):
         tag = f"{path.name} #{i} {it.get('id', '?')}"
@@ -68,36 +74,50 @@ def validate(path: Path):
             errs.append(f"{tag} subject 为空")
         if it.get("difficulty") not in (1, 2, 3):
             errs.append(f"{tag} difficulty 应为 1/2/3，实际 {it.get('difficulty')!r}")
-        if it.get("source") != "模拟原创题":
-            warns.append(f"{tag} source 不是「模拟原创题」：{it.get('source')!r}")
+        # source 允许为真实题库来源署名（如 chinese-poetry、历年真题），仅校验字段存在。
 
         q = str(it.get("question", "")).strip()
+        # 类比推理（如“费解∶理解”“海∶水”）题干天然很短，短题干只作质量警告
         if len(q) < 8:
-            errs.append(f"{tag} 题干过短")
+            warns.append(f"{tag} 题干过短（{len(q)} 字，若为类比/常识题可忽略）")
         if MISSING_REF.search(q):
             errs.append(f"{tag} 题干依赖缺失的图表")
         # 引号内的省略号属于引用原文的截断（如「However, ... 」），不算内容缺失
         outside_quotes = re.sub(r"[「『\"“][^」』\"”]*[」』\"”]", "", q)
         if ELLIPSIS.search(outside_quotes):
             warns.append(f"{tag} 题干省略号在引文之外，可能内容不全")
+        # 真题材料常用 XXX 做匿名化（姓名/单位），仅对自编原创题把 XXX 视为未完成占位
+        is_original = it.get("source") == "模拟原创题"
         for w in BAD_WORDS:
+            if w in ("XXX", "xxx") and not is_original:
+                continue
             if w in q or w in str(it.get("explanation", "")):
                 errs.append(f"{tag} 含占位词 {w}")
         stems[re.sub(r"\s+", "", q)] += 1
 
-        opts = it.get("options")
-        ans = str(it.get("answer", ""))
-        if not isinstance(opts, list) or len(opts) != 4:
-            errs.append(f"{tag} options 需为 4 项，实际 {opts if not isinstance(opts, list) else len(opts)}")
+        opts_raw = it.get("options")
+        if isinstance(opts_raw, list):
+            opts = [str(o).strip() for o in opts_raw if isinstance(o, str) and str(o).strip()]
         else:
+            opts = []
+        ans = str(it.get("answer", "") or "").strip()
+        up = ans.upper()
+        is_choice = bool(opts)
+
+        if is_choice:
+            # 选择题（单选/多选）：校验选项数量、前缀、内容、答案字母与解析结论
+            if not (2 <= len(opts) <= len(ANSWER_LETTERS)):
+                errs.append(f"{tag} options 数量异常：{len(opts)}（应为 2-6 项，标准为 4 项）")
+            elif len(opts) != 4:
+                warns.append(f"{tag} options 为 {len(opts)} 项，标准单选题通常为 4 项，需确认是否缺项")
             texts = []
             for j, s in enumerate(opts):
-                if not isinstance(s, str):
-                    errs.append(f"{tag} options[{j}] 不是字符串")
+                if j >= len(OPTION_PREFIX):
+                    warns.append(f"{tag} options[{j}] 超出 A-F 前缀范围：{s[:6]!r}")
                     continue
                 if not s.startswith(OPTION_PREFIX[j]):
                     errs.append(f"{tag} options[{j}] 前缀应为 {OPTION_PREFIX[j]!r}：{s[:6]!r}")
-                body = s[3:].strip()
+                body = s[3:].strip() if s.startswith(OPTION_PREFIX[j]) else s
                 if not body:
                     errs.append(f"{tag} options[{j}] 内容为空")
                 for w in BAD_WORDS:
@@ -105,21 +125,34 @@ def validate(path: Path):
                         errs.append(f"{tag} options[{j}] 含占位词 {w}")
                 texts.append(body)
             if len(set(texts)) != len(texts):
-                errs.append(f"{tag} 选项内容重复，答案可能不唯一")
-            if ans in ANSWER_LETTERS and len(ans) == 1:
-                idx = ANSWER_LETTERS.index(ans)
-                if idx < len(opts) and not str(opts[idx]).startswith(OPTION_PREFIX[idx]):
-                    errs.append(f"{tag} 答案 {ans} 与选项顺序不符")
-
-        if ans not in ANSWER_LETTERS or len(ans) != 1:
-            errs.append(f"{tag} answer 应为 A/B/C/D，实际 {ans!r}")
-
-        expl = str(it.get("explanation", "")).strip()
-        if len(expl) < 15:
-            errs.append(f"{tag} 解析过短")
-        tail = re.findall(r"故选([A-D])", expl)
-        if tail and tail[-1] != ans:
-            errs.append(f"{tag} 解析结论「故选{tail[-1]}」与 answer={ans} 矛盾")
+                joined = " ".join(texts)
+                if len(set(texts)) == 1 and re.search(r"上图|下图|图片|见图|如图", joined):
+                    errs.append(f"{tag} 图形题选项未导入，多个选项均为图片占位文本：{texts[0]!r}")
+                else:
+                    errs.append(f"{tag} 选项内容重复，答案可能不唯一")
+            if not re.fullmatch(r"[A-F]{1,6}", up):
+                errs.append(f"{tag} 选择题 answer 应为 A-F 字母（单选 1 个、多选多个），实际 {ans!r}")
+            else:
+                idxs = [ANSWER_LETTERS.index(c) for c in up]
+                if any(i >= len(opts) for i in idxs):
+                    errs.append(f"{tag} 答案 {ans} 超出选项范围（共 {len(opts)} 项）")
+                if len(set(up)) != len(up):
+                    errs.append(f"{tag} 答案 {ans} 含重复字母")
+            expl = str(it.get("explanation", "")).strip()
+            if len(expl) < 15:
+                warns.append(f"{tag} 解析过短（{len(expl)} 字）")
+            tail = re.findall(r"故选([A-F])", expl)
+            if tail and re.fullmatch(r"[A-F]", up) and tail[-1] != up:
+                errs.append(f"{tag} 解析结论「故选{tail[-1]}」与 answer={ans} 矛盾")
+        else:
+            # 主观题/填空题/诗句接龙：无选项，answer 为完整文本（申论可标注“见原卷参考答案”）
+            if not ans:
+                errs.append(f"{tag} 主观题 answer 为空")
+            else:
+                free_nonempty += 1
+            expl = str(it.get("explanation", "")).strip()
+            if len(expl) < 15:
+                warns.append(f"{tag} 主观题解析过短（{len(expl)} 字，可接受）")
 
         by_stage[it.get("stage", "?")] += 1
         by_subject[f"{it.get('stage', '?')}/{it.get('subject', '?')}"] += 1
@@ -129,7 +162,8 @@ def validate(path: Path):
 
     for stem, c in stems.items():
         if c > 1:
-            errs.append(f"{path.name} 题干重复 {c} 次：{stem[:24]}…")
+            # 同一真题可能在不同年份卷重复出现，按质量警告而非结构错误处理
+            warns.append(f"{path.name} 题干重复 {c} 次：{stem[:24]}…")
 
     stats = {
         "count": len(data),
@@ -139,6 +173,7 @@ def validate(path: Path):
         "type": dict(by_type),
         "difficulty": dict(by_diff),
         "answer": dict(by_answer),
+        "free_nonempty": free_nonempty,
     }
     return errs, warns, stats
 
@@ -165,11 +200,17 @@ def main():
         total_warns += len(warns)
         total_count += stats.get("count", 0)
         status = "PASS" if not errs else "FAIL"
-        print(f"=== {f.name}  {stats.get('count', 0)} 题  {stats.get('size', 0)} bytes  [{status}]")
+        print(f"=== {f.name}  {stats.get('count', 0)} 题  {stats.get('size', 0)} bytes  "
+              f"[{status}]  errors={len(errs)} warnings={len(warns)}")
         if stats:
             print(f"    stage     : {stats['stage']}")
             print(f"    difficulty: {stats['difficulty']}")
-            print(f"    answer    : {stats['answer']}")
+            ans_dist = stats.get("answer", {})
+            if len(ans_dist) <= 12:
+                print(f"    answer    : {ans_dist}")
+            else:
+                print(f"    answer    : {len(ans_dist)} 种取值（主观题为文本答案）；"
+                      f"主观题非空 {stats.get('free_nonempty', 0)}")
         for e in errs[:20]:
             print(f"    [ERR]  {e}")
         if len(errs) > 20:
