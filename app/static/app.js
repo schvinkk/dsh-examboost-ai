@@ -17,7 +17,7 @@ if (_script && _script.dataset.apiBase) {
 }
 async function _fetchConfig() {
   try {
-    const r = await fetch("/api/config", {cache:"no-store"});
+    const r = await fetch((API_BASE || "") + "/api/config", {cache:"no-store"});
     if (r.ok) {
       const d = await r.json();
       if (d && d.api_base) API_BASE = d.api_base.replace(/\/$/,"");
