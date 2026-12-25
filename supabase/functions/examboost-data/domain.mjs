@@ -936,3 +936,252 @@ export function k12DiagnosePack(tid, topicsById, deps, rdeps, qindex, questionIn
     chain, questions, prereq_per_layer: 1,
   };
 }
+
+export const PAPER_DEFAULT_BLUEPRINTS = {
+  "小学": [
+    { section: "一、选择题", type: "选择题", count: 8, score: 3 },
+    { section: "二、填空题", type: "填空题", count: 6, score: 3 },
+    { section: "三、判断题", type: "判断题", count: 5, score: 2 },
+    { section: "四、解答题", type: "解答题", count: 4, score: 8 },
+  ],
+  "初中": [
+    { section: "一、选择题", type: "选择题", count: 10, score: 3 },
+    { section: "二、填空题", type: "填空题", count: 6, score: 3 },
+    { section: "三、解答题", type: "解答题", count: 7, score: 10 },
+  ],
+  "高中": [
+    { section: "一、单项选择题", type: "选择题", count: 8, score: 5 },
+    { section: "二、填空题", type: "填空题", count: 4, score: 5 },
+    { section: "三、解答题", type: "解答题", count: 5, score: 12 },
+  ],
+  "通用": [
+    { section: "一、选择题", type: "选择题", count: 10, score: 3 },
+    { section: "二、填空题", type: "填空题", count: 5, score: 4 },
+    { section: "三、解答题", type: "解答题", count: 4, score: 10 },
+  ],
+};
+
+export function normalizePaperBlueprint(blueprint, stage = "通用") {
+  const base = PAPER_DEFAULT_BLUEPRINTS[stage] || PAPER_DEFAULT_BLUEPRINTS["通用"];
+  const source = Array.isArray(blueprint) && blueprint.length ? blueprint : base;
+  const numerals = "一二三四五六";
+  return source.map((section, index) => ({
+    section: String(section?.section || `${numerals[index] || index + 1}、${section?.type || "题目"}`),
+    type: String(section?.type || "选择题"),
+    count: Math.max(1, Math.min(40, Number.parseInt(section?.count || 5, 10) || 5)),
+    score: Math.max(1, Math.min(60, Number.parseInt(section?.score || 3, 10) || 3)),
+  }));
+}
+
+export function assemblePaperFromBank(blueprint, pool, seed = null) {
+  let state = seed === null || seed === undefined ? Math.floor(Math.random() * 0xffffffff)
+    : (typeof seed === "number" ? seed >>> 0 : Number.parseInt(stableTextHash(seed), 36) >>> 0);
+  const random = () => {
+    state += 0x6D2B79F5;
+    let t = state;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+  const byType = new Map();
+  for (const question of pool) {
+    const type = question.type || "选择题";
+    if (!byType.has(type)) byType.set(type, []);
+    byType.get(type).push(question);
+  }
+  const sections = [];
+  const missing = [];
+  for (const section of blueprint) {
+    let candidates = [...(byType.get(section.type) || [])];
+    if (section.type === "选择题") {
+      candidates = [
+        ...candidates.filter((q) => (q.options || []).length >= 2),
+        ...candidates.filter((q) => (q.options || []).length < 2),
+      ];
+    }
+    for (let i = candidates.length - 1; i > 0; i--) {
+      const j = Math.floor(random() * (i + 1));
+      [candidates[i], candidates[j]] = [candidates[j], candidates[i]];
+    }
+    const picked = [];
+    const used = new Set();
+    for (const question of candidates) {
+      const key = String(question.question || "").replace(/\s/g, "").slice(0, 24);
+      if (used.has(key)) continue;
+      used.add(key);
+      picked.push({ ...question, score: section.score });
+      if (picked.length >= section.count) break;
+    }
+    sections.push({ section: section.section, type: section.type, score: section.score, questions: picked });
+    if (picked.length < section.count) missing.push({
+      section: section.section, type: section.type,
+      need: section.count - picked.length, score: section.score,
+    });
+  }
+  return { sections, missing };
+}
+
+export function paperBrief(paper) {
+  const meta = paper?.meta || {};
+  const sections = Array.isArray(paper?.sections) ? paper.sections : [];
+  const questions = sections.reduce((sum, section) => sum + (section.questions || []).length, 0);
+  const score = sections.reduce((sum, section) => sum +
+    (section.questions || []).reduce((total, question) => total + Number(question.score || 0), 0), 0);
+  return {
+    id: paper?.id || "", title: meta.title || "", subject: meta.subject || "",
+    stage: meta.stage || "", created: meta.created || "", questions, score,
+  };
+}
+
+function paperEscape(value) {
+  return String(value ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+}
+
+const PAPER_CSS = `
+:root{--ink:#1a1a1a;--line:#444}*{margin:0;padding:0;box-sizing:border-box}
+body{font-family:"Times New Roman","SimSun","Songti SC",serif;color:var(--ink);font-size:12.5pt;line-height:1.75;background:#e8e8e8}
+.sheet{width:210mm;min-height:297mm;margin:8mm auto;background:#fff;padding:14mm 14mm 14mm 30mm;position:relative;box-shadow:0 2px 12px rgba(0,0,0,.18)}
+@media print{body{background:#fff}.sheet{margin:0;box-shadow:none;width:auto;min-height:auto;padding:0 0 0 16mm}.no-print{display:none!important}.pb{page-break-before:always}}
+.seal{position:absolute;left:9mm;top:0;bottom:0;width:0;border-left:1px dashed var(--line)}
+.seal .t{position:absolute;top:120mm;left:-9.5mm;transform:rotate(-90deg);transform-origin:center;font-size:9pt;letter-spacing:4px;white-space:nowrap;color:#666}
+.ph{text-align:center;margin-bottom:6mm}.ph .exam{font-size:17pt;font-weight:700;letter-spacing:1px}
+.ph .meta{font-size:11pt;margin-top:2mm;color:#333}.ph .rule{border-top:1.5px solid var(--ink);margin-top:3mm}
+.idrow{display:flex;gap:6mm;font-size:11pt;margin:4mm 0 2mm;align-items:baseline;flex-wrap:wrap}
+.idrow .slot{flex:1 1 30mm;min-width:26mm;border-bottom:1px solid var(--ink);text-align:center;font-size:10pt;color:#888}
+.scorebox{border:1px solid var(--ink);text-align:center;font-size:10pt;margin:2mm 0 5mm;width:52mm;margin-left:auto}
+.scorebox .row{display:flex;border-bottom:1px solid var(--ink)}.scorebox .row:last-child{border-bottom:none}
+.scorebox .cell{flex:1;padding:1mm 2mm;border-right:1px solid var(--ink)}.scorebox .cell:last-child{border-right:none}
+.sec{font-weight:700;margin:5mm 0 2.5mm;font-size:13pt}.q{margin-bottom:4.5mm;text-align:justify}
+.q .stem{display:flex;gap:1.5mm}.q .no{flex:0 0 auto}.opts{display:flex;flex-wrap:wrap;gap:0 8mm;margin:1.5mm 0 0 7mm}
+.opts .o{flex:0 0 44%;min-width:60mm}.opts.single .o{flex:0 0 100%}
+.blank{display:inline-block;min-width:22mm;border-bottom:1px solid var(--ink)}
+.answer-space{height:34mm;border:1px dashed #bbb;margin:2mm 0 2mm 7mm}.answer-space.tall{height:52mm}
+.qsrc{font-size:8.5pt;color:#999;margin-left:7mm}.omr{width:100%;border-collapse:collapse;font-size:10pt;margin-top:2mm}
+.omr td,.omr th{border:1px solid #888;padding:1.5mm 2mm;text-align:center}.omr th{background:#f2f2f2}
+.card-btn{display:inline-block;padding:2mm 5mm;border:1px solid var(--ink);border-radius:2mm;text-decoration:none;color:var(--ink);font-size:10.5pt;margin-right:3mm}
+.ans .q{margin-bottom:3mm}.ans .a{margin-left:7mm}.tag-ai{color:#b45309;font-size:9pt}
+`;
+
+export function renderPaperHtml(paper) {
+  const meta = paper?.meta || {};
+  const title = paperEscape(meta.title || `${meta.subject || "综合"}试卷`);
+  const subject = paperEscape(meta.subject || "");
+  const stage = paperEscape(meta.stage || "");
+  const duration = meta.duration || 90;
+  const seal = meta.seal_line !== false;
+  const showAnswers = Boolean(meta.include_answers ?? true);
+  const showCard = Boolean(meta.answer_card ?? true);
+  const school = paperEscape(meta.school || "");
+  const examNote = paperEscape(meta.exam_note || "");
+  const sections = Array.isArray(paper?.sections) ? paper.sections : [];
+  const totalScore = sections.reduce((sum, section) => sum +
+    (section.questions || []).reduce((n, q) => n + Number(q.score || 0), 0), 0);
+  const parts = [`<!DOCTYPE html><html lang="zh-CN"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${title}</title><style>${PAPER_CSS}</style></head><body>`,
+    '<div class="no-print" style="max-width:210mm;margin:6mm auto;"><a class="card-btn" href="javascript:window.print()">🖨️ 打印 / 导出 PDF</a><span style="font-size:10.5pt;color:#666">在打印对话框中选「另存为 PDF」，纸张 A4，边距设为「无」或「默认」。</span></div>',
+    '<div class="sheet">'];
+  if (seal) parts.push('<div class="seal"><div class="t">密────────封────────线────────内────────不────────要────────答────────题</div></div>');
+  parts.push(`<div class="ph"><div class="exam">${title}</div><div class="meta">${school ? "（" + school + "） " : ""}${stage} ${subject} ｜考试时间：${paperEscape(duration)} 分钟｜满分：${totalScore} 分${examNote ? "｜" + examNote : ""}</div><div class="rule"></div></div>`);
+  parts.push('<div class="idrow"><span>姓名</span><span class="slot"></span><span>班级</span><span class="slot"></span><span>学号</span><span class="slot"></span></div><div class="scorebox"><div class="row"><div class="cell">得 分</div><div class="cell">评卷人</div></div><div class="row"><div class="cell" style="height:8mm"></div><div class="cell"></div></div></div>');
+  let number = 0;
+  for (const section of sections) {
+    const questions = section.questions || [];
+    if (!questions.length) continue;
+    parts.push(`<div class="sec">${paperEscape(section.section)}（共 ${questions.length} 题，每题 ${paperEscape(section.score)} 分）</div>`);
+    const choiceCols = questions.some((q) => (q.options || []).some((option) => String(option).length > 26)) ? "single" : "";
+    for (const q of questions) {
+      number += 1;
+      const stem = paperEscape(q.question || "").replace(/____/g, '<span class="blank"></span>');
+      const source = meta.show_source && q.source ? `<div class="qsrc">来源：${paperEscape(q.source)}</div>` : "";
+      const body = [`<div class="q"><div class="stem"><span class="no">${number}.</span><span>${stem}</span></div>`];
+      if ((q.options || []).length) body.push(`<div class="opts ${choiceCols}">` + q.options.map((option) => `<span class="o">${paperEscape(option)}</span>`).join("") + "</div>");
+      if (["解答题", "简答题", "作文"].includes(section.type)) body.push('<div class="answer-space tall"></div>');
+      body.push(source + "</div>");
+      parts.push(body.join(""));
+    }
+  }
+  if (showCard) {
+    const rows = [];
+    let n = 0;
+    for (const section of sections) {
+      if (section.type !== "选择题") continue;
+      for (const q of section.questions || []) {
+        n += 1;
+        const options = (q.options || []).slice(0, 6).map((option) => `<span style="margin:0 2mm">[${paperEscape(String(option)[0] || "")}]</span>`).join("");
+        rows.push(`<tr><td>${n}</td><td>${options}</td></tr>`);
+      }
+    }
+    if (rows.length) parts.push('<div class="pb sec">答题卡（选择题）</div><table class="omr"><tr><th style="width:12mm">题号</th><th>请用 2B 铅笔填涂</th></tr>' + rows.join("") + "</table>");
+  }
+  if (showAnswers) {
+    parts.push('<div class="pb sec">参考答案与解析</div><div class="ans">');
+    number = 0;
+    for (const section of sections) for (const q of section.questions || []) {
+      number += 1;
+      const aiTag = q.ai ? ' <span class="tag-ai">⚠️AI 生成，请审核</span>' : "";
+      parts.push(`<div class="q"><b>${number}.</b> <span class="a">${paperEscape(q.answer || "")}${aiTag}</span>${q.explanation ? `<div class="a" style="color:#555">${paperEscape(q.explanation)}</div>` : ""}</div>`);
+    }
+    parts.push("</div>");
+  }
+  parts.push("</div></body></html>");
+  return parts.join("");
+}
+
+export function paperTemplatePrompt(text) {
+  return `你是试卷版式分析专家。分析下面这份试卷原文，提取卷面结构，输出 JSON 对象（不要代码块标记）：
+{
+  "title_style": "卷首标题写法描述",
+  "sections": [
+    {"section": "大题标题原文", "type": "选择题/填空题/判断题/解答题/其他", "count": 题数, "score_each": 每题分值, "note": "特殊要求"}
+  ],
+  "layout": {"seal_line": true, "columns": "single/double", "answer_space": true, "answer_card": false, "include_answers": true},
+  "duration_minutes": 90,
+  "total_score": 100,
+  "stage": "小学/初中/高中/大学/其他"
+}
+
+试卷原文：
+${String(text || "").slice(0, 9000)}`;
+}
+
+export function parsePaperTemplate(raw) {
+  let text = String(raw || "").trim().replace(/^\x60\x60\x60(?:json)?\s*|\s*\x60\x60\x60$/gs, "");
+  const match = text.match(/\{[\s\S]*\}/);
+  let data;
+  try { data = JSON.parse(match ? match[0] : text); } catch { return null; }
+  const sections = [];
+  for (const [index, section] of (data.sections || []).entries()) {
+    if (!section || typeof section !== "object") continue;
+    const count = Number.parseInt(section.count || 5, 10) || 5;
+    const score = Number.parseInt(section.score_each || section.score || 3, 10) || 3;
+    sections.push({
+      section: String(section.section || "").trim() || `第${index + 1}大题`,
+      type: String(section.type || "解答题").trim(),
+      count: Math.max(1, Math.min(40, count)),
+      score: Math.max(1, Math.min(60, score)),
+      note: String(section.note || "").trim(),
+    });
+  }
+  if (!sections.length) return null;
+  const layout = data.layout || {};
+  return {
+    title_style: String(data.title_style || "").trim(),
+    sections,
+    layout: {
+      seal_line: Boolean(layout.seal_line ?? true),
+      columns: String(layout.columns || "single"),
+      answer_space: Boolean(layout.answer_space ?? true),
+      answer_card: Boolean(layout.answer_card ?? false),
+      include_answers: Boolean(layout.include_answers ?? true),
+    },
+    duration: Number.parseInt(data.duration_minutes || 90, 10) || 90,
+    total_score: Number.parseInt(data.total_score || sections.reduce((sum, item) => sum + item.count * item.score, 0), 10),
+    stage: String(data.stage || "").trim(),
+  };
+}
+export function blueprintFromTemplate(template, stage = "通用") {
+  return normalizePaperBlueprint(template?.sections || [], stage);
+}
+export function paperTemplatePromptText(text) {
+  return paperTemplatePrompt(text);
+}
