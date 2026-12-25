@@ -8,6 +8,7 @@ import {
   k12FilterQuestions, k12Search, k12DiagnosePack, k12ConvertQuestion,
   normalizePaperBlueprint, assemblePaperFromBank, paperBrief, renderPaperHtml,
   parsePaperTemplate, blueprintFromTemplate,
+  aiSectionPrompt, parseAiQuestions, paperTemplatePrompt,
 } from "./domain.mjs";
 // Custom account keys are validated by ai-auth; the service-role key stays inside this function.
 const DATASETS = new Set([
@@ -201,6 +202,87 @@ function pickWithoutRepeat(pool: any[], count: number, accountId: number): any[]
   const next = [...history, ...picked.map((q) => q.id)];
   recentAsked.set(accountId, next.length > 2000 ? next.slice(-1000) : next);
   return picked;
+}
+
+const AI_RELAY_BASE = "https://kcbnsjcrhnekkltdxuhi.supabase.co/functions/v1/ai-auth/v1";
+const AI_KILO_BASE = "https://ai-gateway.kilo.ai/api/v1";
+const AI_ANON_BASE = "https://text.pollinations.ai/v1";
+const AI_KILO_MODELS = ["kilo-auto/free", "openrouter/free", "nvidia/nemotron-3.5-lightning:free"];
+const AI_SYSTEM_PROMPT = "你是 ExamBoost 综合备考导师，服务考公考编、考研、四六级、K12、职业资格等各学段学习者。规则：1) 中文回答，简洁分点，先给结论再讲思路；2) 不编造真题、政策原文、分数线和官方数据，不确定就直说不确定；3) 出题类请求必须给唯一正确答案和可核验的推导；4) 讲解题时先点出考查知识点，再给解题步骤，最后给易错提醒；5) 不承诺上岸或提分幅度。";
+
+function aiContent(data: any): string {
+  const choice = (data?.choices || [])[0] || {};
+  const message = choice.message || {};
+  const value = message.content ?? choice.text ?? "";
+  if (typeof value === "string") return value.trim();
+  if (Array.isArray(value)) return value.map((part) => typeof part === "string" ? part : String(part?.text || "")).join("").trim();
+  return "";
+}
+
+async function requestAiProvider(
+  provider: string, model: string, messages: any[], options: any = {}, relayKey = "",
+): Promise<any> {
+  let base = AI_KILO_BASE;
+  const headers: Record<string, string> = { "content-type": "application/json", accept: "application/json" };
+  if (provider === "relay") {
+    base = AI_RELAY_BASE;
+    headers.authorization = "Bearer " + relayKey;
+  } else if (provider === "kilo") {
+    headers["http-referer"] = "https://kilo.ai/";
+    headers["x-title"] = "ExamBoost";
+    headers["user-agent"] = "ExamBoost/1.0";
+  } else {
+    base = AI_ANON_BASE;
+  }
+  const payload: Record<string, unknown> = {
+    model, messages,
+    temperature: Number.isFinite(Number(options.temperature)) ? Number(options.temperature) : 0.7,
+  };
+  if (options.max_tokens) payload.max_tokens = Math.max(128, Math.min(20000, Number(options.max_tokens)));
+  const response = await fetch(base.replace(/\/$/, "") + "/chat/completions", {
+    method: "POST", headers, body: JSON.stringify(payload),
+    signal: AbortSignal.timeout(Math.max(15000, Math.min(110000, Number(options.timeout_ms || 90000)))),
+  });
+  const text = await response.text();
+  let data: any;
+  try { data = JSON.parse(text); } catch { data = { error: text.slice(0, 600) }; }
+  return { status: response.status, data, content: response.ok ? aiContent(data) : "" };
+}
+
+async function chatWithFallback(req: Request, messages: any[], options: any = {}): Promise<any> {
+  const relayKey = req.headers.get("x-relay-key") || "";
+  const preferred = String(options.provider || "");
+  const providers = [
+    ...(relayKey ? [{ id: "relay", models: ["DeepSeek-V4-Flash"] }] : []),
+    { id: "kilo", models: AI_KILO_MODELS },
+    { id: "anon", models: ["openai", "searchgpt"] },
+  ];
+  if (preferred) providers.sort((a, b) => (a.id === preferred ? -1 : b.id === preferred ? 1 : 0));
+  const errors: string[] = [];
+  for (const provider of providers) {
+    for (const [index, model] of provider.models.entries()) {
+      try {
+        const result = await requestAiProvider(provider.id, model, messages, options, relayKey);
+        if (result.status === 200 && result.content) {
+          return { ok: true, content: result.content, provider: provider.id, fallbacks: errors.length, errors };
+        }
+        const detail = result.data?.error?.message || result.data?.error || result.data?.detail || result.data?.message || result.status;
+        errors.push(`${provider.id}/${model}: HTTP ${result.status} ${String(detail).slice(0, 180)}`);
+        if ([402, 429].includes(result.status)) break;
+        if (![400, 404, 503].includes(result.status) && index + 1 >= provider.models.length) break;
+      } catch (error) {
+        errors.push(`${provider.id}/${model}: ${String(error).slice(0, 180)}`);
+        break;
+      }
+    }
+  }
+  return { ok: false, error: errors.slice(-3).join("；") || "没有可用的 AI 通道", errors };
+}
+
+function extractJsonPayload(raw: string): any {
+  const text = String(raw || "").trim().replace(/^\x60\x60\x60(?:json)?\s*|\s*\x60\x60\x60$/gs, "");
+  const match = text.match(/\{[\s\S]*\}/);
+  try { return JSON.parse(match ? match[0] : text); } catch { return null; }
 }
 
 async function readUserDataset(
