@@ -17,6 +17,15 @@ import {
   fsrsDueCount,
   fsrsReview,
   findSensitiveDataKeys,
+  k12Meta,
+  k12Topics,
+  k12TopicDetail,
+  k12PrereqChain,
+  k12Subgraph,
+  k12ConvertQuestion,
+  k12FilterQuestions,
+  k12Search,
+  k12DiagnosePack,
   listMistakes,
   reviewSummary,
   updateKnowledge,
@@ -56,6 +65,39 @@ test("backup secret-field scan rejects credential-shaped keys only", () => {
     profile: { apiKey: "not-shown" },
     notes: [{ text: "normal content", token_count: 4 }],
   }), ["$.profile.apiKey"]);
+});
+
+test("K12 taxonomy, prerequisite graph and diagnostic pack preserve source structure", () => {
+  const topics = [
+    { id: "cnm001", name: "整数加法", grade: 3, chapter: "第一章 数与运算", domain: "数与代数", description: "整数的加法" },
+    { id: "cnm002", name: "分数加法", grade: 5, chapter: "第二章 分数", domain: "数与代数", description: "分数的加法" },
+  ];
+  const topicsById = new Map(topics.map((topic) => [topic.id, topic]));
+  const deps = { cnm002: ["cnm001"] };
+  const rdeps = { cnm001: ["cnm002"] };
+  const edgeStrength = { "cnm002|cnm001": "hard" };
+  const q1 = k12ConvertQuestion("math", {
+    id: "q1", topicId: "cnm001", prompt: "1+1=?", choices: [{ key: "A", text: "2" }],
+    answer: "A", difficulty: "basic", type: "choice", explanation: "基础加法",
+  }, topicsById);
+  const q2 = k12ConvertQuestion("math", {
+    id: "q2", topicId: "cnm002", prompt: "1/2+1/2=?", choices: [],
+    answer: "1", difficulty: "standard", type: "numeric",
+  }, topicsById);
+  const qindex = { cnm001: 1, cnm002: 1 };
+  const questionIndex = { cnm001: [q1], cnm002: [q2] };
+  assert.equal(q1.id, "k12_q1");
+  assert.equal(q1.stage, "小学");
+  assert.equal(q1.is_choice, true);
+  assert.equal(q2.type, "填空题");
+  assert.equal(k12Meta(topics, deps, { math: [q1, q2] }).total_questions, 2);
+  assert.equal(k12Topics(topics, deps, qindex, { grade: 5 }).total, 1);
+  assert.equal(k12TopicDetail("cnm002", topicsById, deps, rdeps, qindex).prerequisites[0].id, "cnm001");
+  assert.deepEqual(k12PrereqChain("cnm002", topicsById, deps, qindex).map((x) => x.id), ["cnm001"]);
+  assert.equal(k12Subgraph("cnm002", topicsById, deps, rdeps, edgeStrength, qindex, 1, 1).edges.length, 2);
+  assert.equal(k12FilterQuestions([q1, q2], { grade: 3, limit: 10 }).length, 1);
+  assert.equal(k12Search("整数", [q1, q2], topics, deps, qindex).questions.length, 1);
+  assert.equal(k12DiagnosePack("cnm002", topicsById, deps, rdeps, qindex, questionIndex).questions.length, 2);
 });
 
 test("FSRS-5 matches the legacy scheduler for new, same-day and long-term reviews", () => {
