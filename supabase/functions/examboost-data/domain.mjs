@@ -433,7 +433,7 @@ export function gradeAnswer(question, raw) {
   const correct = String(question?.answer || "").trim();
   const rawText = String(raw || "").trim();
   if (!correct) return { chosen: rawText, is_correct: null };
-  if ((question?.options || []).length || correct.length === 1) {
+  if (question?.is_choice || correct.length === 1) {
     const chosen = rawText.toUpperCase().slice(0, 1);
     return { chosen, is_correct: chosen === correct.toUpperCase() };
   }
