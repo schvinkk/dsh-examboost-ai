@@ -687,3 +687,23 @@ export function fsrsToLegacy(card) {
     ease: pythonRound((1 + (10 - Number(card.difficulty ?? 5)) * 0.2) * 100) / 100,
   };
 }
+
+const SENSITIVE_DATA_KEYS = new Set([
+  "api_key", "secret", "secret_key", "client_secret", "password", "passphrase",
+  "token", "access_token", "refresh_token", "authorization", "cookie",
+  "service_role", "service_role_key", "private_key",
+]);
+
+export function findSensitiveDataKeys(value, path = "$", found = []) {
+  if (Array.isArray(value)) {
+    value.forEach((item, index) => findSensitiveDataKeys(item, `${path}[${index}]`, found));
+    return found;
+  }
+  if (!value || typeof value !== "object") return found;
+  for (const [key, item] of Object.entries(value)) {
+    const normalized = key.replace(/([a-z0-9])([A-Z])/g, "$1_$2").toLowerCase().replace(/[^a-z0-9]+/g, "_");
+    if (SENSITIVE_DATA_KEYS.has(normalized)) found.push(`${path}.${key}`);
+    findSensitiveDataKeys(item, `${path}.${key}`, found);
+  }
+  return found;
+}
