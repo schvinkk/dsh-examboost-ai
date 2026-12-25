@@ -843,20 +843,22 @@ function paperResultHtml(paper) {
 window.printPaper = async (pid) => {
   const accountKey = siteAccountKey();
   if (window.EXAMBOOST_SUPABASE_DATA_ENABLED === true && accountKey) {
+    const printWindow = window.open("", "_blank");
+    if (!printWindow) { toast("请允许弹出窗口后重试"); return; }
+    printWindow.document.write("<p>正在加载试卷…</p>");
     const target = new URL("/examboost-data/data", location.origin);
     target.searchParams.set("route", "/api/paper/" + pid);
     target.searchParams.set("render", "1");
     try {
       const response = await fetch(target, { headers: { Authorization: "Bearer " + accountKey } });
-      if (!response.ok) { toast("试卷打开失败：" + response.status); return; }
+      if (!response.ok) { printWindow.close(); toast("试卷打开失败：" + response.status); return; }
       const html = await response.text();
-      const printWindow = window.open("", "_blank");
-      if (!printWindow) { toast("请允许弹出窗口后重试"); return; }
       printWindow.document.open();
       printWindow.document.write(html);
       printWindow.document.close();
       return;
     } catch (error) {
+      printWindow.close();
       toast("试卷打开失败：" + (error?.message || "网络错误"));
       return;
     }
