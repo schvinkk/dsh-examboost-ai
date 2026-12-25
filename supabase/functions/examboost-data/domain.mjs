@@ -379,9 +379,7 @@ export function normalizeQuestion(raw, fallbackTag = "q") {
   let type = String(raw.type || "").trim();
   if (!type) {
     if (singleChoice) type = "单选题";
-    else if (options.length && /^[A-F]{2,6}$/.test(upper)) type = "多选题";
-    else if (options.length) type = "选择题";
-    else type = "解答题";
+    else type = "填空题";
   }
   return {
     id: String(raw.id || `${fallbackTag}_${stableTextHash(question)}`),
@@ -439,7 +437,7 @@ export function gradeAnswer(question, raw) {
     const chosen = rawText.toUpperCase().slice(0, 1);
     return { chosen, is_correct: chosen === correct.toUpperCase() };
   }
-  const normalize = (value) => String(value || "").replace(/[，。、；：？！,.;:?!「」『』"'‘’“”()（）《》〈〉【】\[\] 　]/g, "").replace(/\s/g, "").trim();
+  const normalize = (value) => String(value || "").normalize("NFKC").toUpperCase().replace(/\p{P}/gu, "").replace(/[$+^=|~]/g, "").replace(/\s/g, "");
   return { chosen: rawText, is_correct: normalize(rawText) === normalize(correct) };
 }
 
