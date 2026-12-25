@@ -56,7 +56,7 @@ async function writeUserDataset(
 ): Promise<void> {
   const response = await fetch(`${supabaseUrl}/rest/v1/rpc/eb_upsert_account_dataset`, {
     method: "POST",
-    headers: { apikey: anonKey, authorization, "content-type": "application/json" },
+    headers: { apikey: serviceKey, authorization: `Bearer ${serviceKey}`, "content-type": "application/json" },
     body: JSON.stringify({ p_account_id: accountId, p_dataset: dataset, p_data: data, p_schema_version: 1 }),
   });
   if (!response.ok) throw new Error("dataset_write_failed");
@@ -100,7 +100,7 @@ Deno.serve(async (req: Request) => {
         return json(listMistakes(Array.isArray(mistakes) ? mistakes : [], url.searchParams.get("status") ?? ""), 200, origin);
       }
       if (route === "/api/review") {
-        const cards = await readUserDataset(supabaseUrl, anonKey, authorization, user.id, "cards", []);
+        const cards = await readUserDataset(supabaseUrl, serviceKey, authorization, accountId, "cards", []);
         return json(reviewSummary(Array.isArray(cards) ? cards : []), 200, origin);
       }
       if (route === "/api/knowledge") {
@@ -159,7 +159,7 @@ Deno.serve(async (req: Request) => {
       if (route === "/api/mistakes/clear") {
         const current = await readUserDataset(supabaseUrl, anonKey, authorization, user.id, "mistakes", []);
         const mistakes = clearMistake(Array.isArray(current) ? current : [], body);
-        await writeUserDataset(supabaseUrl, anonKey, authorization, "mistakes", mistakes);
+        await writeUserDataset(supabaseUrl, serviceKey, authorization, accountId, "mistakes", mistakes);
         const [stats, knowledge, cards] = await Promise.all([
           readUserDataset(supabaseUrl, anonKey, authorization, user.id, "stats", {}),
           readUserDataset(supabaseUrl, anonKey, authorization, user.id, "knowledge", {}),
