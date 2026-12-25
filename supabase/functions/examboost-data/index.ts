@@ -21,11 +21,11 @@ Deno.serve(async (req: Request) => {
   const origin = requestOrigin && ALLOWED_ORIGINS.has(requestOrigin) ? requestOrigin : "";
   if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: {
     ...(origin ? { "access-control-allow-origin": origin, vary: "Origin" } : {}),
-    "access-control-allow-methods": "GET, PUT, OPTIONS",
+    "access-control-allow-methods": "GET, PUT, POST, OPTIONS",
     "access-control-allow-headers": "authorization, apikey, content-type",
     "access-control-max-age": "86400",
   }});
-  if (req.method !== "GET" && req.method !== "PUT") return json({ error: "method_not_allowed" }, 405, origin);
+  if (req.method !== "GET" && req.method !== "PUT" && req.method !== "POST") return json({ error: "method_not_allowed" }, 405, origin);
 
   const supabaseUrl = Deno.env.get("SUPABASE_URL");
   const anonKey = Deno.env.get("SUPABASE_ANON_KEY");
@@ -39,6 +39,45 @@ Deno.serve(async (req: Request) => {
   if (!user?.id) return json({ error: "invalid_session" }, 401, origin);
 
   const url = new URL(req.url);
+  if (req.method === "POST" && url.searchParams.get("action") === "import") {
+    const rawArchive = await req.text();
+    if (rawArchive.length > 5_000_000) return json({ error: "archive_too_large" }, 413, origin);
+    let archive: { format_version?: number; dataset_count?: number; dataset_names?: string[];
+      dataset_counts?: Record<string, number>; sha256?: string; datasets?: Record<string, unknown> };
+    try { archive = JSON.parse(rawArchive); } catch { return json({ error: "invalid_archive_json" }, 400, origin); }
+    const names = [...DATASETS].sort();
+    const datasets = archive?.datasets;
+    if (archive?.format_version !== 2 || !datasets || typeof datasets !== "object" || Array.isArray(datasets)) {
+      return json({ error: "unsupported_backup_format" }, 400, origin);
+    }
+    const actualNames = Object.keys(datasets).sort();
+    if (actualNames.length !== names.length || actualNames.some((name, i) => name !== names[i]) ||
+        archive.dataset_count !== names.length ||
+        !Array.isArray(archive.dataset_names) ||
+        archive.dataset_names.length !== names.length ||
+        archive.dataset_names.some((name, i) => name !== names[i]) ||
+        typeof archive.sha256 !== "string" || !/^[a-f0-9]{64}$/.test(archive.sha256)) {
+      return json({ error: "incomplete_or_invalid_backup" }, 400, origin);
+    }
+    const counts: Record<string, number> = {};
+    for (const [key, value] of Object.entries(datasets)) {
+      counts[key] = Array.isArray(value) || (value !== null && typeof value === "object")
+        ? Object.keys(value).length : (value === null ? 0 : 1);
+    }
+    if (JSON.stringify(counts) !== JSON.stringify(archive.dataset_counts)) {
+      return json({ error: "backup_count_mismatch" }, 400, origin);
+    }
+    const imported = await fetch(`${supabaseUrl}/rest/v1/rpc/eb_import_user_datasets`, {
+      method: "POST",
+      headers: { apikey: anonKey, authorization, "content-type": "application/json" },
+      body: JSON.stringify({ p_datasets: datasets, p_schema_version: 1 }),
+    });
+    return new Response(await imported.text() || "0", { status: imported.status, headers: {
+      "content-type": "application/json; charset=utf-8", "cache-control": "no-store",
+      ...(origin ? { "access-control-allow-origin": origin, vary: "Origin" } : {}),
+    }});
+  }
+
   const dataset = url.searchParams.get("dataset") ?? "";
   if (!DATASETS.has(dataset)) return json({ error: "invalid_dataset" }, 400, origin);
   const restUrl = new URL(`${supabaseUrl}/rest/v1/eb_user_data`);
