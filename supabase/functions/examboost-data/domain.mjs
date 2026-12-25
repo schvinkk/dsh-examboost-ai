@@ -105,7 +105,7 @@ export function addMistake(mistakes = [], body = {}, now = new Date().toISOStrin
     answer: body.answer || "",
     correct_answer: body.correct_answer || "",
     explanation: body.explanation || "",
-    reason: body.reason || "未分类",
+    reason: body.reason ?? "未分类",
     status: "待复习",
     count: 1,
     created: now,
@@ -146,7 +146,14 @@ export function updateKnowledge(knowledge = {}, body = {}) {
 
 export function addCheckin(days = [], stats = {}, body = {}, today = new Date().toISOString().slice(0, 10), now = new Date().toISOString()) {
   const note = String(body.note || "").trim().slice(0, 200);
-  const minutes = Math.max(0, Math.min(1440, Number.parseInt(body.minutes, 10) || 0));
+  const rawMinutes = body.minutes;
+  const parsedMinutes = typeof rawMinutes === "number" && Number.isFinite(rawMinutes)
+    ? Math.trunc(rawMinutes)
+    : typeof rawMinutes === "boolean"
+      ? Number(rawMinutes)
+      : typeof rawMinutes === "string" && /^[+-]?\\d+$/.test(rawMinutes.trim())
+        ? Number(rawMinutes.trim()) : 0;
+  const minutes = Math.max(0, Math.min(1440, parsedMinutes));
   const updated = [...days];
   const index = updated.findIndex((item) => item.date === today);
   if (index >= 0) {
