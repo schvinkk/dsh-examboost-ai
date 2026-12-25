@@ -1225,3 +1225,197 @@ export function parseAiQuestions(raw) {
   }
   return out;
 }
+
+export function splitMaterialPassages(rawText, maxChars = 600) {
+  const text = String(rawText || "").replace(/\r\n?/g, "\n").trim();
+  if (!text) return [];
+  const blocks = text.split(/\n\s*\n+/).map((item) => item.trim()).filter(Boolean);
+  const passages = [];
+  let cursor = 1;
+  for (const block of blocks) {
+    if (block.length <= maxChars) {
+      passages.push({ loc: `第${cursor}段`, text: block });
+      cursor += 1;
+      continue;
+    }
+    const sentences = block.split(/(?<=[。！？.!?；;])\s*/);
+    let buffer = "";
+    for (const sentence of sentences) {
+      if (buffer.length + sentence.length > maxChars && buffer) {
+        passages.push({ loc: `第${cursor}段`, text: buffer.trim() });
+        cursor += 1;
+        buffer = "";
+      }
+      buffer += sentence;
+    }
+    if (buffer.trim()) {
+      passages.push({ loc: `第${cursor}段`, text: buffer.trim() });
+      cursor += 1;
+    }
+  }
+  return passages;
+}
+
+export async function makeMaterial(name, rawText, sourceUrl = "", exam = "", now = new Date()) {
+  const cleanName = String(name || "未命名资料").slice(0, 80);
+  const text = String(rawText || "");
+  const payload = new TextEncoder().encode(cleanName + "\n" + text);
+  const digest = await crypto.subtle.digest("SHA-256", payload);
+  const hash = Array.from(new Uint8Array(digest)).slice(0, 6)
+    .map((byte) => byte.toString(16).padStart(2, "0")).join("");
+  const passages = splitMaterialPassages(text);
+  return {
+    id: "mat_" + hash,
+    name: cleanName,
+    source_url: String(sourceUrl || "").slice(0, 500),
+    exam: String(exam || "").slice(0, 60),
+    text,
+    passages,
+    char_count: text.length,
+    created: now.toISOString().slice(0, 19),
+  };
+}
+
+export function buildLearningReport(datasets = {}, role = "student", now = new Date()) {
+  const stats = datasets.stats || {};
+  const mistakes = Array.isArray(datasets.mistakes) ? datasets.mistakes : [];
+  const knowledge = datasets.knowledge || {};
+  const cards = Array.isArray(datasets.cards) ? datasets.cards : [];
+  const checkin = Array.isArray(datasets.checkin) ? datasets.checkin : [];
+  const papers = Array.isArray(datasets.papers) ? datasets.papers : [];
+  const total = Number(stats.total || 0);
+  const correct = Number(stats.correct || 0);
+  const accuracy = total ? Math.round((correct / total) * 1000) / 10 : 0;
+  const pending = mistakes.filter((item) => item?.status !== "已消灭");
+  const today = now.toISOString().slice(0, 10);
+  const due = cards.filter((card) => String(card?.due || today) <= today);
+  const weak = Object.entries(knowledge)
+    .filter(([, value]) => value && typeof value === "object" &&
+      Object.prototype.hasOwnProperty.call(value, "prob") && Number(value.prob) < 0.6)
+    .sort((a, b) => Number(a[1].prob) - Number(b[1].prob))
+    .slice(0, 5);
+  const bySubject = stats.by_subject || {};
+  const subjectRows = Object.entries(bySubject).sort((a, b) =>
+    Number(b[1]?.correct || 0) / Math.max(1, Number(b[1]?.total || 1)) -
+    Number(a[1]?.correct || 0) / Math.max(1, Number(a[1]?.total || 1)));
+  const uniqueCheckins = new Set(checkin.map((item) =>
+    typeof item === "string" ? item : String(item?.date || "" )).filter(Boolean));
+  const report = {
+    role,
+    generated: now.toISOString().slice(0, 19),
+    total_answered: total,
+    correct,
+    accuracy,
+    open_mistakes: pending.length,
+    due_reviews: due.length,
+    total_cards: cards.length,
+    checkin_days: uniqueCheckins.size,
+    papers_saved: papers.length,
+    weak_points: weak.map(([name, value]) => ({ name, mastery: Math.round(Number(value.prob || 0) * 100) })),
+    subjects: subjectRows.slice(0, 10).map(([name, value]) => ({
+      name,
+      total: Number(value?.total || 0),
+      accuracy: Math.round((Number(value?.correct || 0) / Math.max(1, Number(value?.total || 1))) * 1000) / 10,
+    })),
+  };
+  if (role === "parent") {
+    const tips = [];
+    if (!total) tips.push("孩子还没有开始刷题，先一起完成一次入门测评，摸清水平。");
+    else if (accuracy < 60) tips.push(`近期正确率 ${accuracy}%，偏低。建议先补薄弱知识点，而不是盲目加量。`);
+    else if (accuracy < 80) tips.push(`正确率 ${accuracy}%，中等。错题本里有 ${pending.length} 道待消灭错题，每周清一次。`);
+    else tips.push(`正确率 ${accuracy}%，状态不错，可以适当上强度做真题模拟。`);
+    if (due.length) tips.push(`今天有 ${due.length} 张复习卡到期，提醒孩子先复习再学新内容。`);
+    if (weak.length) tips.push(`薄弱点：${weak.slice(0, 3).map(([name]) => name).join("、")}。这些点不补，后面的内容会越学越吃力。`);
+    tips.push("建议固定每天的学习时间，比周末突击效果好得多。");
+    report.parent_brief = tips;
+  } else {
+    const tips = [];
+    if (weak.length) tips.push("优先补这些薄弱点：" + weak.slice(0, 3).map(([name]) => name).join("、"));
+    if (pending.length > 5) tips.push(`错题本积压 ${pending.length} 道，先消灭错题再刷新题，否则旧的还会错。`);
+    if (due.length) tips.push(`有 ${due.length} 张到期复习卡，按记忆曲线复习比预习新课划算。`);
+    if (accuracy >= 80 && total >= 50) tips.push("正确率稳定，可以开始限时训练，把会做的题做快。");
+    report.student_tips = tips.length ? tips : ["数据还少，先坚持刷题三天，报告会自动给出针对性建议。"];
+  }
+  return report;
+}
+
+export const OFFICIAL_SOURCES = [
+  { name: "研招网", exam: "考研", url: "https://yz.chsi.com.cn/", verified: true, checked: "2026-11-21", provides: "考研报名/考纲/调剂" },
+  { name: "中国教育考试网", exam: "四六级", url: "https://cet.neea.edu.cn/", verified: true, checked: "2026-11-21", provides: "四六级报名/成绩" },
+  { name: "中国教育考试网(总站)", exam: "综合", url: "https://www.neea.edu.cn/", verified: true, checked: "2026-11-21", provides: "各类教育考试公告" },
+  { name: "中小学教师资格考试", exam: "教资", url: "https://ntce.neea.edu.cn/", verified: true, checked: "2026-11-21", provides: "教资报名/考纲" },
+  { name: "中国人事考试网", exam: "职业资格", url: "http://www.cpta.com.cn/", verified: true, checked: "2026-11-21", provides: "职业资格报名/考纲" },
+  { name: "国家公务员局", exam: "考公", url: "http://www.scs.gov.cn/", verified: true, checked: "2026-11-21", provides: "国考公告/大纲" },
+  { name: "阳光高考信息平台", exam: "高考", url: "https://gaokao.chsi.com.cn/", verified: false, checked: "2026-11-21", provides: "高考招生信息" },
+  { name: "各省人事考试网", exam: "考公考编", url: "http://www.mohrss.gov.cn/", verified: true, checked: "2026-11-21", provides: "省考/事业单位公告" },
+];
+export const RESOURCE_SEARCH = [
+  { name: "GitHub 题库/资料", kind: "code", base: "https://github.com/search?q=", tpl: "{kw} 题库", desc: "搜开源题库与学习资料", verified: true },
+  { name: "网盘资源聚合", kind: "pan", base: "", tpl: "{kw}", desc: "聚合检索网盘分享（跳转第三方）", verified: null },
+  { name: "Bing 学习资料", kind: "web", base: "https://www.bing.com/search?q=", tpl: "{kw} 考纲 PDF", desc: "全网搜考纲/真题 PDF", verified: true },
+];
+
+export function recommendedOfficialSources(profile = {}) {
+  const goal = String(profile.goal || "").toLowerCase();
+  const stageMap = {
+    kaoyan: ["考研"], kaogong: ["考公", "考公考编"],
+    high: ["高考"], middle: ["中考"], cert: ["职业资格", "教资", "四六级"],
+  };
+  const targets = new Set(stageMap[profile.stage] || []);
+  for (const exam of ["考研", "考公", "四六级", "高考", "中考", "教资", "职业资格"]) {
+    if (goal.includes(exam.toLowerCase())) targets.add(exam);
+  }
+  let rec = OFFICIAL_SOURCES.filter((item) => targets.has(item.exam));
+  if (!rec.length) rec = OFFICIAL_SOURCES.filter((item) => item.exam === "综合");
+  return rec;
+}
+
+export function makeSource(body = {}) {
+  const name = String(body.name || "").trim();
+  const url = String(body.url || "").trim();
+  if (!name || !url) return { error: "名称和网址必填" };
+  if (!/^https?:\/\//i.test(url)) return { error: "网址需以 http:// 或 https:// 开头" };
+  return {
+    item: {
+      id: "c_" + crypto.randomUUID(),
+      name: name.slice(0, 60),
+      url: url.slice(0, 500),
+      category: String(body.category || "自定义").slice(0, 20),
+      exam: String(body.exam || "").slice(0, 40),
+      desc: String(body.desc || "").slice(0, 200),
+      custom: true,
+    },
+  };
+}
+
+export function mutatePanFavorites(items = [], body = {}, now = new Date().toISOString().slice(0, 19)) {
+  const action = body.action || "add";
+  if (action === "delete") return { items: items.filter((item) => item.id !== body.id), ok: true };
+  if (action !== "add") return { error: "未知操作" };
+  const title = String(body.title || "").trim();
+  const url = String(body.url || "").trim();
+  if (!title || !url) return { error: "标题和链接必填" };
+  const item = {
+    id: "p_" + crypto.randomUUID(),
+    title: title.slice(0, 120),
+    url: url.slice(0, 600),
+    desc: String(body.desc || "").slice(0, 200),
+    created: now,
+  };
+  return { items: [...items, item], item, ok: true };
+}
+
+export function marketPayload(installed = []) {
+  const installedIds = new Set((Array.isArray(installed) ? installed : [])
+    .filter((item) => item && typeof item === "object").map((item) => item.id));
+  const plugins = [
+    { id: "free-llm-kilo", name: "免费大模型（Kilo 网关）", desc: "无需 Key、无需登录，29+ 免费模型，主力通道，适合家长/老师直接用。", steps: ["设置→模型→选择 Kilo 匿名网关", "点击测试连接", "返回 AI 助手即可对话"], category: "model" },
+    { id: "free-llm-pollinations", name: "免费大模型（Pollinations）", desc: "无需 Key 备用池，每 IP 约 45 秒 1 次，作为 Kilo 兜底。", steps: ["设置→模型→选择 Pollinations 备用池", "测试连接", "启用"], category: "model" },
+    { id: "custom-llm", name: "自定义大模型 API", desc: "接入 DeepSeek / 豆包 / 通义千问等任意 OpenAI 兼容接口，用自己的积分/Key。", steps: ["获取模型平台 API Key 与 Base URL", "设置→模型→填写 Base URL/Key/Model", "保存并测试"], category: "model" },
+    { id: "pan-search", name: "网盘资源搜索", desc: "聚合 PanSeek/PanHub/PanSou/盘小子等，搜索网盘上的题库、课本、卷子资源。", steps: ["资料中枢→网盘搜索→输入关键词", "点开链接转存/下载", "导入题库做题"], category: "resource" },
+    { id: "ocr-import", name: "试卷/文档 OCR 导入", desc: "拍照/上传试卷图片，识别文字后送入出题或刷题流程。", steps: ["首页→学→上传图片/粘贴文本", "AI 校对并导入题库", "生成试卷或刷题"], category: "tool" },
+    { id: "k12-taxonomy", name: "K12 知识图谱（cn-math-taxonomy）", desc: "内置 13 学科 4422 知识点 + 17856 题，按课标逐条核对，非商业免费。", steps: ["搜题页面选择学段/科目", "点知识点看先修链与相关题", "加入刷题或组卷"], category: "data" },
+  ];
+  const result = plugins.map((item) => ({ ...item, installed: installedIds.has(item.id) }));
+  return { plugins: result, total: result.length };
+}
