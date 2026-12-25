@@ -268,6 +268,60 @@ Deno.serve(async (req: Request) => {
   const route = url.searchParams.get("route") ?? "";
   if (req.method === "GET" && route) {
     try {
+      if (route.startsWith("/api/k12/")) {
+        try {
+          const context = await loadK12Context();
+          if (route === "/api/k12/meta") {
+            return json(k12Meta(context.topics, context.deps, context.questionsBySubject), 200, origin);
+          }
+          if (route === "/api/k12/topics") {
+            const grade = Number.parseInt(url.searchParams.get("grade") || "0", 10) || 0;
+            const limit = Math.max(1, Math.min(200, Number.parseInt(url.searchParams.get("limit") || "80", 10) || 80));
+            const offset = Math.max(0, Number.parseInt(url.searchParams.get("offset") || "0", 10) || 0);
+            return json(k12Topics(context.topics, context.deps, context.qindex, {
+              subject: url.searchParams.get("subject") || "",
+              grade, keyword: url.searchParams.get("q") || "", limit, offset,
+            }), 200, origin);
+          }
+          if (route.startsWith("/api/k12/topic/")) {
+            const tid = route.split("/").pop() || "";
+            const detail = k12TopicDetail(tid, context.topicsById, context.deps, context.rdeps, context.qindex);
+            if (!detail) return json({ error: "知识点不存在" }, 404, origin);
+            if (url.searchParams.get("graph")) {
+              const up = Math.max(0, Math.min(12, Number.parseInt(url.searchParams.get("up") || "3", 10) || 3));
+              const down = Math.max(0, Math.min(5, Number.parseInt(url.searchParams.get("down") || "1", 10) || 1));
+              detail.graph = k12Subgraph(tid, context.topicsById, context.deps, context.rdeps, context.edgeStrength, context.qindex, up, down);
+            }
+            return json(detail, 200, origin);
+          }
+          if (route.startsWith("/api/k12/diagnose/")) {
+            const tid = route.split("/").pop() || "";
+            const pack = k12DiagnosePack(tid, context.topicsById, context.deps, context.rdeps, context.qindex, context.questionIndex);
+            return pack ? json(pack, 200, origin) : json({ error: "知识点不存在" }, 404, origin);
+          }
+          if (route === "/api/k12/questions") {
+            const limit = Math.max(1, Math.min(50, Number.parseInt(url.searchParams.get("limit") || "10", 10) || 10));
+            const grade = Number.parseInt(url.searchParams.get("grade") || "0", 10) || 0;
+            const difficulty = Number.parseInt(url.searchParams.get("difficulty") || "0", 10) || 0;
+            const subject = url.searchParams.get("subject") || "";
+            const pool = subject ? (context.questionsBySubject[subject] || []) : context.allQuestions;
+            const questions = k12FilterQuestions(pool, {
+              grade, topicId: url.searchParams.get("topicId") || "",
+              difficulty, qtype: url.searchParams.get("type") || "",
+              keyword: url.searchParams.get("q") || "", limit,
+            });
+            return json({ questions, total: questions.length }, 200, origin);
+          }
+          if (route === "/api/k12/search") {
+            const limit = Math.max(1, Math.min(30, Number.parseInt(url.searchParams.get("limit") || "12", 10) || 12));
+            return json(k12Search(url.searchParams.get("kw") || "", context.allQuestions,
+              context.topics, context.deps, context.qindex, limit), 200, origin);
+          }
+          return json({ error: "route_not_migrated", route }, 404, origin);
+        } catch {
+          return json({ error: "k12_data_unavailable" }, 503, origin);
+        }
+      }
       if (route === "/api/bank/stats") {
         const [builtin, userQuestions] = await Promise.all([
           loadBuiltinQuestions(), loadUserQuestions(supabaseUrl, serviceKey, accountId),
