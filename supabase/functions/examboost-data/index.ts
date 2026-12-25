@@ -6,6 +6,8 @@ import {
   reviewSummary, SEED_QUESTIONS, STAGES, EXAM_GOALS, updateKnowledge, fsrsReview, findSensitiveDataKeys,
   K12_SUBJECTS, k12Meta, k12Topics, k12TopicDetail, k12PrereqChain, k12Subgraph,
   k12FilterQuestions, k12Search, k12DiagnosePack, k12ConvertQuestion,
+  normalizePaperBlueprint, assemblePaperFromBank, paperBrief, renderPaperHtml,
+  parsePaperTemplate, blueprintFromTemplate,
 } from "./domain.mjs";
 // Custom account keys are validated by ai-auth; the service-role key stays inside this function.
 const DATASETS = new Set([
@@ -139,6 +141,15 @@ async function loadBuiltinQuestions(): Promise<any[]> {
   }
   allBankCache = { at: Date.now(), questions };
   return questions;
+}
+
+async function loadAllExamQuestions(
+  supabaseUrl: string, serviceKey: string, accountId: number,
+): Promise<any[]> {
+  const [builtin, user, k12] = await Promise.all([
+    loadBuiltinQuestions(), loadUserQuestions(supabaseUrl, serviceKey, accountId), loadK12Context(),
+  ]);
+  return [...builtin, ...user, ...k12.allQuestions];
 }
 
 async function loadUserQuestions(
