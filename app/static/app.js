@@ -247,6 +247,7 @@ function go(view) {
     localStorage.setItem("eb_view", view);
   } catch (e) { }
   window.scrollTo({ top: 0 });
+  scheduleEmbedHeight();
 }
 
 /* ============ v2：首启身份引导 ============ */
@@ -2089,6 +2090,41 @@ function bindQrActions() {
       else toast("配置码格式不对");
     };
   }
+}
+
+
+/* Same-origin host embedding: report content height so the parent page can
+   scroll normally instead of trapping the app inside a nested 1000px viewport. */
+let embedHeightFrame = 0;
+function notifyEmbeddedHeight() {
+  if (window.parent === window) return;
+  const height = Math.max(
+    document.documentElement ? document.documentElement.scrollHeight : 0,
+    document.body ? document.body.scrollHeight : 0,
+  );
+  if (height > 0) {
+    window.parent.postMessage({ type: "examboost-size", height }, location.origin);
+  }
+}
+function scheduleEmbedHeight() {
+  if (window.parent === window || embedHeightFrame) return;
+  embedHeightFrame = requestAnimationFrame(() => {
+    embedHeightFrame = 0;
+    notifyEmbeddedHeight();
+  });
+}
+if (window.parent !== window) {
+  window.addEventListener("load", scheduleEmbedHeight);
+  window.addEventListener("resize", scheduleEmbedHeight);
+  document.addEventListener("click", scheduleEmbedHeight, true);
+  if ("ResizeObserver" in window && document.body) {
+    new ResizeObserver(scheduleEmbedHeight).observe(document.body);
+  }
+  if ("MutationObserver" in window && document.body) {
+    const embedObserver = new MutationObserver(scheduleEmbedHeight);
+    embedObserver.observe(document.body, { childList: true, subtree: true, characterData: true });
+  }
+  scheduleEmbedHeight();
 }
 
 /* ---------------- 启动 ---------------- */
