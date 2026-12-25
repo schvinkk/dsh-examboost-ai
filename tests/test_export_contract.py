@@ -39,6 +39,31 @@ class ExportContractTests(unittest.TestCase):
             '{"large":100000000000000000000,"n":1,"tiny":1e-7,"zero":0}',
         )
 
+    @unittest.skipUnless(shutil.which("node"), "Node.js is needed for cross-runtime checksum test")
+    def test_canonical_json_matches_javascript(self):
+        value = {
+            "n": 1.0, "tiny": 1e-7, "large": 1e20, "zero": -0.0,
+            "中文": {"😀": "ok", "a": [True, None, 0.000001]},
+        }
+        canonical = edata.canonical_json(value)
+        script = r"""
+let input = "";
+for await (const chunk of process.stdin) input += chunk;
+const encode = (value) => {
+  if (value === null || typeof value !== "object") return JSON.stringify(value);
+  if (Array.isArray(value)) return "[" + value.map(encode).join(",") + "]";
+  return "{" + Object.keys(value).sort().map(
+    (key) => JSON.stringify(key) + ":" + encode(value[key])
+  ).join(",") + "}";
+};
+if (encode(JSON.parse(input)) !== input) process.exit(1);
+"""
+        result = subprocess.run(
+            ["node", "--input-type=module", "-e", script],
+            input=canonical, text=True, capture_output=True, check=False,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+
 
 if __name__ == "__main__":
     unittest.main()
