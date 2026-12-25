@@ -707,3 +707,223 @@ export function findSensitiveDataKeys(value, path = "$", found = []) {
   }
   return found;
 }
+
+export const K12_SUBJECTS = [
+  ["math", "数学"], ["chinese", "语文"], ["english", "英语"],
+  ["physics", "物理"], ["chemistry", "化学"], ["biology", "生物"],
+  ["history", "历史"], ["geography", "地理"], ["morality", "道德与法治"],
+  ["politics", "思想政治"], ["science", "科学"], ["coding", "编程"],
+  ["ai_literacy", "人工智能素养"],
+];
+const K12_DIFF_MAP = { basic: 1, standard: 2, challenge: 3, advanced: 3 };
+const K12_TYPE_MAP = {
+  choice: "选择题", numeric: "填空题", short: "解答题",
+  multi: "多选题", judge: "判断题", self: "解答题",
+};
+const K12_ID_PREFIX = {
+  cnm: "math", cnc: "chinese", cne: "english", cnp: "physics",
+  cnk: "chemistry", cnb: "biology", cnh: "history", cng: "geography",
+  cnd: "morality", cnz: "politics", cns: "science", cnpr: "coding",
+  cna: "ai_literacy",
+};
+export function k12Norm(value) {
+  return String(value || "").replace(/\s/g, "").toLowerCase();
+}
+export function k12StageOfGrade(grade) {
+  return grade <= 6 ? "小学" : grade <= 9 ? "初中" : "高中";
+}
+export function k12SubjectCodeOf(topic) {
+  const id = String(topic?.id || "");
+  for (const [prefix, code] of Object.entries(K12_ID_PREFIX)) {
+    if (id.startsWith(prefix)) return code;
+  }
+  return "math";
+}
+export function k12SubjectName(code) {
+  return K12_SUBJECTS.find(([item]) => item === code)?.[1] || code;
+}
+export function k12ConvertQuestion(code, raw, topicsById) {
+  if (!raw?.prompt) return null;
+  const topic = topicsById.get(raw.topicId) || {};
+  const choices = Array.isArray(raw.choices) ? raw.choices : [];
+  const options = choices.map((choice) => `${choice.key || ""}. ${choice.text || ""}`);
+  const difficulty = K12_DIFF_MAP[raw.difficulty] ?? 2;
+  const grade = Number(topic.grade || 0);
+  const answer = String(raw.answer ?? "");
+  const answerKey = answer.trim().toUpperCase();
+  const isChoice = options.length > 0 && ["A", "B", "C", "D", "E", "F"].includes(answerKey);
+  return {
+    id: `k12_${raw.id}`,
+    is_choice: isChoice,
+    answer,
+    stage: grade ? k12StageOfGrade(grade) : "K12",
+    subject: k12SubjectName(code),
+    type: K12_TYPE_MAP[raw.type] || raw.type || "选择题",
+    knowledge: topic.name || "",
+    question: raw.prompt,
+    options,
+    explanation: raw.explanation || "",
+    difficulty,
+    source: "cn-math-taxonomy (CC BY-NC 4.0)",
+    topicId: raw.topicId || "",
+    grade,
+    k12_subject: code,
+  };
+}
+export function k12TopicBrief(topic, deps = {}, qindex = {}) {
+  const grade = Number(topic?.grade || 0);
+  const id = topic?.id || "";
+  return {
+    id, name: topic?.name || "", grade,
+    stage: grade ? k12StageOfGrade(grade) : "",
+    chapter: topic?.chapter || "", domain: topic?.domain || "",
+    subject_code: k12SubjectCodeOf(topic),
+    questions: Number(qindex[id] || 0),
+    prereq_count: (deps[id] || []).length,
+  };
+}
+export function k12Meta(topics, deps, questionsBySubject) {
+  const bySubject = new Map();
+  for (const topic of topics) {
+    const code = k12SubjectCodeOf(topic);
+    if (!bySubject.has(code)) bySubject.set(code, []);
+    bySubject.get(code).push(topic);
+  }
+  const subjects = [];
+  for (const [code, name] of K12_SUBJECTS) {
+    const questions = questionsBySubject[code] || [];
+    const topicList = bySubject.get(code) || [];
+    if (!questions.length && !topicList.length) continue;
+    const grades = [...new Set(topicList.map((topic) => Number(topic.grade || 0)).filter(Boolean))].sort((a,b)=>a-b);
+    subjects.push({ code, name, questions: questions.length, topics: topicList.length, grades });
+  }
+  return {
+    available: true,
+    data_version: "v2026.12.11",
+    source: "cn-math-taxonomy (CC BY-NC 4.0)",
+    total_topics: topics.length,
+    total_dependencies: Object.values(deps).reduce((sum, value) => sum + value.length, 0),
+    total_questions: Object.values(questionsBySubject).reduce((sum, value) => sum + value.length, 0),
+    subjects,
+  };
+}
+export function k12Topics(topics, deps, qindex, { subject = "", grade = 0, keyword = "", limit = 80, offset = 0 } = {}) {
+  const pool = subject ? topics.filter((topic) => k12SubjectCodeOf(topic) === subject) : topics;
+  const kw = k12Norm(keyword);
+  const out = pool.filter((topic) => {
+    if (grade && Number(topic.grade || 0) !== grade) return false;
+    if (kw && !k12Norm(topic.name).includes(kw) && !k12Norm(topic.description).includes(kw)) return false;
+    return true;
+  }).map((topic) => k12TopicBrief(topic, deps, qindex));
+  return { topics: out.slice(offset, offset + limit), total: out.length };
+}
+export function k12TopicDetail(tid, topicsById, deps, rdeps, qindex, mastery = []) {
+  const topic = topicsById.get(tid);
+  if (!topic) return null;
+  const brief = k12TopicBrief(topic, deps, qindex);
+  return {
+    ...brief,
+    description: topic.description || "",
+    mastery_criteria: topic.mastery_criteria || [],
+    prerequisites: (deps[tid] || []).map((id) => topicsById.get(id)).filter(Boolean)
+      .map((item) => k12TopicBrief(item, deps, qindex)),
+    dependents: (rdeps[tid] || []).map((id) => topicsById.get(id)).filter(Boolean)
+      .slice(0, 20).map((item) => k12TopicBrief(item, deps, qindex)),
+    diagnostic_question: topic.diagnostic_question || null,
+    standards: (topic.standards || []).map((item) => item.id).slice(0, 6),
+  };
+}
+export function k12PrereqChain(tid, topicsById, deps, qindex, maxDepth = 12) {
+  const chain = [];
+  const seen = new Set([tid]);
+  let current = tid;
+  for (let i = 0; i < maxDepth; i++) {
+    const next = (deps[current] || []).find((id) => topicsById.has(id) && !seen.has(id));
+    if (!next) break;
+    current = next;
+    seen.add(current);
+    chain.push(k12TopicBrief(topicsById.get(current), deps, qindex));
+  }
+  return chain.reverse();
+}
+export function k12Subgraph(tid, topicsById, deps, rdeps, edgeStrength, qindex, up = 3, down = 1) {
+  if (!topicsById.has(tid)) return null;
+  const nodes = new Set();
+  const edges = [];
+  let layer = new Set([tid]);
+  for (let i = 0; i < Math.max(0, up); i++) {
+    const next = new Set();
+    for (const current of layer) {
+      for (const prereq of deps[current] || []) {
+        if (!topicsById.has(prereq)) continue;
+        edges.push({ from: prereq, to: current, strength: edgeStrength[`${current}|${prereq}`] || "hard" });
+        if (!nodes.has(prereq)) next.add(prereq);
+      }
+    }
+    for (const item of next) nodes.add(item);
+    layer = next;
+  }
+  layer = new Set([tid]);
+  for (let i = 0; i < Math.max(0, down); i++) {
+    const next = new Set();
+    for (const current of layer) {
+      for (const child of rdeps[current] || []) {
+        if (!topicsById.has(child)) continue;
+        edges.push({ from: current, to: child, strength: edgeStrength[`${child}|${current}`] || "hard" });
+        if (!nodes.has(child)) next.add(child);
+      }
+    }
+    for (const item of next) nodes.add(item);
+    layer = next;
+  }
+  nodes.add(tid);
+  return {
+    center: tid,
+    nodes: [...nodes].filter((id) => topicsById.has(id))
+      .map((id) => k12TopicBrief(topicsById.get(id), deps, qindex)),
+    edges,
+  };
+}
+export function k12FilterQuestions(questions, { grade = 0, topicId = "", difficulty = 0, qtype = "", keyword = "", limit = 10 } = {}) {
+  const kw = k12Norm(keyword);
+  const pool = questions.filter((question) => {
+    if (grade && Number(question.grade || 0) !== grade) return false;
+    if (topicId && question.topicId !== topicId) return false;
+    if (difficulty && Number(question.difficulty) !== difficulty) return false;
+    if (qtype && question.type !== qtype) return false;
+    if (kw && !k12Norm(question.question).includes(kw)) return false;
+    return true;
+  });
+  return shuffle(pool).slice(0, limit);
+}
+export function k12Search(keyword, questions, topics, deps, qindex, limit = 12) {
+  const kw = k12Norm(keyword);
+  if (!kw) return { questions: [], topics: [] };
+  const qHits = [];
+  for (const question of questions) {
+    if (qHits.length >= limit) break;
+    if (k12Norm(question.question).includes(kw) || k12Norm(question.explanation).includes(kw)) qHits.push(question);
+  }
+  const tHits = [];
+  for (const topic of topics) {
+    if (tHits.length >= 12) break;
+    if (k12Norm(topic.name).includes(kw) || k12Norm(topic.description).includes(kw)) {
+      tHits.push(k12TopicBrief(topic, deps, qindex));
+    }
+  }
+  return { questions: qHits, topics: tHits };
+}
+export function k12DiagnosePack(tid, topicsById, deps, rdeps, qindex, questionIndex) {
+  if (!topicsById.has(tid)) return null;
+  const chain = k12PrereqChain(tid, topicsById, deps, qindex);
+  const questions = [];
+  for (const topic of chain) {
+    const list = questionIndex[topic.id] || [];
+    if (list.length) questions.push(list[Math.floor(Math.random() * list.length)]);
+  }
+  questions.push(...(questionIndex[tid] || []).slice(0, 5));
+  return {
+    target: k12TopicDetail(tid, topicsById, deps, rdeps, qindex),
+    chain, questions, prereq_per_layer: 1,
+  };
+}
