@@ -96,6 +96,8 @@ test("check-in accumulates minutes and notes", () => {
   assert.equal(second[0].minutes, 30);
   assert.equal(second[0].note, "复习");
   assert.equal(second[0].answered, 12);
+  const invalid = addCheckin([], {}, { minutes: "2.5" }, "2026-12-27", "later");
+  assert.equal(invalid[0].minutes, 0);
 });
 
 test("notes create, validate and delete", () => {
