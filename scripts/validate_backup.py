@@ -5,12 +5,34 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import re
 from pathlib import Path
 import sys
 
 APP_DIR = Path(__file__).resolve().parents[1] / "app"
 sys.path.insert(0, str(APP_DIR))
 import edata  # noqa: E402
+
+
+SENSITIVE_KEYS = {
+    "api_key", "secret", "secret_key", "client_secret", "password", "passphrase",
+    "token", "access_token", "refresh_token", "authorization", "cookie",
+    "service_role", "service_role_key", "private_key",
+}
+
+
+def find_sensitive_keys(value, path="$") -> list[str]:
+    found: list[str] = []
+    if isinstance(value, dict):
+        for key, item in value.items():
+            normalized = re.sub(r"[^a-z0-9]+", "_", re.sub(r"([a-z0-9])([A-Z])", r"\\1_\\2", str(key)).lower())
+            if normalized in SENSITIVE_KEYS:
+                found.append(f"{path}.{key}")
+            found.extend(find_sensitive_keys(item, f"{path}.{key}"))
+    elif isinstance(value, list):
+        for index, item in enumerate(value):
+            found.extend(find_sensitive_keys(item, f"{path}[{index}]"))
+    return found
 
 
 def validate(payload: dict) -> list[str]:
@@ -31,6 +53,9 @@ def validate(payload: dict) -> list[str]:
         errors.append(f"数据集不完整：缺少={missing}，多余={extra}")
     if "llm_config" in datasets:
         errors.append("备份中意外包含 llm_config，拒绝继续")
+    sensitive_fields = find_sensitive_keys(datasets)
+    if sensitive_fields:
+        errors.append(f"检测到疑似凭据字段：{sensitive_fields[:20]}")
 
     names = sorted(actual)
     if payload.get("dataset_names") != names:
