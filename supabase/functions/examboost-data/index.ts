@@ -1,7 +1,9 @@
 // ExamBoost data API authenticated through the site's existing ai-auth account system.
 import {
-  addCheckin, addMistake, addNote, buildStats, calcStreak, clearMistake,
-  deleteMistake, deleteNote, dueCards, fsrsDueCount, generatePlan, listMistakes, normalizeProfile, profileGreeting, reviewSummary, STAGES, EXAM_GOALS, updateKnowledge,
+  addCheckin, addMistake, addNote, applyAnswer, buildStats, calcStreak, clearMistake,
+  deleteMistake, deleteNote, dueCards, fsrsDueCount, generatePlan, gradeAnswer, listMistakes,
+  normalizeProfile, normalizeQuestion, profileGreeting, questionFacets, queryQuestions,
+  reviewSummary, SEED_QUESTIONS, STAGES, EXAM_GOALS, updateKnowledge,
 } from "./domain.mjs";
 // Custom account keys are validated by ai-auth; the service-role key stays inside this function.
 const DATASETS = new Set([
@@ -26,6 +28,85 @@ function canonicalJson(value: unknown): string {
 async function sha256Hex(value: string): Promise<string> {
   const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value));
   return Array.from(new Uint8Array(digest)).map((byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
+const BANK_COMMIT = "9f56d09c8a0a6e9a8b4c9b0f0d4a5e9b7a3f1c2d";
+const BANK_BASE = (Deno.env.get("EXAMBOOST_BANK_BASE") ??
+  `https://raw.githubusercontent.com/schvinkk/dsh-examboost-ai/${BANK_COMMIT}/app/data_bank`).replace(/\\/$/, "");
+const BANK_FILES = [
+  "gongkao_shenlun", "gongkao_xingce", "kaogong",
+  "kaoyan_english", "other", "poetry_recite",
+];
+const BANK_PREFIXES = {
+  gks: "gongkao_shenlun",
+  gkx: "gongkao_xingce",
+  kg: "kaogong",
+  kye: "kaoyan_english",
+  qt: "other",
+  pt: "poetry_recite",
+  sj: "poetry_recite",
+};
+const bankCache = new Map<string, { at: number; questions: any[] }>();
+let allBankCache: { at: number; questions: any[] } | null = null;
+const recentAsked = new Map<number, string[]>();
+
+async function loadBankFile(stem: string): Promise<any[]> {
+  const cached = bankCache.get(stem);
+  if (cached && Date.now() - cached.at < 6 * 60 * 60 * 1000) return cached.questions;
+  const response = await fetch(`${BANK_BASE}/${stem}.json`, { headers: { accept: "application/json" } });
+  if (!response.ok) throw new Error("question_bank_unavailable");
+  const raw = await response.json();
+  if (!Array.isArray(raw)) throw new Error("question_bank_invalid");
+  const questions = raw.map((item) => normalizeQuestion(item, stem)).filter(Boolean);
+  bankCache.set(stem, { at: Date.now(), questions });
+  return questions;
+}
+
+async function loadBuiltinQuestions(): Promise<any[]> {
+  if (allBankCache && Date.now() - allBankCache.at < 6 * 60 * 60 * 1000) return allBankCache.questions;
+  const files = await Promise.all(BANK_FILES.map(loadBankFile));
+  const seen = new Set<string>();
+  const questions: any[] = [];
+  for (const item of [...files.flat(), ...SEED_QUESTIONS.map((q) => normalizeQuestion(q, "seed"))]) {
+    if (item && !seen.has(item.id)) {
+      seen.add(item.id);
+      questions.push(item);
+    }
+  }
+  allBankCache = { at: Date.now(), questions };
+  return questions;
+}
+
+async function loadUserQuestions(
+  supabaseUrl: string, serviceKey: string, accountId: number,
+): Promise<any[]> {
+  const [custom, ai] = await Promise.all([
+    readUserDataset(supabaseUrl, serviceKey, accountId, "questions_custom", []),
+    readUserDataset(supabaseUrl, serviceKey, accountId, "questions_ai", []),
+  ]);
+  return [
+    ...(Array.isArray(custom) ? custom.map((q) => normalizeQuestion(q, "custom")) : []),
+    ...(Array.isArray(ai) ? ai.map((q) => normalizeQuestion(q, "ai")) : []),
+  ].filter(Boolean);
+}
+
+function shuffle(items: any[]): any[] {
+  const result = [...items];
+  for (let i = result.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [result[i], result[j]] = [result[j], result[i]];
+  }
+  return result;
+}
+
+function pickWithoutRepeat(pool: any[], count: number, accountId: number): any[] {
+  const history = recentAsked.get(accountId) ?? [];
+  const recent = new Set(history.slice(-Math.max(20, Math.floor(pool.length / 2))));
+  const fresh = pool.filter((q) => !recent.has(q.id));
+  const picked = shuffle(fresh.length ? fresh : pool).slice(0, Math.min(count, fresh.length || pool.length));
+  const next = [...history, ...picked.map((q) => q.id)];
+  recentAsked.set(accountId, next.length > 2000 ? next.slice(-1000) : next);
+  return picked;
 }
 
 async function readUserDataset(
