@@ -1,11 +1,19 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
+  addCheckin,
+  addMistake,
+  addNote,
+  bktUpdate,
   buildStats,
   calcStreak,
+  clearMistake,
+  deleteMistake,
+  deleteNote,
   dueCards,
   listMistakes,
   reviewSummary,
+  updateKnowledge,
 } from "../supabase/functions/examboost-data/domain.mjs";
 
 test("streak counts today and consecutive prior days", () => {
@@ -48,4 +56,40 @@ test("mistake and review wrappers preserve response shapes", () => {
   assert.deepEqual(listMistakes(mistakes, "待复习"), { mistakes: [mistakes[0]], total: 1 });
   assert.deepEqual(reviewSummary([{ due: "2026-12-26" }, { due: "2026-12-27" }], "2026-12-26"),
     { due: [{ due: "2026-12-26" }], total_due: 1, total_cards: 2 });
+});
+
+test("mistake CRUD preserves legacy fields and status behavior", () => {
+  const added = addMistake([], { id: "q1", question: "题干", answer: "B" }, "2026-12-26T00:00:00Z");
+  assert.equal(added.item.qid, "q1");
+  assert.equal(added.item.status, "待复习");
+  assert.equal(added.item.created, "2026-12-26T00:00:00Z");
+  const cleared = clearMistake(added.mistakes, { qid: "q1" }, "2026-12-27T00:00:00Z");
+  assert.equal(cleared[0].status, "已消灭");
+  assert.equal(deleteMistake(cleared, added.item.id).length, 0);
+  assert.ok(addMistake([], {}).error);
+});
+
+test("knowledge updates and BKT calculations preserve bounds", () => {
+  assert.ok(bktUpdate(0.2, true) > 0.2);
+  assert.ok(bktUpdate(0.2, false) < 0.2);
+  const updated = updateKnowledge({}, { subject: "数学", prob: 0.85, notes: "函数" });
+  assert.equal(updated.knowledge["数学"].mastered, true);
+  assert.ok(updateKnowledge({}, {}).error);
+});
+
+test("check-in accumulates minutes and notes", () => {
+  const first = addCheckin([], { total: 12 }, { note: "复习", minutes: 20 }, "2026-12-26", "now");
+  const second = addCheckin(first, {}, { note: "", minutes: 10 }, "2026-12-26", "later");
+  assert.equal(second.length, 1);
+  assert.equal(second[0].minutes, 30);
+  assert.equal(second[0].note, "复习");
+  assert.equal(second[0].answered, 12);
+});
+
+test("notes create, validate and delete", () => {
+  const created = addNote([], { text: "  记住公式  ", subject: "数学" }, "now");
+  assert.equal(created.note.text, "记住公式");
+  assert.equal(created.note.created, "now");
+  assert.equal(deleteNote(created.notes, created.note.id).length, 0);
+  assert.ok(addNote([], {}).error);
 });
