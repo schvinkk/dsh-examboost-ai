@@ -10,7 +10,8 @@ const esc = (s) => String(s == null ? "" : s)
 // 优先级：script 标签 data-api-base > /api/config 返回的 api_base > 当前页面 origin
 let API_BASE = "";
 const _script = document.querySelector('script[src*="app.js"]');
-if (_script && _script.dataset.apiBase) {
+const HAS_EXPLICIT_API_BASE = Boolean(_script && _script.dataset.apiBase);
+if (HAS_EXPLICIT_API_BASE) {
   API_BASE = _script.dataset.apiBase.replace(/\/$/,"");
 } else {
   try { API_BASE = (new URL(location.href)).origin; } catch(e) { API_BASE = ""; }
@@ -20,7 +21,9 @@ async function _fetchConfig() {
     const r = await fetch((API_BASE || "") + "/api/config", {cache:"no-store"});
     if (r.ok) {
       const d = await r.json();
-      if (d && d.api_base) API_BASE = d.api_base.replace(/\/$/,"");
+      // Embedded mode must retain its same-origin Worker proxy instead of
+      // allowing a legacy api_base response to bypass the gateway.
+      if (!HAS_EXPLICIT_API_BASE && d && d.api_base) API_BASE = d.api_base.replace(/\/$/,"");
     }
   } catch(e) { /* 忽略，保留默认 */ }
 }
