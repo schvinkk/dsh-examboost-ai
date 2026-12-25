@@ -496,6 +496,75 @@ Deno.serve(async (req: Request) => {
   const route = url.searchParams.get("route") ?? "";
   if (req.method === "GET" && route) {
     try {
+      if (route === "/api/health") {
+        return json({ ok: true, app: "ExamBoost", version: "supabase-v21", time: new Date().toISOString() }, 200, origin);
+      }
+      if (route === "/api/config") {
+        return json({ api_base: "", version: "supabase-v21", k12: true, k12_version: "v2026.12.11" }, 200, origin);
+      }
+      if (route === "/api/export") {
+        const names = [...DATASETS].sort();
+        const entries = await Promise.all(names.map(async (name) => [
+          name, await readUserDataset(supabaseUrl, serviceKey, accountId, name, null),
+        ] as const));
+        const datasets = Object.fromEntries(entries);
+        const datasetCounts = Object.fromEntries(names.map((name) => {
+          const value = datasets[name];
+          const count = Array.isArray(value) || (value !== null && typeof value === "object")
+            ? Object.keys(value).length : (value === null ? 0 : 1);
+          return [name, count];
+        }));
+        const checksum = await sha256Hex(canonicalJson(datasets));
+        return json({
+          app: "ExamBoost", format_version: 2, exported: new Date().toISOString(),
+          dataset_count: names.length, dataset_names: names, dataset_counts: datasetCounts,
+          sha256: checksum, datasets,
+        }, 200, origin);
+      }
+      if (route === "/api/status") {
+        const [allQuestions, mistakes, knowledge, cards, stats, settings] = await Promise.all([
+          loadAllExamQuestions(supabaseUrl, serviceKey, accountId),
+          readUserDataset(supabaseUrl, serviceKey, accountId, "mistakes", []),
+          readUserDataset(supabaseUrl, serviceKey, accountId, "knowledge", {}),
+          readUserDataset(supabaseUrl, serviceKey, accountId, "cards", []),
+          readUserDataset(supabaseUrl, serviceKey, accountId, "stats", {}),
+          readAccountLlmConfig(supabaseUrl, serviceKey, accountId),
+        ]);
+        const mine = await loadUserQuestions(supabaseUrl, serviceKey, accountId);
+        return json({
+          initialized: true, version: "supabase-v21", total_questions: allQuestions.length,
+          builtin_questions: Math.max(0, allQuestions.length - mine.length),
+          user_questions: mine.length,
+          total_mistakes: Array.isArray(mistakes) ? mistakes.length : 0,
+          total_knowledge: knowledge && typeof knowledge === "object" ? Object.keys(knowledge).length : 0,
+          due_today: fsrsDueCount(Array.isArray(cards) ? cards : []),
+          stats: stats || {}, ai_ready: true,
+          ai_provider: accountAiProviders(settings)[0]?.id || "kilo",
+        }, 200, origin);
+      }
+      if (route === "/api/offline-bank") {
+        const onlyMine = url.searchParams.get("only") === "mine";
+        const subjectFilter = String(url.searchParams.get("subject") || "").trim();
+        let items = onlyMine
+          ? await loadUserQuestions(supabaseUrl, serviceKey, accountId)
+          : await loadAllExamQuestions(supabaseUrl, serviceKey, accountId);
+        if (subjectFilter) items = items.filter((item) => String(item.subject || "").includes(subjectFilter));
+        items = items.slice().sort((a, b) =>
+          String(a.subject || "").localeCompare(String(b.subject || "")) ||
+          String(a.id || "").localeCompare(String(b.id || "")));
+        if (url.searchParams.get("subjects") === "1") {
+          return json({ subjects: [...new Set(items.map((item) => String(item.subject || "").trim()).filter(Boolean))].sort() }, 200, origin);
+        }
+        const title = subjectFilter ? `${subjectFilter}题库` : (onlyMine ? "我的多科题库" : "ExamBoost 综合题库");
+        const html = buildQuizHtml(title, "综合", items);
+        const filename = encodeURIComponent(title + ".html");
+        return new Response(html, { status: 200, headers: {
+          "content-type": "text/html; charset=utf-8",
+          "content-disposition": `attachment; filename*=UTF-8''${filename}`,
+          "cache-control": "no-store",
+          ...(origin ? { "access-control-allow-origin": origin, vary: "Origin" } : {}),
+        }});
+      }
       if (route === "/api/ai/providers" || route === "/api/ai/config") {
         const config = await readAccountLlmConfig(supabaseUrl, serviceKey, accountId);
         const providers = accountAiProviders(config);
