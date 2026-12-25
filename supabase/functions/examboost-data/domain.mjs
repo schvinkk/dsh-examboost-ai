@@ -439,7 +439,7 @@ export function gradeAnswer(question, raw) {
     const chosen = rawText.toUpperCase().slice(0, 1);
     return { chosen, is_correct: chosen === correct.toUpperCase() };
   }
-  const normalize = (value) => String(value || "").replace(/[，。、；：？！,.;:?!「」『』"'‘’“”()（）《》〈〉【】\[\] 　\\t\\n\\r]/g, "").trim();
+  const normalize = (value) => String(value || "").replace(/[，。、；：？！,.;:?!「」『』"'‘’“”()（）《》〈〉【】\[\] 　]/g, "").replace(/\s/g, "").trim();
   return { chosen: rawText, is_correct: normalize(rawText) === normalize(correct) };
 }
 
