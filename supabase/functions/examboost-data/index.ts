@@ -94,6 +94,25 @@ async function loadUserQuestions(
   ].filter(Boolean);
 }
 
+async function getQuestionById(
+  qid: string, supabaseUrl: string, serviceKey: string, accountId: number,
+): Promise<any | null> {
+  const seed = SEED_QUESTIONS.map((q) => normalizeQuestion(q, "seed")).find((q) => q?.id === qid);
+  if (seed) return seed;
+  const prefix = qid.split("_")[0];
+  const stem = BANK_PREFIXES[prefix];
+  if (stem) {
+    const questions = await loadBankFile(stem);
+    const match = questions.find((q) => q.id === qid);
+    if (match) return match;
+  }
+  const userQuestions = await loadUserQuestions(supabaseUrl, serviceKey, accountId);
+  const userMatch = userQuestions.find((q) => q.id === qid);
+  if (userMatch) return userMatch;
+  const allBuiltin = await loadBuiltinQuestions();
+  return allBuiltin.find((q) => q.id === qid) || null;
+}
+
 function shuffle(items: any[]): any[] {
   const result = [...items];
   for (let i = result.length - 1; i > 0; i--) {
@@ -240,10 +259,7 @@ Deno.serve(async (req: Request) => {
       }
       if (route.startsWith("/api/question/")) {
         const qid = route.split("/").pop() || "";
-        const [builtin, userQuestions] = await Promise.all([
-          loadBuiltinQuestions(), loadUserQuestions(supabaseUrl, serviceKey, accountId),
-        ]);
-        const item = [...builtin, ...userQuestions].find((question) => question.id === qid);
+        const item = await getQuestionById(qid, supabaseUrl, serviceKey, accountId);
         return item ? json(item, 200, origin) : json({ error: "题目不存在" }, 404, origin);
       }
       if (route === "/api/question") return json({ error: "请用 /api/question/<题目id>" }, 400, origin);
@@ -302,10 +318,10 @@ Deno.serve(async (req: Request) => {
     try { body = await req.json(); } catch { return json({ error: "invalid_json" }, 400, origin); }
     try {
       if (route === "/api/answer" || route === "/api/answer-batch") {
-        const [builtin, userQuestions] = await Promise.all([
-          loadBuiltinQuestions(), loadUserQuestions(supabaseUrl, serviceKey, accountId),
-        ]);
-        const questionIndex = new Map([...builtin, ...userQuestions].map((question) => [question.id, question]));
+        const questionIndex = route === "/api/answer-batch"
+          ? new Map([...(await loadBuiltinQuestions()), ...(await loadUserQuestions(supabaseUrl, serviceKey, accountId))]
+              .map((question) => [question.id, question]))
+          : null;
         const [stats, knowledge, mistakes, cards] = await Promise.all([
           readUserDataset(supabaseUrl, serviceKey, accountId, "stats", {}),
           readUserDataset(supabaseUrl, serviceKey, accountId, "knowledge", {}),
@@ -316,7 +332,7 @@ Deno.serve(async (req: Request) => {
         let right = 0;
         if (route === "/api/answer") {
           const qid = String(body.id || body.qid || "").trim();
-          let question = qid ? questionIndex.get(qid) : null;
+          let question = qid ? await getQuestionById(qid, supabaseUrl, serviceKey, accountId) : null;
           if (!question) {
             question = normalizeQuestion({
               id: qid || ("tmp_" + crypto.randomUUID()),
