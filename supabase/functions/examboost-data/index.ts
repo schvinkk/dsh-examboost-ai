@@ -297,6 +297,73 @@ Deno.serve(async (req: Request) => {
     let body: Record<string, unknown>;
     try { body = await req.json(); } catch { return json({ error: "invalid_json" }, 400, origin); }
     try {
+      if (route === "/api/answer" || route === "/api/answer-batch") {
+        const [builtin, userQuestions] = await Promise.all([
+          loadBuiltinQuestions(), loadUserQuestions(supabaseUrl, serviceKey, accountId),
+        ]);
+        const questionIndex = new Map([...builtin, ...userQuestions].map((question) => [question.id, question]));
+        const [stats, knowledge, mistakes, cards] = await Promise.all([
+          readUserDataset(supabaseUrl, serviceKey, accountId, "stats", {}),
+          readUserDataset(supabaseUrl, serviceKey, accountId, "knowledge", {}),
+          readUserDataset(supabaseUrl, serviceKey, accountId, "mistakes", []),
+          readUserDataset(supabaseUrl, serviceKey, accountId, "cards", []),
+        ]);
+        let current = { stats: stats || {}, knowledge: knowledge || {}, mistakes: mistakes || [], cards: cards || [] };
+        let right = 0;
+        if (route === "/api/answer") {
+          const qid = String(body.id || body.qid || "").trim();
+          let question = qid ? questionIndex.get(qid) : null;
+          if (!question) {
+            question = normalizeQuestion({
+              id: qid || ("tmp_" + crypto.randomUUID()),
+              question: body.question || "",
+              options: body.options || [],
+              answer: body.correct_answer || "",
+              explanation: body.explanation || "",
+              subject: body.subject || "",
+              knowledge: body.knowledge || "",
+              stage: body.stage || "",
+            }, "tmp");
+          }
+          if (!question || !question.question) return json({ error: "题目不存在或已删除" }, 404, origin);
+          const graded = gradeAnswer(question, body.answer);
+          if (graded.is_correct === null) {
+            return json({ error: "本题未设置标准答案，请自评后手动记入错题本", self_grade: true }, 200, origin);
+          }
+          const result = applyAnswer(question, graded.chosen, graded.is_correct, current,
+            new Date().toISOString().slice(0, 10), new Date().toISOString().slice(0, 19),
+            String(body.reason || "").trim());
+          if (result.error) return json({ error: result.error, self_grade: true }, 200, origin);
+          current = result.datasets;
+          right = graded.is_correct ? 1 : 0;
+          await writeUserDatasets(supabaseUrl, serviceKey, accountId, current);
+          return json({
+            ok: true, correct: graded.is_correct, answer: question.answer,
+            explanation: question.explanation || "", knowledge: question.knowledge || "",
+            stats: buildStats(current.stats, current.knowledge, current.mistakes, current.cards),
+          }, 200, origin);
+        }
+
+        const answers = Array.isArray(body.answers) ? body.answers : [];
+        if (!answers.length) return json({ error: "answers 为空" }, 400, origin);
+        for (const item of answers) {
+          if (!item || typeof item !== "object") continue;
+          const question = questionIndex.get(String(item.id || "").trim());
+          if (!question) continue;
+          const graded = gradeAnswer(question, item.answer);
+          if (graded.is_correct === null) continue;
+          if (graded.is_correct) right += 1;
+          const result = applyAnswer(question, graded.chosen, graded.is_correct, current,
+            new Date().toISOString().slice(0, 10), new Date().toISOString().slice(0, 19),
+            String(item.reason || "未分类").trim());
+          if (result.datasets) current = result.datasets;
+        }
+        await writeUserDatasets(supabaseUrl, serviceKey, accountId, current);
+        return json({
+          ok: true, recorded: answers.length, correct: right,
+          stats: buildStats(current.stats, current.knowledge, current.mistakes, current.cards),
+        }, 200, origin);
+      }
       if (route === "/api/mistakes") {
         const current = await readUserDataset(supabaseUrl, serviceKey, accountId, "mistakes", []);
         const result = addMistake(Array.isArray(current) ? current : [], body);
