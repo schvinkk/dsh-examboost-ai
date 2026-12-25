@@ -359,11 +359,11 @@ Deno.serve(async (req: Request) => {
   const origin = requestOrigin && ALLOWED_ORIGINS.has(requestOrigin) ? requestOrigin : "";
   if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: {
     ...(origin ? { "access-control-allow-origin": origin, vary: "Origin" } : {}),
-    "access-control-allow-methods": "GET, PUT, POST, OPTIONS",
+    "access-control-allow-methods": "GET, PUT, POST, DELETE, OPTIONS",
     "access-control-allow-headers": "authorization, apikey, content-type",
     "access-control-max-age": "86400",
   }});
-  if (req.method !== "GET" && req.method !== "PUT" && req.method !== "POST") return json({ error: "method_not_allowed" }, 405, origin);
+  if (req.method !== "GET" && req.method !== "PUT" && req.method !== "POST" && req.method !== "DELETE") return json({ error: "method_not_allowed" }, 405, origin);
 
   const supabaseUrl = Deno.env.get("SUPABASE_URL");
   const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
@@ -633,10 +633,111 @@ Deno.serve(async (req: Request) => {
     }
   }
 
-  if (req.method === "POST" && route) {
-    let body: Record<string, unknown>;
-    try { body = await req.json(); } catch { return json({ error: "invalid_json" }, 400, origin); }
+  if (req.method === "DELETE" && route) {
     try {
+      if (route.startsWith("/api/material/")) {
+        const id = route.split("/").pop() || "";
+        const materials = await readUserDataset(supabaseUrl, serviceKey, accountId, "materials", []);
+        const list = Array.isArray(materials) ? materials : [];
+        const remaining = list.filter((item) => item.id !== id);
+        await writeUserDataset(supabaseUrl, serviceKey, accountId, "materials", remaining);
+        return json({ ok: true, deleted: list.length - remaining.length }, 200, origin);
+      }
+      if (route.startsWith("/api/question/")) {
+        const id = route.split("/").pop() || "";
+        const [custom, ai] = await Promise.all([
+          readUserDataset(supabaseUrl, serviceKey, accountId, "questions_custom", []),
+          readUserDataset(supabaseUrl, serviceKey, accountId, "questions_ai", []),
+        ]);
+        const customList = Array.isArray(custom) ? custom : [];
+        const aiList = Array.isArray(ai) ? ai : [];
+        const nextCustom = customList.filter((item) => item.id !== id);
+        const nextAi = aiList.filter((item) => item.id !== id);
+        const deleted = customList.length - nextCustom.length + aiList.length - nextAi.length;
+        if (deleted) await writeUserDatasets(supabaseUrl, serviceKey, accountId, {
+          questions_custom: nextCustom, questions_ai: nextAi,
+        });
+        return json({ ok: true, deleted }, deleted ? 200 : 404, origin);
+      }
+      if (route.startsWith("/api/notes/")) {
+        const id = route.split("/").pop() || "";
+        const notes = await readUserDataset(supabaseUrl, serviceKey, accountId, "notes", []);
+        const list = Array.isArray(notes) ? notes : [];
+        const remaining = list.filter((item) => item.id !== id);
+        await writeUserDataset(supabaseUrl, serviceKey, accountId, "notes", remaining);
+        return json({ ok: true }, 200, origin);
+      }
+      return json({ error: "route_not_migrated", route }, 404, origin);
+    } catch {
+      return json({ error: "dataset_delete_failed" }, 502, origin);
+    }
+  }
+
+  if (req.method === "POST" && route) {
+    const rawBody = await req.text();
+    if (rawBody.length > 3_000_000) return json({ error: "payload_too_large" }, 413, origin);
+    let body: Record<string, unknown>;
+    try { body = JSON.parse(rawBody); } catch { return json({ error: "invalid_json" }, 400, origin); }
+    try {
+      if (route === "/api/sources") {
+        const result = makeSource(body);
+        if (result.error) return json({ error: result.error }, 400, origin);
+        const sources = await readUserDataset(supabaseUrl, serviceKey, accountId, "sources_custom", []);
+        const list = [...(Array.isArray(sources) ? sources : []), result.item];
+        await writeUserDataset(supabaseUrl, serviceKey, accountId, "sources_custom", list);
+        return json({ ok: true, id: result.item.id }, 200, origin);
+      }
+      if (route === "/api/sources/delete") {
+        const id = String(body.id || "");
+        const sources = await readUserDataset(supabaseUrl, serviceKey, accountId, "sources_custom", []);
+        const list = Array.isArray(sources) ? sources : [];
+        await writeUserDataset(supabaseUrl, serviceKey, accountId, "sources_custom",
+          list.filter((item) => item.id !== id));
+        return json({ ok: true }, 200, origin);
+      }
+      if (route === "/api/pan-search") {
+        const current = await readUserDataset(supabaseUrl, serviceKey, accountId, "pan_favorites", []);
+        const result = mutatePanFavorites(Array.isArray(current) ? current : [], body);
+        if (result.error) return json({ error: result.error }, 400, origin);
+        await writeUserDataset(supabaseUrl, serviceKey, accountId, "pan_favorites", result.items);
+        return result.item
+          ? json({ ok: true, id: result.item.id }, 200, origin)
+          : json({ ok: true }, 200, origin);
+      }
+      if (route === "/api/materials") {
+        const name = String(body.name || "").trim();
+        const rawText = String(body.text || "").trim();
+        if (rawText.length < 20) return json({ error: "资料太短（至少 20 字），请粘贴或上传后确认内容" }, 400, origin);
+        const material = await makeMaterial(name || "未命名资料", rawText,
+          String(body.source_url || ""), String(body.exam || ""));
+        const current = await readUserDataset(supabaseUrl, serviceKey, accountId, "materials", []);
+        const list = Array.isArray(current) ? [...current] : [];
+        const duplicateIndex = list.findIndex((item) => item.id === material.id);
+        let action = "added";
+        if (duplicateIndex >= 0) {
+          material.created = list[duplicateIndex].created || material.created;
+          list[duplicateIndex] = material;
+          action = "updated";
+        } else list.push(material);
+        await writeUserDataset(supabaseUrl, serviceKey, accountId, "materials", list);
+        return json({ ok: true, action, id: material.id, name: material.name,
+          passages: material.passages.length, char_count: material.char_count, total: list.length }, 200, origin);
+      }
+      if (route === "/api/analyze-file") {
+        const text = String(body.text || "").trim();
+        const material = await makeMaterial(String(body.filename || "文件"), text);
+        return json({ ok: true, char_count: material.char_count, passages: material.passages.length,
+          preview: material.passages.slice(0, 5).map((item) => item.text.slice(0, 60)) }, 200, origin);
+      }
+      if (route === "/api/reset") {
+        if (body.confirm !== "YES") return json({ error: "危险操作：需要传 confirm=YES 才会清空学习数据" }, 400, origin);
+        const removed = await fetch(`${supabaseUrl}/rest/v1/eb_account_data?account_id=eq.${accountId}`, {
+          method: "DELETE",
+          headers: { apikey: serviceKey, authorization: `Bearer ${serviceKey}`, prefer: "return=representation" },
+        });
+        if (!removed.ok) return json({ error: "reset_failed" }, 502, origin);
+        return json({ ok: true, removed: DATASETS.size ? [...DATASETS] : [] }, 200, origin);
+      }
       if (route === "/api/answer" || route === "/api/answer-batch") {
         const questionIndex = new Map<string, any>();
         if (route === "/api/answer-batch") {
