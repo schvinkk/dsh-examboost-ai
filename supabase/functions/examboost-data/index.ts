@@ -175,6 +175,61 @@ Deno.serve(async (req: Request) => {
   const route = url.searchParams.get("route") ?? "";
   if (req.method === "GET" && route) {
     try {
+      if (route === "/api/facets") {
+        const [builtin, userQuestions] = await Promise.all([
+          loadBuiltinQuestions(), loadUserQuestions(supabaseUrl, serviceKey, accountId),
+        ]);
+        return json(questionFacets([...builtin, ...userQuestions]), 200, origin);
+      }
+      if (route === "/api/questions") {
+        const [builtin, userQuestions] = await Promise.all([
+          loadBuiltinQuestions(), loadUserQuestions(supabaseUrl, serviceKey, accountId),
+        ]);
+        const countValue = Number.parseInt(url.searchParams.get("count") || "1", 10);
+        const count = Number.isFinite(countValue) ? Math.max(1, Math.min(200, countValue)) : 1;
+        const filters = {
+          stage: url.searchParams.get("stage") || "",
+          subject: url.searchParams.get("subject") || "",
+          qtype: url.searchParams.get("type") || "",
+          knowledge: url.searchParams.get("knowledge") || "",
+          difficulty: Math.max(0, Math.min(3, Number.parseInt(url.searchParams.get("difficulty") || "0", 10) || 0)),
+          keyword: url.searchParams.get("keyword") || "",
+          source_filter: url.searchParams.get("source") || "",
+        };
+        const mode = url.searchParams.get("mode") || "random";
+        if (mode === "mistakes") {
+          const mistakes = await readUserDataset(supabaseUrl, serviceKey, accountId, "mistakes", []);
+          const pending = (Array.isArray(mistakes) ? mistakes : []).filter((item) => item.status !== "已消灭");
+          const byId = new Map([...builtin, ...userQuestions].map((q) => [q.id, q]));
+          const out = pending.map((item) => byId.get(item.qid) || normalizeQuestion(item, "mistake")).filter(Boolean);
+          return json({ questions: out.slice(0, count), total: out.length, mode: "mistakes" }, 200, origin);
+        }
+        if (mode === "weak") {
+          const knowledge = await readUserDataset(supabaseUrl, serviceKey, accountId, "knowledge", {});
+          const weak = Object.entries(knowledge || {})
+            .filter(([, value]) => value && typeof value === "object" && Number(value.prob ?? 0) < 0.6)
+            .map(([subject]) => subject);
+          let pool = [];
+          for (const subject of weak) pool.push(...queryQuestions(builtin, userQuestions, { ...filters, subject }));
+          if (!pool.length) pool = queryQuestions(builtin, userQuestions, filters);
+          return json({ questions: shuffle(pool).slice(0, count), total: pool.length, mode: "weak", weak_subjects: weak }, 200, origin);
+        }
+        const pool = queryQuestions(builtin, userQuestions, filters);
+        if (!pool.length) {
+          return json({ questions: [], total: 0, matched: 0, hint: "没有符合条件的题目，试试放宽筛选或导入自己的题目" }, 200, origin);
+        }
+        const picked = pickWithoutRepeat(pool, count, accountId);
+        return json({ questions: picked, total: picked.length, matched: pool.length }, 200, origin);
+      }
+      if (route.startsWith("/api/question/")) {
+        const qid = route.split("/").pop() || "";
+        const [builtin, userQuestions] = await Promise.all([
+          loadBuiltinQuestions(), loadUserQuestions(supabaseUrl, serviceKey, accountId),
+        ]);
+        const item = [...builtin, ...userQuestions].find((question) => question.id === qid);
+        return item ? json(item, 200, origin) : json({ error: "题目不存在" }, 404, origin);
+      }
+      if (route === "/api/question") return json({ error: "请用 /api/question/<题目id>" }, 400, origin);
       if (route === "/api/mistakes") {
         const mistakes = await readUserDataset(supabaseUrl, serviceKey, accountId, "mistakes", []);
         return json(listMistakes(Array.isArray(mistakes) ? mistakes : [], url.searchParams.get("status") ?? ""), 200, origin);
