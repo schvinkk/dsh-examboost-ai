@@ -531,13 +531,13 @@ export function enqueueReviewCard(cards = [], question, today = new Date().toISO
 }
 
 export function applyAnswer(question, chosen, isCorrect, datasets = {},
-  today = new Date().toISOString().slice(0, 10), now = new Date().toISOString().slice(0, 19)) {
+  today = new Date().toISOString().slice(0, 10), now = new Date().toISOString().slice(0, 19), reason = "") {
   if (isCorrect === null || isCorrect === undefined) return { error: "该题没有标准答案，请自我评价后再继续" };
   const scored = recordAnswerData(datasets.stats || {}, datasets.knowledge || {},
     question.subject || "", isCorrect, question.stage || "", today, now);
   const mistakes = isCorrect
     ? (datasets.mistakes || [])
-    : recordMistakeData(datasets.mistakes || [], question, chosen, "答错", now);
+    : recordMistakeData(datasets.mistakes || [], question, chosen, reason, now);
   const cards = isCorrect
     ? (datasets.cards || [])
     : enqueueReviewCard(datasets.cards || [], question, today, now);
