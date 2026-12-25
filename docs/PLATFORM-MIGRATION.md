@@ -3,14 +3,15 @@
 ## Target topology
 
 - GitHub: canonical source, pull requests, tests and deployment workflows.
-- Cloudflare Pages: serve the existing static application (HTML/CSS/JS and question-bank assets).
-- Cloudflare Worker: same-origin API gateway only; validate requests and forward to Supabase Edge Functions. No user data in Worker KV as the source of truth.
-- Supabase: Auth, Postgres and private Storage. Postgres is the durable source of truth; Storage holds uploaded source materials and generated files.
+- Cloudflare Pages: serve the actual ExamBoost frontend as part of the main site.
+- Cloudflare Worker: same-origin API gateway; preserve the existing account key and forward it to the Supabase Edge Function.
+- Supabase: Postgres is the durable source of truth; private Storage holds uploaded materials and generated documents.
+- Reuse the main site's existing account system (`ai-auth` / `llm_users`). Do not introduce a second login or ask users to create a separate Supabase Auth account.
 - No Render runtime, paid VM, persistent disk, or external paid hosting in the final topology.
 
 ## Data inventory from app/edata.py
 
-The existing Store defines these 19 user datasets in ALL_DATA_FILES:
+The existing Store defines these 19 user datasets in `ALL_DATA_FILES`:
 
 | Dataset key | Existing JSON file |
 | --- | --- |
@@ -34,51 +35,69 @@ The existing Store defines these 19 user datasets in ALL_DATA_FILES:
 | paper_templates | paper_templates.json |
 | reports | reports.json |
 
-llm_config.json is intentionally not included in user-data migration: it can contain provider credentials and must be handled as a separate secrets migration. Never export API keys into a browser-downloadable learning-data archive.
+`llm_config.json` is intentionally excluded from user-data backups because it may contain provider credentials. Secrets are migrated separately and are never included in a browser-downloadable learning-data archive.
 
 ## Important legacy findings
 
-1. The old export handler is incomplete. It exports only stats, mistakes, knowledge, cards, plan, checkin, notes and questions_custom; it omits 11 datasets from ALL_DATA_FILES.
-2. The existing optional SyncStore uses a browser-supplied device identifier as its partition key. That is not an authenticated identity and is not sufficient for production user isolation.
-3. Render's service was observed with no environment variable keys configured. Therefore the optional Supabase SyncStore cannot be assumed active on that deployment.
-4. The current server is a Python ThreadingHTTPServer with filesystem JSON storage. It cannot run unchanged as a Supabase Edge Function. Preserve feature parity by porting each API operation and business rule, not by replacing the application with a reduced demo.
+1. The original export handler covered only 8 datasets and omitted 11.
+2. The old SyncStore partitions data by a browser-supplied device identifier. That is not a user identity and is not suitable for cross-device account data.
+3. Render had no environment-variable keys configured, so the optional old Supabase SyncStore could not be assumed active.
+4. The current backend is a Python `ThreadingHTTPServer` with JSON-file storage. It cannot run unchanged as a Supabase Edge Function; every route and domain rule must be ported and tested.
+5. The main site's current `#examRoot` contains markup but does not load the standalone ExamBoost `app.js`. The actual application logic remains in `dsh-examboost-ai/app/static/app.js`; final integration must use that canonical source rather than leave a nonfunctional duplicate shell.
 
-## New database boundary
+## Account and database boundary
 
-The additive migration `supabase/migrations/202612260001_exam_boost_user_data.sql` creates `public.eb_user_data`. Its composite primary key is (user_id, dataset); user_id references auth.users and RLS restricts every operation to auth.uid(). It is intentionally separate from the pre-existing `eb_device_data` table and does not alter other apps' tables.
+The main site already authenticates users through the Supabase Edge Function `ai-auth`. Its `/auth/me` endpoint validates the user's `sk_proxy_*` key and returns the numeric `llm_users.id`.
 
-The additive table migration and atomic upsert RPC have now been applied to the connected Supabase project. The Edge Function `examboost-data` is deployed as version 2 with gateway JWT verification enabled. The frontend is not yet wired to it; this is backend foundation, not a completed app migration. Never use the anon key as an authorization substitute, never trust a client-supplied user_id, and never expose service_role credentials to browser code.
+The active ExamBoost data table is `public.eb_account_data`:
+- composite key: `(account_id, dataset)`;
+- `account_id` references `public.llm_users(id)`;
+- RLS is enabled;
+- `anon` and `authenticated` have no table privileges or policies;
+- only `service_role` can access it, and that key is used only inside the Edge Function.
 
-## Current implementation status\n\n- [x] Create isolated Supabase table with RLS for all 19 dataset names.\n- [x] Add atomic revisioned upsert RPC deriving the owner from auth.uid().
-- [x] Add atomic all-19-dataset import RPC; invalid or incomplete archives are rejected before any write.
-- [x] Use cross-runtime canonical JSON so Python backups and the Edge Function can verify the same SHA-256 checksum.\n- [x] Deploy authenticated Edge Function for per-dataset GET/PUT and complete-backup import and SHA-256 verification; deployed version 10 with JWT verification enabled, explicit origin allowlist and SHA-256 import verification.
-- [x] Port authenticated study read routes for mistakes, review queue, knowledge, plan, stats, check-in, notes, profile and FSRS status; deploy as Edge Function version 10.
-- [x] Port authenticated writes for mistakes, knowledge, check-in, notes, learner profile and study-plan generation.
-- [x] Add deterministic domain tests for study statistics, streak calculation, due-card filtering, profile normalization and study-data mutations.\n- [x] Expand legacy JSON export to all 19 datasets, include dataset names/counts and SHA-256, and preserve old top-level export fields.
-- [x] Fix the in-app backup button to send the current browser's `X-EB-Device` header; a plain anchor download silently selected the wrong/default partition.\n- [ ] Wire Supabase Auth into the frontend and remove X-EB-Device as an authorization mechanism.\n- [ ] Route the frontend API through Cloudflare and port the remaining Python endpoints.\n- [ ] Build and pass full route-parity and two-user isolation tests; validate import against a real user backup.\n\n## Required implementation sequence
+The Edge Function validates the existing account key by calling `ai-auth /auth/me`, derives `account_id` from that trusted response, and only then accesses `eb_account_data` using its server-side service-role credential. It never trusts a client-supplied account ID and never sends the service-role key to the browser.
 
-1. Complete the export/import contract before touching the legacy runtime:
-   - export all 19 datasets, including empty datasets;
-   - include format_version, app_version, exported_at, dataset list, record counts and SHA-256 checksum;
-   - exclude llm_config.json and all credentials;
-   - import must validate the full archive before writing anything and must support dry-run;
-   - preserve the original device identifier only as migration provenance, never as the new authorization principal.
-2. Implement Supabase Auth (email magic link or passwordless OTP) and session refresh. Anonymous device identity must not grant access to another user's rows.
-3. Implement Edge Functions for the complete existing API surface, porting domain logic from core.py, epaper.py, eqbank.py, eqiz.py, ek12.py and fsrs.py. Maintain route-by-route parity and contract tests.
-4. Move uploaded source files and generated documents to a private Supabase Storage bucket. Store metadata and ownership in Postgres; issue short-lived signed URLs only after ownership checks.
-5. Serve the existing frontend from Cloudflare Pages. Add a Worker route for /api/* to the Edge Function origin with strict origin handling, method allowlists, size limits and no credential logging.
-6. Run parity tests against a captured fixture: every old API route, status code, response shape, data mutation, and feature workflow. Add two-user isolation tests proving user A cannot read or modify user B's data.
-7. Only after backup, import, parity, and isolation checks pass: switch the production site, monitor, then remove Render service and revoke its token.
+An earlier iteration created `eb_user_data` based on `auth.users`; it has no rows and is not used by the active implementation. It is retained temporarily as an additive migration artifact and can be removed after the account-based implementation is fully verified.
+
+## Current implementation status
+
+- [x] Inventory all 19 user-data datasets and exclude credential files from backup.
+- [x] Expand legacy export to all 19 datasets with record counts and a cross-runtime SHA-256 checksum.
+- [x] Fix the backup button to send the current browser's `X-EB-Device` header, so the export is scoped to the correct legacy partition.
+- [x] Add an offline validator that rejects missing datasets, inconsistent counts, secrets, and checksum mismatches.
+- [x] Create `eb_account_data` with RLS enabled and service-role-only database privileges.
+- [x] Add atomic per-dataset upsert and all-19-dataset import RPCs.
+- [x] Deploy `examboost-data` Edge Function version 11. It validates the existing site account key through `ai-auth`, derives the account ID server-side, verifies complete backup checksums, and keeps service-role access server-side.
+- [x] Port authenticated data routes for mistakes, review queue, knowledge, plan, stats, check-in, notes, profile and FSRS status.
+- [x] Port writes for mistakes, knowledge, check-in, notes, profile and study-plan generation.
+- [x] Add Python backup tests, Node domain contract tests, cross-runtime checksum tests and browser JavaScript syntax checks.
+- [ ] Wire the canonical ExamBoost frontend to the main site's existing `xz_acct.key` account session and Cloudflare Worker route.
+- [ ] Port the remaining Python API and domain modules: question-bank operations, answer recording, FSRS scheduling, paper workshop, K12, materials, AI orchestration and file storage.
+- [ ] Import a real, independently validated backup into the correct site account and reconcile every dataset count.
+- [ ] Pass two-account isolation tests and full route-by-route end-to-end parity tests.
+- [ ] Switch production traffic only after all release gates pass.
+
+## Required implementation sequence
+
+1. Preserve the live Render service until the complete legacy backup has been downloaded and validated.
+2. Connect the canonical frontend to the existing account session; do not create a second login system.
+3. Route data requests through the Cloudflare Worker to the authenticated Edge Function.
+4. Port every remaining Python route and domain module, preserving request/response contracts and business behavior.
+5. Move uploaded materials and generated documents to a private Supabase Storage bucket. Verify ownership before issuing short-lived signed URLs.
+6. Run fixture-based parity tests for every route, including status codes, response shape, side effects and error behavior.
+7. Test two distinct existing accounts and prove that one account cannot read, overwrite, delete or infer the other's data.
+8. Export the real legacy device partition, validate all 19 datasets and checksums, import to the authenticated account, then reconcile counts and sample records.
+9. Only after all checks pass, switch the main site to the new backend, monitor, then remove Render and revoke its token.
 
 ## Release gate
 
-Do not switch production or delete Render until all of these are true:
+Do not switch production or delete Render until all are true:
 - a complete backup from the live data store has been downloaded and independently parsed;
-- all 19 dataset keys are accounted for, with counts and checksums;
-- the Supabase import dry-run and actual import reconcile exactly;
-- login, refresh, logout and account isolation tests pass;
-- core study workflows and file workflows pass end-to-end;
-- Cloudflare Pages and Worker deployment are green;
-- rollback path is documented and tested.
-
-This document is a migration contract, not a claim that the migration is complete. The legacy service remains untouched while the replacement is built and verified.
+- all 19 datasets are accounted for with counts and checksums;
+- import results reconcile exactly with the backup;
+- the existing site account login works end-to-end with the new API;
+- all core study workflows and file workflows pass end-to-end;
+- two-account isolation tests pass;
+- Cloudflare Pages and Worker deployments are green;
+- a tested rollback path exists.
