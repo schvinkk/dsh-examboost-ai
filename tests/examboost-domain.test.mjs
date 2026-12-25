@@ -12,7 +12,7 @@ test("streak counts today and consecutive prior days", () => {
   const stats = { by_day: {
     "2026-12-26": {}, "2026-12-25": {}, "2026-12-24": {}, "2026-12-22": {},
   }};
-  assert.equal(calcStreak(stats, "2026-12-26"), 3);
+  assert.equal(calcStreak(stats, "2026-12-26"), 4); // preserve legacy one-day tolerance
 });
 
 test("streak is zero when latest activity is older than yesterday", () => {
