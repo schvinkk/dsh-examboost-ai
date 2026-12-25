@@ -15,6 +15,7 @@ import {
   deleteNote,
   dueCards,
   fsrsDueCount,
+  fsrsReview,
   listMistakes,
   reviewSummary,
   updateKnowledge,
@@ -47,6 +48,30 @@ test("due cards preserve legacy missing-due behavior", () => {
 test("FSRS status treats missing due date as not due", () => {
   const cards = [{ due: "2026-12-25" }, { due: "2026-12-27" }, {}];
   assert.equal(fsrsDueCount(cards, "2026-12-26"), 1);
+});
+
+test("FSRS-5 matches the legacy scheduler for new, same-day and long-term reviews", () => {
+  const initial = fsrsReview(
+    { id: "c1", reps: 0, lapses: 0, due: "2026-12-26" },
+    3, new Date("2026-12-26T12:00:00Z"),
+  );
+  assert.equal(initial.stability, 2.3065);
+  assert.equal(initial.difficulty, 2.1181);
+  assert.equal(initial.interval, 1);
+  assert.equal(initial.due, "2026-12-27");
+  assert.equal(initial.retrievability, 0.9468);
+
+  const sameDay = fsrsReview(initial, 4, new Date("2026-12-26T15:00:00Z"));
+  assert.equal(sameDay.stability, 3.9461);
+  assert.equal(sameDay.difficulty, 1);
+  assert.equal(sameDay.interval, 4);
+  assert.equal(sameDay.due, "2026-12-30");
+
+  const longTerm = fsrsReview(sameDay, 3, new Date("2026-12-31T12:00:00Z"));
+  assert.equal(longTerm.stability, 21.0246);
+  assert.equal(longTerm.interval, 21);
+  assert.equal(longTerm.due, "2027-01-21");
+  assert.equal(longTerm.retrievability, 0.9001);
 });
 
 test("stats summary matches legacy response contract", () => {
