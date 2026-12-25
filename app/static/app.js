@@ -71,13 +71,17 @@ async function downloadBackup() {
   const btn = $("btnBackup");
   if (btn) { btn.disabled = true; btn.textContent = "正在准备备份…"; }
   try {
-    // A normal anchor navigation cannot attach X-EB-Device. Fetch explicitly so
-    // the export is scoped to this browser's existing legacy data partition.
-    const response = await fetch((API_BASE || "") + "/api/export", {
-      method: "GET",
-      cache: "no-store",
-      headers: { "X-EB-Device": EB_DEVICE }
-    });
+    let exportUrl = (API_BASE || "") + "/api/export";
+    const headers = { "X-EB-Device": EB_DEVICE };
+    const accountKey = siteAccountKey();
+    if (window.EXAMBOOST_SUPABASE_DATA_ENABLED === true && accountKey) {
+      const target = new URL("/examboost-data/data", location.origin);
+      target.searchParams.set("route", "/api/export");
+      exportUrl = target.toString();
+      headers.Authorization = "Bearer " + accountKey;
+      delete headers["X-EB-Device"];
+    }
+    const response = await fetch(exportUrl, { method: "GET", cache: "no-store", headers });
     if (!response.ok) {
       let message = "备份下载失败（HTTP " + response.status + "）";
       try { const error = await response.json(); if (error.error) message = error.error; } catch (_) {}
@@ -104,6 +108,7 @@ async function downloadBackup() {
 // The canonical app can reuse the main site's existing account session.
 // Keep this feature flag OFF until the full data import and route-parity gates pass.
 const SUPABASE_DATA_ROUTES = new Set([
+  "/api/health", "/api/config", "/api/status", "/api/export", "/api/offline-bank",
   "/api/facets", "/api/questions", "/api/questions/import", "/api/bank/stats",
   "/api/k12/meta", "/api/k12/topics", "/api/k12/questions", "/api/k12/search",
   "/api/papers", "/api/templates", "/api/paper/assemble", "/api/paper/render",
@@ -1939,6 +1944,60 @@ function bind() {
   $("btnMyBankClear").onclick = clearMyBank;
   $("btnAbout").onclick = about;
   $("btnBackup").onclick = downloadBackup;
+  const importButton = $("btnImportBackup");
+  const backupInput = $("backupFile");
+  if (importButton && backupInput && window.EXAMBOOST_SUPABASE_DATA_ENABLED === true) {
+    importButton.hidden = false;
+    importButton.onclick = () => backupInput.click();
+    backupInput.onchange = async () => {
+      const file = backupInput.files && backupInput.files[0];
+      backupInput.value = "";
+      if (!file) return;
+      try {
+        if (file.size > 5_000_000) throw new Error("备份超过 5 MB 上限，请拆分或先压缩数据");
+        const raw = await file.text();
+        const archive = JSON.parse(raw);
+        if (archive?.app !== "ExamBoost" || archive?.format_version !== 2 ||
+            !archive.datasets || typeof archive.datasets !== "object" ||
+            Object.keys(archive.datasets).length !== 19 || archive.dataset_count !== 19) {
+          throw new Error("不是完整的 ExamBoost v2 备份，必须包含全部 19 类数据");
+        }
+        const key = siteAccountKey();
+        if (!key) throw new Error("当前账号尚未登录，不能导入到账号数据空间");
+        const confirmed = window.confirm(
+          "即将把这份完整备份导入当前登录账号。它会覆盖该账号已有的 19 类学习数据，不能自动合并。\n\n请确认这是正确账号且已另外保存当前数据。继续导入吗？"
+        );
+        if (!confirmed) return;
+        importButton.disabled = true;
+        importButton.textContent = "正在校验并导入…";
+        const target = new URL("/examboost-data/data", location.origin);
+        target.searchParams.set("action", "import");
+        const response = await fetch(target, {
+          method: "POST",
+          headers: {
+            Authorization: "Bearer " + key,
+            "Content-Type": "application/json",
+          },
+          body: raw,
+        });
+        const responseText = await response.text();
+        if (!response.ok) {
+          let message = responseText;
+          try { const result = JSON.parse(responseText); message = result.error || responseText; } catch (_) {}
+          throw new Error("导入失败：" + message);
+        }
+        const imported = Number(JSON.parse(responseText));
+        if (imported !== 19) throw new Error("导入结果异常：服务端确认写入 " + imported + " 类数据");
+        toast("19 类学习数据已导入当前账号，正在刷新页面");
+        setTimeout(() => location.reload(), 900);
+      } catch (error) {
+        toast(error && error.message ? error.message : "备份导入失败");
+      } finally {
+        importButton.disabled = false;
+        importButton.textContent = "导入完整备份";
+      }
+    };
+  }
   $("btnReset").onclick = resetData;
   document.querySelectorAll("#mkFilter button").forEach((b) => (b.onclick = () => {
     mistakeFilter = b.dataset.f;
