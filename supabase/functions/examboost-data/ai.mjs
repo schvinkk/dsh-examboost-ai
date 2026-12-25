@@ -168,3 +168,25 @@ $("next").onclick=()=>{if(index<D.questions.length-1){index++;render();}else{$("
 render();
 </script></body></html>`;
 }
+
+function materialBigrams(value) {
+  const text = String(value || "").replace(/[\\s，。、；：（）()\\[\\]《》“”"'‘’“”]/g, "");
+  const result = new Set();
+  for (let i = 0; i + 1 < text.length; i++) result.add(text.slice(i, i + 2));
+  return result;
+}
+
+export function matchMaterialParagraph(material, text) {
+  const target = materialBigrams(text);
+  if (!target.size) return "";
+  let bestIndex = 0, bestScore = 0;
+  for (const [index, passage] of (material?.passages || []).entries()) {
+    const grams = materialBigrams(passage?.text || "");
+    if (!grams.size) continue;
+    let overlap = 0;
+    for (const gram of target) if (grams.has(gram)) overlap++;
+    const score = overlap / grams.size;
+    if (score > bestScore) { bestIndex = index + 1; bestScore = score; }
+  }
+  return bestScore > 0.08 ? `[${bestIndex}]` : "";
+}
