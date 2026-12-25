@@ -90,15 +90,15 @@ Source: `app/server.py` on the migration branch. This is the porting checklist; 
 
 ## Backend ports implemented (not yet end-to-end wired)
 
-The Supabase Edge Function v20 contains backend implementations for these routes:
+The Supabase Edge Function v21 contains backend implementations for these routes:
 
-- GET: `/api/facets`, `/api/questions`, `/api/question/<id>`, `/api/bank/stats`, `/api/k12/meta`, `/api/k12/topics`, `/api/k12/topic/<id>`, `/api/k12/diagnose/<id>`, `/api/k12/questions`, `/api/k12/search`, `/api/mistakes`, `/api/review`, `/api/knowledge`, `/api/plan`, `/api/stats`, `/api/checkin`, `/api/notes`, `/api/profile`, `/api/fsrs/status`, `/api/papers`, `/api/templates`, `/api/paper/<id>?render=1`, `/api/sources`, `/api/pan-search`, `/api/materials`, `/api/material/<id>`, `/api/sources/hub`, `/api/report`, `/api/market`, `/api/open-resources`.
-- POST: `/api/answer`, `/api/answer-batch`, `/api/review/submit`, `/api/mistakes`, `/api/mistakes/clear`, `/api/mistakes/delete`, `/api/knowledge`, `/api/plan`, `/api/checkin`, `/api/notes`, `/api/notes/delete`, `/api/profile`, `/api/paper/assemble`, `/api/papers`, `/api/paper/render`, `/api/templates`, `/api/templates/delete`, `/api/paper/from-template`, `/api/sources`, `/api/sources/delete`, `/api/pan-search`, `/api/materials`, `/api/analyze-file`, `/api/reset`.
+- GET: `/api/facets`, `/api/questions`, `/api/question/<id>`, `/api/bank/stats`, `/api/ai/providers`, `/api/ai/config`, `/api/ai/test`, `/api/k12/meta`, `/api/k12/topics`, `/api/k12/topic/<id>`, `/api/k12/diagnose/<id>`, `/api/k12/questions`, `/api/k12/search`, `/api/mistakes`, `/api/review`, `/api/knowledge`, `/api/plan`, `/api/stats`, `/api/checkin`, `/api/notes`, `/api/profile`, `/api/fsrs/status`, `/api/papers`, `/api/templates`, `/api/paper/<id>?render=1`, `/api/sources`, `/api/pan-search`, `/api/materials`, `/api/material/<id>`, `/api/sources/hub`, `/api/report`, `/api/market`, `/api/open-resources`.
+- POST: `/api/ai/config`, `/api/ai/chat`, `/api/ai/explain`, `/api/ai/generate`, `/api/ai/analyze-material`, `/api/ai/grade`, `/api/ai/search-solve`, `/api/ai/knowledge-review`, `/api/ai/variant`, `/api/ai/generate-paper`, `/api/paper/recognize-template`, `/api/questions/import`, `/api/material/<id>/generate`, `/api/generate-tool`, `/api/answer`, `/api/answer-batch`, `/api/review/submit`, `/api/mistakes`, `/api/mistakes/clear`, `/api/mistakes/delete`, `/api/knowledge`, `/api/plan`, `/api/checkin`, `/api/notes`, `/api/notes/delete`, `/api/profile`, `/api/paper/assemble`, `/api/papers`, `/api/paper/render`, `/api/templates`, `/api/templates/delete`, `/api/paper/from-template`, `/api/sources`, `/api/sources/delete`, `/api/pan-search`, `/api/materials`, `/api/analyze-file`, `/api/reset`.
 - DELETE: `/api/question/<id>`, `/api/material/<id>`, `/api/notes/<id>`.
 
 Known incomplete features:
-- `/api/material/<id>/generate` (AI question generation grounded in source material) is not ported.
-- AI provider configuration/testing, chat, explanations, text-to-questions, AI grading/variant/knowledge review, and AI search-solve are still on the legacy bridge.
+- Private Storage file upload, OCR extraction and generated-document persistence are not yet ported; text-based material import and analysis are supported.
+- Offline-bank export and a few generated tools/file workflows are still on the legacy bridge.
 - File upload, private Storage lifecycle, OCR and generated-document persistence are not yet ported.
 - `/api/offline-bank` and custom question import route are not yet ported.
 
