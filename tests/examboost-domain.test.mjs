@@ -17,6 +17,12 @@ import {
   fsrsDueCount,
   fsrsReview,
   findSensitiveDataKeys,
+  normalizePaperBlueprint,
+  assemblePaperFromBank,
+  paperBrief,
+  renderPaperHtml,
+  parsePaperTemplate,
+  blueprintFromTemplate,
   k12Meta,
   k12Topics,
   k12TopicDetail,
@@ -65,6 +71,37 @@ test("backup secret-field scan rejects credential-shaped keys only", () => {
     profile: { apiKey: "not-shown" },
     notes: [{ text: "normal content", token_count: 4 }],
   }), ["$.profile.apiKey"]);
+});
+
+test("paper blueprint assembly, template parsing and printable HTML preserve paper contract", () => {
+  const blueprint = normalizePaperBlueprint([
+    { section: "一、选择题", type: "选择题", count: 2, score: 3 },
+    { section: "二、填空题", type: "填空题", count: 1, score: 5 },
+  ], "通用");
+  const pool = [
+    { id: "p1", type: "选择题", question: "题一", options: ["A", "B"], answer: "A", score: 0 },
+    { id: "p2", type: "选择题", question: "题二", options: ["A", "B"], answer: "B", score: 0 },
+    { id: "p3", type: "填空题", question: "填空____", options: [], answer: "3", score: 0 },
+  ];
+  const assembled = assemblePaperFromBank(blueprint, pool, 42);
+  assert.equal(assembled.sections[0].questions.length, 2);
+  assert.equal(assembled.sections[1].questions.length, 1);
+  assert.deepEqual(assembled.missing, []);
+  const paper = {
+    id: "p_test",
+    meta: { title: "测试试卷 <script>", subject: "数学", stage: "小学", duration: 60, include_answers: true },
+    sections: assembled.sections,
+  };
+  const brief = paperBrief(paper);
+  assert.equal(brief.questions, 3);
+  assert.equal(brief.score, 11);
+  const html = renderPaperHtml(paper);
+  assert.ok(html.includes("测试试卷 &lt;script&gt;"));
+  assert.ok(html.includes("参考答案与解析"));
+  assert.ok(!html.includes("<script>"));
+  const template = parsePaperTemplate('{"title_style":"学校期末卷","sections":[{"section":"一、选择题","type":"选择题","count":8,"score_each":2}],"layout":{"seal_line":true},"duration_minutes":90}');
+  assert.equal(template.sections[0].score, 2);
+  assert.equal(blueprintFromTemplate(template, "小学")[0].count, 8);
 });
 
 test("K12 taxonomy, prerequisite graph and diagnostic pack preserve source structure", () => {
