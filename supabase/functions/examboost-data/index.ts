@@ -12,6 +12,10 @@ import {
   makeSource, mutatePanFavorites, marketPayload,
   aiSectionPrompt, parseAiQuestions, paperTemplatePrompt,
 } from "./domain.mjs";
+import {
+  EXAMBOOST_AI_SYSTEM_PROMPT, groundedSystemPrompt, buildGroundedGeneratePrompt,
+  parseJsonArray, parseJsonObject, buildQuizHtml,
+} from "./ai.mjs";
 // Custom account keys are validated by ai-auth; the service-role key stays inside this function.
 const DATASETS = new Set([
   "stats", "mistakes", "knowledge", "cards", "plan", "checkin", "notes",
@@ -223,7 +227,6 @@ function pickWithoutRepeat(pool: any[], count: number, accountId: number): any[]
   return picked;
 }
 
-const AI_RELAY_BASE = "https://kcbnsjcrhnekkltdxuhi.supabase.co/functions/v1/ai-auth/v1";
 const AI_KILO_BASE = "https://ai-gateway.kilo.ai/api/v1";
 const AI_ANON_BASE = "https://text.pollinations.ai/v1";
 const AI_KILO_MODELS = ["kilo-auto/free", "openrouter/free", "nvidia/nemotron-3.5-lightning:free"];
@@ -239,14 +242,11 @@ function aiContent(data: any): string {
 }
 
 async function requestAiProvider(
-  provider: string, model: string, messages: any[], options: any = {}, relayKey = "",
+  provider: string, model: string, messages: any[], options: any = {},
 ): Promise<any> {
   let base = AI_KILO_BASE;
   const headers: Record<string, string> = { "content-type": "application/json", accept: "application/json" };
-  if (provider === "relay") {
-    base = AI_RELAY_BASE;
-    headers.authorization = "Bearer " + relayKey;
-  } else if (provider === "kilo") {
+  if (provider === "kilo") {
     headers["http-referer"] = "https://kilo.ai/";
     headers["x-title"] = "ExamBoost";
     headers["user-agent"] = "ExamBoost/1.0";
@@ -268,11 +268,11 @@ async function requestAiProvider(
   return { status: response.status, data, content: response.ok ? aiContent(data) : "" };
 }
 
-async function chatWithFallback(req: Request, messages: any[], options: any = {}): Promise<any> {
-  const relayKey = req.headers.get("x-relay-key") || "";
+async function chatWithFallback(_req: Request, messages: any[], options: any = {}): Promise<any> {
   const preferred = String(options.provider || "");
+  // This migration path is intentionally free-only. It never calls the
+  // account-balance relay or the metered llm-proxy; Kilo/Pollinations can rate-limit.
   const providers = [
-    ...(relayKey ? [{ id: "relay", models: ["DeepSeek-V4-Flash"] }] : []),
     { id: "kilo", models: AI_KILO_MODELS },
     { id: "anon", models: ["openai", "searchgpt"] },
   ];
@@ -281,7 +281,7 @@ async function chatWithFallback(req: Request, messages: any[], options: any = {}
   for (const provider of providers) {
     for (const [index, model] of provider.models.entries()) {
       try {
-        const result = await requestAiProvider(provider.id, model, messages, options, relayKey);
+        const result = await requestAiProvider(provider.id, model, messages, options);
         if (result.status === 200 && result.content) {
           return { ok: true, content: result.content, provider: provider.id, fallbacks: errors.length, errors };
         }
