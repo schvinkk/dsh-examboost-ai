@@ -32,7 +32,7 @@ async function sha256Hex(value: string): Promise<string> {
 
 const BANK_COMMIT = "9f56d09cbd649f7a67fb49c9fffd7f71f74ac38e";
 const BANK_BASE = (Deno.env.get("EXAMBOOST_BANK_BASE") ??
-  \`https://raw.githubusercontent.com/schvinkk/dsh-examboost-ai/\${BANK_COMMIT}/app/data_bank\`).replace(/\/$/, "");
+  "https://raw.githubusercontent.com/schvinkk/dsh-examboost-ai/" + BANK_COMMIT + "/app/data_bank").replace(/\/$/, "");
 const BANK_FILES = [
   "gongkao_shenlun", "gongkao_xingce", "kaogong",
   "kaoyan_english", "other", "poetry_recite",
