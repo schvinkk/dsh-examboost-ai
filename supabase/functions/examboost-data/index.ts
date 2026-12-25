@@ -3,7 +3,7 @@ import {
   addCheckin, addMistake, addNote, applyAnswer, buildStats, calcStreak, clearMistake,
   deleteMistake, deleteNote, dueCards, fsrsDueCount, generatePlan, gradeAnswer, listMistakes,
   normalizeProfile, normalizeQuestion, profileGreeting, questionFacets, queryQuestions,
-  reviewSummary, SEED_QUESTIONS, STAGES, EXAM_GOALS, updateKnowledge,
+  reviewSummary, SEED_QUESTIONS, STAGES, EXAM_GOALS, updateKnowledge, fsrsReview,
 } from "./domain.mjs";
 // Custom account keys are validated by ai-auth; the service-role key stays inside this function.
 const DATASETS = new Set([
@@ -269,6 +269,31 @@ Deno.serve(async (req: Request) => {
         return item ? json(item, 200, origin) : json({ error: "题目不存在" }, 404, origin);
       }
       if (route === "/api/question") return json({ error: "请用 /api/question/<题目id>" }, 400, origin);
+      if (route === "/api/review/submit") {
+        const id = String(body.id || "");
+        const cards = await readUserDataset(supabaseUrl, serviceKey, accountId, "cards", []);
+        const list = Array.isArray(cards) ? [...cards] : [];
+        const index = list.findIndex((card) => card.id === id);
+        if (index < 0) return json({ error: "卡片不存在" }, 404, origin);
+        const parseStrictInteger = (value, fallback) => {
+          if (typeof value === "number" && Number.isFinite(value)) return Math.trunc(value);
+          if (typeof value === "boolean") return Number(value);
+          if (typeof value === "string" && /^[+-]?\\d+$/.test(value.trim())) return Number(value.trim());
+          return fallback;
+        };
+        let rating;
+        if (body.rating !== undefined && body.rating !== null) {
+          rating = clamp(parseStrictInteger(body.rating, 3), 1, 4);
+        } else {
+          const quality = clamp(parseStrictInteger(body.quality ?? 3, 3), 0, 5);
+          rating = quality <= 1 ? 1 : quality === 2 ? 2 : quality >= 4 ? 4 : 3;
+        }
+        const updated = fsrsReview(list[index], rating);
+        updated.mastered = updated.reps >= 4 && Number(updated.stability || 0) >= 21;
+        list[index] = updated;
+        await writeUserDataset(supabaseUrl, serviceKey, accountId, "cards", list);
+        return json({ ok: true, card: updated, algorithm: "FSRS-5" }, 200, origin);
+      }
       if (route === "/api/mistakes") {
         const mistakes = await readUserDataset(supabaseUrl, serviceKey, accountId, "mistakes", []);
         return json(listMistakes(Array.isArray(mistakes) ? mistakes : [], url.searchParams.get("status") ?? ""), 200, origin);
