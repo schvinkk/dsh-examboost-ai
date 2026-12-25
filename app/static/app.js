@@ -101,7 +101,7 @@ async function downloadBackup() {
   } catch (error) {
     toast(error && error.message ? error.message : "备份下载失败");
   } finally {
-    if (btn) { btn.disabled = false; btn.textContent = "下载当前备份（预检）"; }
+    if (btn) { btn.disabled = false; btn.textContent = window.EXAMBOOST_SUPABASE_DATA_ENABLED === true ? "下载完整账号备份" : "下载当前备份（预检）"; }
   }
 }
 
@@ -2220,7 +2220,15 @@ function viewFromHash() {
   const s = await api("/api/status");
   if (s.version) $("topSub").textContent = `综合备考引擎 v${s.version} · ${s.total_questions || 0} 题`;
   await refreshAiChip();
-  if ("serviceWorker" in navigator) {
+  const backupNote = $("backupNote");
+if (backupNote && window.EXAMBOOST_SUPABASE_DATA_ENABLED === true) {
+  backupNote.textContent = "完整账号备份：导出当前登录账号的 19 类学习数据并带 SHA-256 校验。导入会覆盖当前账号数据，模型密钥不包含在备份中。";
+}
+const backupButton = $("btnBackup");
+if (backupButton && window.EXAMBOOST_SUPABASE_DATA_ENABLED === true) {
+  backupButton.textContent = "下载完整账号备份";
+}
+if ("serviceWorker" in navigator) {
     const appScope = location.pathname.startsWith("/examboost-app/") ? "/examboost-app/" : "/";
     navigator.serviceWorker.register(appScope + "sw.js", { scope: appScope }).catch(() => {});
   }
