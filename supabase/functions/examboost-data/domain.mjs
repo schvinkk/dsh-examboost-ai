@@ -543,3 +543,30 @@ export function applyAnswer(question, chosen, isCorrect, datasets = {},
     : enqueueReviewCard(datasets.cards || [], question, today, now);
   return { datasets: { stats: scored.stats, knowledge: scored.knowledge, mistakes, cards } };
 }
+
+export const SEED_QUESTIONS = [
+  {
+    id: "kg_000", stage: "考公考编", subject: "行测", type: "数量关系",
+    knowledge: "容斥问题",
+    question: "某班有 40 名学生，其中 25 人会游泳，18 人会打篮球，既会游泳又会打篮球的有 10 人。问既不会游泳也不会打篮球的有几人？",
+    options: ["A. 5", "B. 6", "C. 7", "D. 8"], answer: "C",
+    explanation: "容斥原理：至少会一项的有 25 + 18 - 10 = 33 人，故两项都不会的有 40 - 33 = 7 人。选 C。",
+    difficulty: 1, source: "模拟原创题",
+  },
+  {
+    id: "kg_000b", stage: "考公考编", subject: "行测", type: "判断推理",
+    knowledge: "图形推理",
+    question: "从所给四个选项中，选择最合适的一个填入问号处，使之呈现一定规律：第一行 ○△□，第二行 △□○，第三行 □○？",
+    options: ["A. ○", "B. △", "C. □", "D. 无法确定"], answer: "A",
+    explanation: "每行都是 ○△□ 三个图形的循环排列，第三行已有 □○，缺 ○。选 A。",
+    difficulty: 1, source: "模拟原创题",
+  },
+  {
+    id: "ky_000", stage: "考研", subject: "政治", type: "单选题",
+    knowledge: "马原·唯物论",
+    question: "马克思主义哲学认为，物质的唯一特性是？",
+    options: ["A. 运动性", "B. 客观实在性", "C. 可知性", "D. 矛盾性"], answer: "B",
+    explanation: "列宁指出物质的唯一特性是客观实在性，它存在于人的意识之外，可以为人的意识所反映。选 B。",
+    difficulty: 1, source: "模拟原创题",
+  },
+];
