@@ -17,6 +17,13 @@ import {
   fsrsDueCount,
   fsrsReview,
   findSensitiveDataKeys,
+  splitMaterialPassages,
+  makeMaterial,
+  buildLearningReport,
+  makeSource,
+  mutatePanFavorites,
+  marketPayload,
+  OFFICIAL_SOURCES,
   normalizePaperBlueprint,
   assemblePaperFromBank,
   paperBrief,
@@ -71,6 +78,52 @@ test("backup secret-field scan rejects credential-shaped keys only", () => {
     profile: { apiKey: "not-shown" },
     notes: [{ text: "normal content", token_count: 4 }],
   }), ["$.profile.apiKey"]);
+});
+
+test("material import splits long text, derives stable ids and retains provenance metadata", async () => {
+  const text = "第一段内容。".repeat(80) + "\n\n" + "第二段内容。".repeat(20);
+  const passages = splitMaterialPassages(text, 80);
+  assert.ok(passages.length > 2);
+  assert.equal(passages[0].loc, "第1段");
+  const now = new Date("2026-12-26T00:00:00Z");
+  const one = await makeMaterial("资料", text, "https://example.com/source", "考公", now);
+  const two = await makeMaterial("资料", text, "https://example.com/other", "行测", now);
+  assert.equal(one.id, two.id);
+  assert.equal(one.char_count, text.length);
+  assert.equal(one.created, "2026-12-26T00:00:00");
+  assert.equal(one.passages[0].loc, "第1段");
+});
+
+test("source links and pan favorites validate and mutate per-account data", () => {
+  assert.ok(makeSource({ name: "入口", url: "javascript:alert(1)" }).error);
+  const source = makeSource({ name: "入口", url: "https://example.com", exam: "考研" });
+  assert.equal(source.item.custom, true);
+  const added = mutatePanFavorites([], { title: "资料", url: "https://example.com/a" }, "2026-12-26");
+  assert.equal(added.item.created, "2026-12-26");
+  const removed = mutatePanFavorites(added.items, { action: "delete", id: added.item.id });
+  assert.equal(removed.items.length, 0);
+  assert.ok(mutatePanFavorites([], {}).error);
+  assert.equal(OFFICIAL_SOURCES.length, 8);
+});
+
+test("market and learning report preserve existing response fields", () => {
+  const market = marketPayload([{ id: "pan-search" }]);
+  assert.equal(market.total, 6);
+  assert.equal(market.plugins.find((item) => item.id === "pan-search").installed, true);
+  const report = buildLearningReport({
+    stats: { total: 20, correct: 14, by_subject: { 数学: { total: 10, correct: 8 } } },
+    mistakes: [{ status: "待复习" }],
+    knowledge: { 代数: { prob: 0.4 } },
+    cards: [{ due: "2026-12-25" }],
+    checkin: [{ date: "2026-12-26" }],
+    papers: [{ id: "p1" }],
+  }, "parent", new Date("2026-12-26T00:00:00Z"));
+  assert.equal(report.accuracy, 70);
+  assert.equal(report.open_mistakes, 1);
+  assert.equal(report.due_reviews, 1);
+  assert.equal(report.checkin_days, 1);
+  assert.equal(report.papers_saved, 1);
+  assert.ok(report.parent_brief.length >= 2);
 });
 
 test("paper blueprint assembly, template parsing and printable HTML preserve paper contract", () => {
