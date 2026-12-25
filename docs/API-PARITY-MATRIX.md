@@ -90,14 +90,19 @@ Source: `app/server.py` on the migration branch. This is the porting checklist; 
 
 ## Backend ports implemented (not yet end-to-end wired)
 
-The Supabase Edge Function now implements authenticated equivalents for these data-backed routes:
+The Supabase Edge Function v19 contains backend implementations for these routes:
 
-- GET: `/api/facets`, `/api/questions`, `/api/question/<id>`, `/api/bank/stats`, `/api/k12/meta`, `/api/k12/topics`, `/api/k12/topic/<id>`, `/api/k12/diagnose/<id>`, `/api/k12/questions`, `/api/k12/search`, `/api/mistakes`, `/api/review`, `/api/knowledge`, `/api/plan`, `/api/stats`, `/api/checkin`, `/api/notes`, `/api/profile`, `/api/fsrs/status`.
-- POST: `/api/answer`, `/api/answer-batch`, `/api/review/submit`, `/api/mistakes`, `/api/mistakes/clear`, `/api/mistakes/delete`, `/api/knowledge`, `/api/plan`, `/api/checkin`, `/api/notes`, `/api/notes/delete`, `/api/profile`.
+- GET: `/api/facets`, `/api/questions`, `/api/question/<id>`, `/api/bank/stats`, `/api/k12/meta`, `/api/k12/topics`, `/api/k12/topic/<id>`, `/api/k12/diagnose/<id>`, `/api/k12/questions`, `/api/k12/search`, `/api/mistakes`, `/api/review`, `/api/knowledge`, `/api/plan`, `/api/stats`, `/api/checkin`, `/api/notes`, `/api/profile`, `/api/fsrs/status`, `/api/papers`, `/api/templates`, `/api/paper/<id>?render=1`.
+- POST: `/api/answer`, `/api/answer-batch`, `/api/review/submit`, `/api/mistakes`, `/api/mistakes/clear`, `/api/mistakes/delete`, `/api/knowledge`, `/api/plan`, `/api/checkin`, `/api/notes`, `/api/notes/delete`, `/api/profile`, `/api/paper/assemble`, `/api/papers`, `/api/paper/render`, `/api/templates`, `/api/templates/delete`, `/api/paper/from-template`.
 
-Built-in question JSON is fetched from a pinned public Git commit and cached in the Edge Function. These routes remain unchecked in the matrix until the frontend is wired to the authenticated endpoint and end-to-end request/response parity is verified.
+Known incomplete paper features:
+- `/api/paper/recognize-template` returns 503 because the AI recognition call has not been ported.
+- `/api/paper/from-template` currently supports `source=bank`; AI generation returns 503.
+- `/api/ai/generate-paper` is not yet ported.
 
-Pure domain behavior is covered by Node contract tests. These routes remain unchecked in the matrix until the frontend is wired to the authenticated endpoint and end-to-end request/response parity is verified.
+Built-in question JSON is pinned to an immutable public Git commit and served through Cloudflare-cached assets; K12 taxonomy/question assets use the same cache pattern and retain CC BY-NC 4.0 restrictions.
+
+Node domain contract tests cover pure domain behavior, not the live API. Every route remains unchecked in the main matrix until request/response status, error, side effects, authentication and two-account isolation are tested against the deployed Worker and Edge Function. The site Worker integration is a Draft PR and the feature flag remains disabled.
 
 ## Acceptance rule
 
