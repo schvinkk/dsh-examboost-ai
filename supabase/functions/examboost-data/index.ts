@@ -1,7 +1,7 @@
 // ExamBoost authenticated per-user data API.
 import {
   addCheckin, addMistake, addNote, buildStats, calcStreak, clearMistake,
-  deleteMistake, deleteNote, dueCards, fsrsDueCount, listMistakes, normalizeProfile, profileGreeting, reviewSummary, STAGES, EXAM_GOALS, updateKnowledge,
+  deleteMistake, deleteNote, dueCards, fsrsDueCount, generatePlan, listMistakes, normalizeProfile, profileGreeting, reviewSummary, STAGES, EXAM_GOALS, updateKnowledge,
 } from "./domain.mjs";
 // Caller JWT is forwarded to PostgREST; RLS and auth.uid() are the authorization boundary.
 const DATASETS = new Set([
@@ -197,6 +197,12 @@ Deno.serve(async (req: Request) => {
         const profile = normalizeProfile(body);
         await writeUserDataset(supabaseUrl, anonKey, authorization, "profile", profile);
         return json({ ok: true, profile, greeting: profileGreeting(profile) }, 200, origin);
+      }
+      if (route === "/api/plan") {
+        const result = generatePlan(body);
+        if (result.error) return json({ error: result.error }, 400, origin);
+        await writeUserDataset(supabaseUrl, anonKey, authorization, "plan", result.plan);
+        return json({ ok: true, plan: result.plan }, 200, origin);
       }
       if (route === "/api/notes/delete") {
         const current = await readUserDataset(supabaseUrl, anonKey, authorization, user.id, "notes", []);
