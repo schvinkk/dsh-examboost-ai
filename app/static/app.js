@@ -841,8 +841,10 @@ function paperResultHtml(paper) {
     </div></div>`;
 }
 window.savePaper = async (pid) => {
-  const r = await api("/api/papers");
-  toast("试卷已保存，共 " + (r.total||0) + " 份");
+  const paper = window.__lastGeneratedPaper;
+  if (!paper || paper.id !== pid) { toast("当前试卷已失效，请重新生成"); return; }
+  const r = await api("/api/papers", POST({ paper }));
+  toast(r.ok ? "试卷已保存" : (r.error || "保存失败"));
 };
 let metaCache = null;
 api("/api/k12/meta").then(r=>{ metaCache = r; });
