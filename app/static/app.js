@@ -1075,14 +1075,45 @@ async function openBankSheet() {
       <button class="btn" id="btnBankDownload">⬇️ 下载离线题库</button>
     </div>
     <button class="btn full mt8" onclick="closeSheet()">关闭</button>`);
-  $("btnBankDownload").onclick = () => {
+  $("btnBankDownload").onclick = async () => {
+    const button = $("btnBankDownload");
     const scope = $("bankScope").value;
     const subj = $("bankSubject").value;
-    const url = `/api/offline-bank?only=${encodeURIComponent(scope)}&subject=${encodeURIComponent(subj)}`;
-    const a = document.createElement("a");
-    a.href = url; a.download = ""; document.body.appendChild(a); a.click(); a.remove();
-    toast("已开始下载，双击 HTML 即可离线刷题");
-    closeSheet();
+    const path = `/api/offline-bank?only=${encodeURIComponent(scope)}&subject=${encodeURIComponent(subj)}`;
+    const accountKey = siteAccountKey();
+    let url = (API_BASE || "") + path;
+    let options = { method: "GET", cache: "no-store",
+      headers: { "X-EB-Device": EB_DEVICE } };
+    if (window.EXAMBOOST_SUPABASE_DATA_ENABLED === true && accountKey) {
+      const request = supabaseDataRequest(path, { method: "GET", cache: "no-store" }, accountKey);
+      url = request.url;
+      options = request.options;
+    }
+    button.disabled = true;
+    button.textContent = "正在生成离线题库…";
+    try {
+      const response = await fetch(url, options);
+      if (!response.ok) {
+        const detail = await response.text();
+        throw new Error(detail.slice(0, 240) || `下载失败（HTTP ${response.status}）`);
+      }
+      const blob = await response.blob();
+      const disposition = response.headers.get("Content-Disposition") || "";
+      const match = disposition.match(/filename\*=UTF-8''([^;]+)/i);
+      const filename = match ? decodeURIComponent(match[1]) : "ExamBoost离线题库.html";
+      const objectUrl = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = objectUrl; a.download = filename;
+      document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(objectUrl), 1500);
+      toast("离线题库已生成，双击 HTML 即可刷题");
+      closeSheet();
+    } catch (error) {
+      toast(error && error.message ? error.message : "离线题库下载失败");
+    } finally {
+      button.disabled = false;
+      button.textContent = "⬇️ 下载离线题库";
+    }
   };
 }
 
