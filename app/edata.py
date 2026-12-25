@@ -65,6 +65,14 @@ _DEFAULTS = {
 }
 
 
+def export_datasets(store):
+    """Return every user-owned dataset, keyed by stable dataset name.
+
+    Secrets/configuration such as llm_config.json are deliberately excluded.
+    """
+    return {name[:-5]: store.load(name) for name in ALL_DATA_FILES}
+
+
 def today() -> str:
     return datetime.now().strftime("%Y-%m-%d")
 
