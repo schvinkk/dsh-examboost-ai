@@ -90,7 +90,7 @@ Source: `app/server.py` on the migration branch. This is the porting checklist; 
 
 ## Backend ports implemented (not yet end-to-end wired)
 
-The Supabase Edge Function v19 contains backend implementations for these routes:
+The Supabase Edge Function v20 contains backend implementations for these routes:
 
 - GET: `/api/facets`, `/api/questions`, `/api/question/<id>`, `/api/bank/stats`, `/api/k12/meta`, `/api/k12/topics`, `/api/k12/topic/<id>`, `/api/k12/diagnose/<id>`, `/api/k12/questions`, `/api/k12/search`, `/api/mistakes`, `/api/review`, `/api/knowledge`, `/api/plan`, `/api/stats`, `/api/checkin`, `/api/notes`, `/api/profile`, `/api/fsrs/status`, `/api/papers`, `/api/templates`, `/api/paper/<id>?render=1`.
 - POST: `/api/answer`, `/api/answer-batch`, `/api/review/submit`, `/api/mistakes`, `/api/mistakes/clear`, `/api/mistakes/delete`, `/api/knowledge`, `/api/plan`, `/api/checkin`, `/api/notes`, `/api/notes/delete`, `/api/profile`, `/api/paper/assemble`, `/api/papers`, `/api/paper/render`, `/api/templates`, `/api/templates/delete`, `/api/paper/from-template`.
@@ -102,7 +102,7 @@ Known incomplete paper features:
 
 Built-in question JSON is pinned to an immutable public Git commit and served through Cloudflare-cached assets; K12 taxonomy/question assets use the same cache pattern and retain CC BY-NC 4.0 restrictions.
 
-Node domain contract tests cover pure domain behavior, not the live API. Every route remains unchecked in the main matrix until request/response status, error, side effects, authentication and two-account isolation are tested against the deployed Worker and Edge Function. The site Worker integration is a Draft PR and the feature flag remains disabled.
+Python tests, 24 Node domain contract tests, browser JS syntax check and Deno type check pass on commit `69552acf8e8a9d6f6881f8815e2c46ed9034788d`. These do not substitute for live API end-to-end tests. Every migrated route remains unchecked in the main matrix until request/response status, error, side effects, authentication and two-account isolation are tested against the deployed Worker and Edge Function. The site Worker integration is a Draft PR and the feature flag remains disabled.
 
 ## Acceptance rule
 
