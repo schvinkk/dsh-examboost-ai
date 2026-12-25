@@ -115,8 +115,9 @@ async function loadK12Context(): Promise<any> {
     return [code, raw] as const;
   }));
   for (const [code, raw] of subjectFiles) {
-    const converted = (Array.isArray(raw) ? raw : [])
-      .map((question) => k12ConvertQuestion(code, question, topicsById)).filter(Boolean);
+    const mapped = (Array.isArray(raw) ? raw : [])
+      .map((question) => k12ConvertQuestion(code, question, topicsById));
+    const converted = mapped.filter((question): question is NonNullable<typeof question> => question !== null);
     questionsBySubject[code] = converted;
     for (const question of converted) (questionIndex[question.topicId] ||= []).push(question);
   }
