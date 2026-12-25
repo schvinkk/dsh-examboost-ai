@@ -352,3 +352,194 @@ export function generatePlan(payload = {}, today = new Date(), now = new Date())
     },
   };
 }
+
+function stableTextHash(text) {
+  let hash = 2166136261;
+  for (const char of String(text)) {
+    hash ^= char.codePointAt(0);
+    hash = Math.imul(hash, 16777619);
+  }
+  return (hash >>> 0).toString(36);
+}
+
+export function normalizeQuestion(raw, fallbackTag = "q") {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+  const question = String(raw.question || "").trim();
+  if (!question) return null;
+  const options = Array.isArray(raw.options)
+    ? raw.options.map((item) => String(item).trim()).filter(Boolean) : [];
+  const rawAnswer = String(raw.answer || "").trim();
+  const upper = rawAnswer.toUpperCase();
+  const singleChoice = options.length > 0 && /^[A-F]$/.test(upper);
+  let difficulty = Number.parseInt(raw.difficulty || 1, 10);
+  if (!Number.isFinite(difficulty)) difficulty = 1;
+  difficulty = Math.max(1, Math.min(3, difficulty));
+  const stage = String(raw.stage || raw.exam || "通用").trim() || "通用";
+  const subject = String(raw.subject || stage).trim() || "通用";
+  let type = String(raw.type || "").trim();
+  if (!type) {
+    if (singleChoice) type = "单选题";
+    else if (options.length && /^[A-F]{2,6}$/.test(upper)) type = "多选题";
+    else if (options.length) type = "选择题";
+    else type = "解答题";
+  }
+  return {
+    id: String(raw.id || `${fallbackTag}_${stableTextHash(question)}`),
+    stage, subject, type,
+    knowledge: String(raw.knowledge || "").trim(),
+    question, options,
+    answer: singleChoice ? upper : rawAnswer,
+    explanation: String(raw.explanation || "").trim(),
+    difficulty,
+    source: String(raw.source || "模拟原创题").trim(),
+    is_choice: singleChoice,
+    provenance: String(raw.provenance || "").trim(),
+    source_para: String(raw.source_para || "").trim(),
+    source_material: String(raw.source_material || "").trim(),
+  };
+}
+
+export function queryQuestions(builtin = [], user = [], filters = {}) {
+  let items = filters.source_filter === "builtin" ? [...builtin]
+    : filters.source_filter === "user" ? [...user] : [...builtin, ...user];
+  if (filters.stage) items = items.filter((q) => q.stage === filters.stage);
+  if (filters.subject) items = items.filter((q) => q.subject === filters.subject);
+  if (filters.qtype) items = items.filter((q) => q.type === filters.qtype);
+  if (filters.knowledge) items = items.filter((q) => String(q.knowledge || "").includes(filters.knowledge));
+  if (filters.difficulty) items = items.filter((q) => q.difficulty === Number(filters.difficulty));
+  if (filters.keyword) {
+    const keyword = String(filters.keyword).trim();
+    items = items.filter((q) => String(q.question || "").includes(keyword) ||
+      String(q.knowledge || "").includes(keyword) || String(q.explanation || "").includes(keyword));
+  }
+  if (Array.isArray(filters.exclude_ids) && filters.exclude_ids.length) {
+    const excluded = new Set(filters.exclude_ids);
+    items = items.filter((q) => !excluded.has(q.id));
+  }
+  return filters.limit > 0 ? items.slice(0, filters.limit) : items;
+}
+
+export function questionFacets(items = []) {
+  const out = { stages: {}, subjects: {}, types: {}, knowledge: {}, total: items.length };
+  for (const q of items) {
+    out.stages[q.stage] = (out.stages[q.stage] || 0) + 1;
+    const subjectKey = `${q.stage}/${q.subject}`;
+    out.subjects[subjectKey] = (out.subjects[subjectKey] || 0) + 1;
+    out.types[q.type] = (out.types[q.type] || 0) + 1;
+    if (q.knowledge) out.knowledge[q.knowledge] = (out.knowledge[q.knowledge] || 0) + 1;
+  }
+  return out;
+}
+
+export function gradeAnswer(question, raw) {
+  const correct = String(question?.answer || "").trim();
+  const rawText = String(raw || "").trim();
+  if (!correct) return { chosen: rawText, is_correct: null };
+  if ((question?.options || []).length || correct.length === 1) {
+    const chosen = rawText.toUpperCase().slice(0, 1);
+    return { chosen, is_correct: chosen === correct.toUpperCase() };
+  }
+  const normalize = (value) => String(value || "").replace(/[，。、；：？！,.;:?!「」『』"'‘’“”()（）《》〈〉【】\[\] 　\\t\\n\\r]/g, "").trim();
+  return { chosen: rawText, is_correct: normalize(rawText) === normalize(correct) };
+}
+
+export function recordAnswerData(stats = {}, knowledge = {}, subject = "", isCorrect = false,
+  stage = "", today = new Date().toISOString().slice(0, 10), now = new Date().toISOString().slice(0, 19)) {
+  const nextStats = {
+    ...stats,
+    total: Number(stats.total || 0) + 1,
+    correct: Number(stats.correct || 0) + (isCorrect ? 1 : 0),
+    by_subject: { ...(stats.by_subject || {}) },
+    by_day: { ...(stats.by_day || {}) },
+  };
+  const key = subject || "未分类";
+  const subjectRecord = { ...(nextStats.by_subject[key] || { total: 0, correct: 0, stage }) };
+  subjectRecord.total = Number(subjectRecord.total || 0) + 1;
+  subjectRecord.correct = Number(subjectRecord.correct || 0) + (isCorrect ? 1 : 0);
+  nextStats.by_subject[key] = subjectRecord;
+  const dayRecord = { ...(nextStats.by_day[today] || { total: 0, correct: 0 }) };
+  dayRecord.total = Number(dayRecord.total || 0) + 1;
+  dayRecord.correct = Number(dayRecord.correct || 0) + (isCorrect ? 1 : 0);
+  nextStats.by_day[today] = dayRecord;
+
+  const nextKnowledge = { ...knowledge };
+  if (subject) {
+    const entry = { ...(nextKnowledge[subject] || { prob: 0.2, mastered: false }) };
+    entry.prob = bktUpdate(entry.prob ?? 0.2, isCorrect);
+    entry.mastered = entry.prob >= 0.8;
+    entry.last = now;
+    nextKnowledge[subject] = entry;
+  }
+  return { stats: nextStats, knowledge: nextKnowledge };
+}
+
+export function recordMistakeData(mistakes = [], question, chosen, reason = "", now = new Date().toISOString().slice(0, 19)) {
+  const updated = [...mistakes];
+  const qid = question.id;
+  const existingIndex = updated.findIndex((item) => item.qid === qid && item.status !== "已消灭");
+  if (existingIndex >= 0) {
+    const existing = { ...updated[existingIndex] };
+    existing.count = Number(existing.count || 1) + 1;
+    existing.last_wrong = now;
+    existing.reason = reason || existing.reason || "未分类";
+    existing.answer = chosen;
+    updated[existingIndex] = existing;
+    return updated;
+  }
+  updated.push({
+    id: "m_" + crypto.randomUUID(),
+    qid,
+    stage: question.stage || "",
+    subject: question.subject || "",
+    knowledge: question.knowledge || "",
+    question: question.question || "",
+    options: question.options || [],
+    answer: chosen,
+    correct_answer: question.answer || "",
+    explanation: question.explanation || "",
+    reason: reason || "未分类",
+    status: "待复习",
+    count: 1,
+    created: now,
+    last_wrong: now,
+  });
+  return updated;
+}
+
+export function enqueueReviewCard(cards = [], question, today = new Date().toISOString().slice(0, 10),
+  now = new Date().toISOString().slice(0, 19)) {
+  if (!question?.id) return [...cards];
+  const updated = [...cards];
+  const existingIndex = updated.findIndex((card) => card.qid === question.id);
+  if (existingIndex >= 0) {
+    updated[existingIndex] = { ...updated[existingIndex], due: today, reps: 0 };
+    return updated;
+  }
+  updated.push({
+    id: "c_" + crypto.randomUUID(),
+    qid: question.id,
+    subject: question.subject || "",
+    knowledge: question.knowledge || "",
+    question: question.question || "",
+    answer: question.answer || "",
+    explanation: question.explanation || "",
+    provenance: question.provenance || "",
+    source_material: question.source_material || "",
+    reps: 0, lapses: 0, due: today, created: now,
+  });
+  return updated;
+}
+
+export function applyAnswer(question, chosen, isCorrect, datasets = {},
+  today = new Date().toISOString().slice(0, 10), now = new Date().toISOString().slice(0, 19)) {
+  if (isCorrect === null || isCorrect === undefined) return { error: "该题没有标准答案，请自我评价后再继续" };
+  const scored = recordAnswerData(datasets.stats || {}, datasets.knowledge || {},
+    question.subject || "", isCorrect, question.stage || "", today, now);
+  const mistakes = isCorrect
+    ? (datasets.mistakes || [])
+    : recordMistakeData(datasets.mistakes || [], question, chosen, "答错", now);
+  const cards = isCorrect
+    ? (datasets.cards || [])
+    : enqueueReviewCard(datasets.cards || [], question, today, now);
+  return { datasets: { stats: scored.stats, knowledge: scored.knowledge, mistakes, cards } };
+}
