@@ -4,6 +4,8 @@ import {
   addCheckin,
   addMistake,
   addNote,
+  buildWeekly,
+  generatePlan,
   bktUpdate,
   buildStats,
   calcStreak,
@@ -119,4 +121,26 @@ test("profile normalization preserves free-text stage and clamps daily time", ()
   assert.ok(profileGreeting(profile).includes("专升本考生"));
   assert.equal(STAGES.length, 11);
   assert.ok(EXAM_GOALS.kaogong.includes("行测"));
+});
+
+test("study plan generation preserves phase and weekly contract", () => {
+  const result = generatePlan(
+    { exam_date: "2027-01-25", daily_hours: 2.5, subject: "行测", focus: "资料分析" },
+    new Date("2026-12-26T00:00:00Z"),
+    new Date("2026-12-26T01:02:03Z"),
+  );
+  assert.ok(result.plan);
+  assert.equal(result.plan.days_left, 30);
+  assert.equal(result.plan.total_hours, 75);
+  assert.equal(result.plan.phases.reduce((sum, phase) => sum + phase.days, 0), 30);
+  assert.equal(result.plan.weekly.length, 5);
+  assert.equal(result.plan.weekly[0].start, "2026-12-26");
+  assert.equal(result.plan.generated, "2026-12-26T01:02:03");
+  assert.equal(generatePlan({ exam_date: "bad" }, new Date("2026-12-26T00:00:00Z")).error,
+    "考试日期格式应为 YYYY-MM-DD");
+});
+
+test("study plan preserves Python half-to-even hour rounding", () => {
+  const weeks = buildWeekly(new Date("2026-12-26T00:00:00Z"), 1, 2.5, "数学");
+  assert.equal(weeks[0].hours, 2);
 });
