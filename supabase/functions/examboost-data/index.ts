@@ -283,9 +283,9 @@ Deno.serve(async (req: Request) => {
         };
         let rating;
         if (body.rating !== undefined && body.rating !== null) {
-          rating = clamp(parseStrictInteger(body.rating, 3), 1, 4);
+          rating = Math.max(1, Math.min(4, parseStrictInteger(body.rating, 3)));
         } else {
-          const quality = clamp(parseStrictInteger(body.quality ?? 3, 3), 0, 5);
+          const quality = Math.max(0, Math.min(5, parseStrictInteger(body.quality ?? 3, 3)));
           rating = quality <= 1 ? 1 : quality === 2 ? 2 : quality >= 4 ? 4 : 3;
         }
         const updated = fsrsReview(list[index], rating);
