@@ -1993,9 +1993,7 @@ class Handler(SimpleHTTPRequestHandler):
     def handle_export(self):
         """完整导出全部学习数据；排除可能含凭据的 llm_config.json。"""
         datasets = edata.export_datasets(STORE)
-        canonical = json.dumps(
-            datasets, ensure_ascii=False, sort_keys=True, separators=(",", ":")
-        ).encode("utf-8")
+        canonical = edata.canonical_json(datasets).encode("utf-8")
         payload = {
             "app": "ExamBoost",
             "version": VERSION,
