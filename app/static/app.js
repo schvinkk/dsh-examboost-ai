@@ -93,11 +93,11 @@ async function downloadBackup() {
     link.click();
     link.remove();
     setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
-    toast("完整备份已开始下载");
+    toast("当前服务备份已开始下载，请用完整性校验器核验");
   } catch (error) {
     toast(error && error.message ? error.message : "备份下载失败");
   } finally {
-    if (btn) { btn.disabled = false; btn.textContent = "下载完整备份"; }
+    if (btn) { btn.disabled = false; btn.textContent = "下载当前备份（预检）"; }
   }
 }
 
