@@ -4,6 +4,8 @@ import {
   deleteMistake, deleteNote, dueCards, fsrsDueCount, generatePlan, gradeAnswer, listMistakes,
   normalizeProfile, normalizeQuestion, profileGreeting, questionFacets, queryQuestions,
   reviewSummary, SEED_QUESTIONS, STAGES, EXAM_GOALS, updateKnowledge, fsrsReview, findSensitiveDataKeys,
+  K12_SUBJECTS, k12Meta, k12Topics, k12TopicDetail, k12PrereqChain, k12Subgraph,
+  k12FilterQuestions, k12Search, k12DiagnosePack, k12ConvertQuestion,
 } from "./domain.mjs";
 // Custom account keys are validated by ai-auth; the service-role key stays inside this function.
 const DATASETS = new Set([
@@ -50,6 +52,61 @@ const BANK_PREFIXES = {
 const bankCache = new Map<string, { at: number; questions: any[] }>();
 let allBankCache: { at: number; questions: any[] } | null = null;
 const recentAsked = new Map<number, string[]>();
+
+const K12_DATA_BASE = (Deno.env.get("EXAMBOOST_K12_BASE") ??
+  "https://xiaokai-useful-box.us.ci/examboost-k12").replace(/\/$/, "");
+const K12_RAW_BASE = "https://raw.githubusercontent.com/schvinkk/dsh-examboost-ai/" + BANK_COMMIT + "/app/data_k12";
+const k12AssetCache = new Map<string, { at: number; data: any }>();
+let k12ContextCache: { at: number; context: any } | null = null;
+
+async function loadK12Asset(path: string): Promise<any> {
+  const cached = k12AssetCache.get(path);
+  if (cached && Date.now() - cached.at < 6 * 60 * 60 * 1000) return cached.data;
+  const allowed = path === "topics.json" || path === "dependencies.json" ||
+    /^questions\/(math|chinese|english|physics|chemistry|biology|history|geography|morality|politics|science|coding|ai_literacy)\.json$/.test(path);
+  if (!allowed) throw new Error("k12_asset_not_allowed");
+  let response = await fetch(`${K12_DATA_BASE}/${path}`, { headers: { accept: "application/json" } });
+  if (!response.ok) response = await fetch(`${K12_RAW_BASE}/${path}`, { headers: { accept: "application/json" } });
+  if (!response.ok) throw new Error("k12_data_unavailable");
+  const data = await response.json();
+  k12AssetCache.set(path, { at: Date.now(), data });
+  return data;
+}
+
+async function loadK12Context(): Promise<any> {
+  if (k12ContextCache && Date.now() - k12ContextCache.at < 6 * 60 * 60 * 1000) return k12ContextCache.context;
+  const [topicsRaw, dependenciesRaw] = await Promise.all([
+    loadK12Asset("topics.json"), loadK12Asset("dependencies.json"),
+  ]);
+  const topics = Array.isArray(topicsRaw) ? topicsRaw : [];
+  const topicsById = new Map(topics.map((topic) => [topic.id, topic]));
+  const deps: Record<string, string[]> = {};
+  const rdeps: Record<string, string[]> = {};
+  const edgeStrength: Record<string, string> = {};
+  for (const edge of Array.isArray(dependenciesRaw) ? dependenciesRaw : []) {
+    (deps[edge.topicId] ||= []).push(edge.prerequisiteId);
+    (rdeps[edge.prerequisiteId] ||= []).push(edge.topicId);
+    edgeStrength[`${edge.topicId}|${edge.prerequisiteId}`] = edge.strength || "hard";
+  }
+  const questionsBySubject: Record<string, any[]> = {};
+  const questionIndex: Record<string, any[]> = {};
+  for (const [code] of K12_SUBJECTS) {
+    const raw = await loadK12Asset(`questions/${code}.json`).catch(() => []);
+    const converted = (Array.isArray(raw) ? raw : [])
+      .map((question) => k12ConvertQuestion(code, question, topicsById)).filter(Boolean);
+    questionsBySubject[code] = converted;
+    for (const question of converted) (questionIndex[question.topicId] ||= []).push(question);
+  }
+  const qindex = Object.fromEntries(Object.entries(questionIndex).map(([id, list]) => [id, list.length]));
+  const context = {
+    topics, topicsById, deps, rdeps, edgeStrength,
+    questionsBySubject, questionIndex,
+    allQuestions: Object.values(questionsBySubject).flat(),
+    qindex,
+  };
+  k12ContextCache = { at: Date.now(), context };
+  return context;
+}
 
 async function loadBankFile(stem: string): Promise<any[]> {
   const cached = bankCache.get(stem);
