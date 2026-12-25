@@ -51,20 +51,17 @@ if (/[?&]embed=1/.test(location.search)) {
     if (_bn && _mn && _mn.parentNode) _mn.parentNode.insertBefore(_bn, _mn);
   } catch (e) {}
 }
-/* 中转站账号 Key：主站登录后通过 postMessage 传入，AI 请求带上它走站内余额 */
-let RELAY_KEY = "";
-try { RELAY_KEY = localStorage.getItem("eb_relay_key") || ""; } catch (e) {}
-// 只有主站域名能送来中转站 Key；不校验 origin 的话任何页面都能冒充
-const RELAY_ALLOWED_ORIGINS = ["https://xiaokai-useful-box.us.ci", "https://schvinkk.github.io"];
-window.addEventListener("message", (e) => {
-  if (!RELAY_ALLOWED_ORIGINS.includes(String(e.origin || ""))) return;
-  const d = e.data || {};
-  if (d.type === "xkb-relay-key") {
-    RELAY_KEY = String(d.key || "");
-    try { RELAY_KEY ? localStorage.setItem("eb_relay_key", RELAY_KEY) : localStorage.removeItem("eb_relay_key"); } catch (err) {}
-    if (typeof toast === "function") {
-      toast(RELAY_KEY ? "已接入中转站账号，AI 走站内余额" : "已断开中转站账号，改用免费通道");
-    }
+// Main-site account authentication is separate from any paid/balance relay.
+// The account key is held in memory for the iframe session; no relay key is stored
+// or forwarded by this migration branch.
+let SITE_ACCOUNT_KEY = "";
+const RELAY_KEY = "";
+const ACCOUNT_KEY_ALLOWED_ORIGINS = ["https://xiaokai-useful-box.us.ci", "https://schvinkk.github.io"];
+window.addEventListener("message", (event) => {
+  if (!ACCOUNT_KEY_ALLOWED_ORIGINS.includes(String(event.origin || ""))) return;
+  const message = event.data || {};
+  if (message.type === "xkb-account-key") {
+    SITE_ACCOUNT_KEY = typeof message.key === "string" ? message.key : "";
   }
 });
 async function downloadBackup() {
@@ -126,10 +123,10 @@ const SUPABASE_DATA_ROUTES = new Set([
   "/api/ai/knowledge-review", "/api/ai/variant", "/api/ai/generate-paper",
 ]);
 function siteAccountKey() {
+  if (SITE_ACCOUNT_KEY) return SITE_ACCOUNT_KEY;
   try {
     const account = JSON.parse(localStorage.getItem("xz_acct") || "null");
-    if (account && typeof account.key === "string" && account.key) return account.key;
-    return localStorage.getItem("eb_relay_key") || "";
+    return account && typeof account.key === "string" ? account.key : "";
   } catch (_) { return ""; }
 }
 function supabaseDataRequest(path, opts, accountKey) {
