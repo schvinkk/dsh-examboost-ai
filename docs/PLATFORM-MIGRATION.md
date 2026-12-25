@@ -43,7 +43,7 @@ The existing Store defines these 19 user datasets in `ALL_DATA_FILES`:
 2. The old SyncStore partitions data by a browser-supplied device identifier. That is not a user identity and is not suitable for cross-device account data.
 3. Render had no environment-variable keys configured, so the optional old Supabase SyncStore could not be assumed active.
 4. The current backend is a Python `ThreadingHTTPServer` with JSON-file storage. It cannot run unchanged as a Supabase Edge Function; every route and domain rule must be ported and tested.
-5. The main site's current `#examRoot` contains markup but does not load the standalone ExamBoost `app.js`. The actual application logic remains in `dsh-examboost-ai/app/static/app.js`; final integration must use that canonical source rather than leave a nonfunctional duplicate shell.
+5. The previous main-site `#examRoot` copy contained markup but did not load the standalone ExamBoost `app.js`. The migration PR now replaces that duplicate markup with a same-origin iframe that serves the canonical app from `/examboost-app/`; this is committed on the separate main-site Draft PR and is not yet deployed to production.
 
 ## K12 data licensing
 
@@ -67,33 +67,36 @@ An earlier iteration created an `auth.users`-based `eb_user_data` table. It had 
 ## Current implementation status
 
 - [x] Inventory all 19 user-data datasets and exclude credential files from backup.
-- [x] Expand legacy export to all 19 datasets with record counts and a cross-runtime SHA-256 checksum.
+- [x] Implement full 19-dataset export, counts and cross-runtime SHA-256 on the migration branch. **Not live on the current Render service yet:** the production service still runs the older partial export handler, so its current download is only a provisional backup.
 - [x] Fix the backup button to send the current browser's `X-EB-Device` header, so the export is scoped to the correct legacy partition.
 - [x] Add an offline validator and server-side import check that reject missing datasets, inconsistent counts, credential-shaped fields and checksum mismatches.
 - [x] Create `eb_account_data` with RLS enabled and service-role-only database privileges.
 - [x] Add atomic per-dataset upsert and all-19-dataset import RPCs.
-- [x] Deploy `examboost-data` Edge Function version 18. It validates the existing site account key through `ai-auth`, derives the account ID server-side, verifies complete backup checksums, and keeps service-role access server-side.
-- [x] Port authenticated data routes for built-in questions, facets, question-bank statistics, K12 metadata/topics/graphs/diagnostics/questions/search, answer grading, answer batches, mistakes, review queue, knowledge, plan, stats, check-in, notes, profile, FSRS status and FSRS review submissions. Static banks are pinned to a Git commit; the Edge Function prefers Cloudflare cached assets and falls back to pinned GitHub raw files.
+- [x] Deploy `examboost-data` Edge Function version 19 (`verify_jwt=false` by design because it validates the site's `sk_proxy_*` key via `ai-auth /auth/me`). The service-role key remains server-side. This is deployed code, but the real account/user flows have not yet passed end-to-end tests.
+- [x] Port backend implementations for built-in questions/facets, question-bank statistics, K12 topics/graphs/diagnostics/questions/search, answer grading/batches, mistakes, review queue, knowledge, plan, stats, check-in, notes, profile, FSRS status/reviews, paper assembly/save/list/print and template save/delete/list. Static banks are pinned to a Git commit and loaded from Cloudflare-cached assets with GitHub raw fallback. These are not marked end-to-end complete until request/response and account-isolation tests pass.
 - [x] Port writes for answers, mistakes, knowledge, check-in, notes, profile and study-plan generation, using one atomic multi-dataset write for answer recording.
 - [x] Add Python backup tests, Node domain contract tests, cross-runtime checksum tests and browser JavaScript syntax checks.
-- [x] Add a feature-flagged frontend adapter that reads the main site's existing `xz_acct.key` and routes the first migrated endpoints through the same-origin Worker; the flag remains OFF until import and end-to-end checks pass.
-- [ ] Wire the canonical ExamBoost frontend to the main site's existing `xz_acct.key` account session and Cloudflare Worker route.
-- [ ] Port the remaining Python API and domain modules: paper workshop, materials, AI orchestration and file storage.
-- [ ] Import a real, independently validated backup into the correct site account and reconcile every dataset count.
+- [x] Add a feature-flagged frontend adapter reading the existing `xz_acct.key`; the flag remains OFF in the embedded Worker-served HTML until backup import and E2E checks pass.
+- [x] Add the main-site Draft integration: canonical frontend iframe, same-origin static assets, scoped service worker, account-key relay, cached question/K12 data routes and a temporary legacy API bridge to Render. This Worker branch has passed GitHub syntax/site checks but is not deployed to production.
+- [ ] Deploy and smoke-test the main-site Worker integration on the real domain; verify iframe, key relay, CSS/JS/assets, API proxy and mobile scrolling.
+- [ ] Port the remaining Python API/domain routes: AI provider/config/test, chat, explanation, material analysis and generation, file analysis/storage, sources/hub, pan-search, offline-bank, reports, market, custom question import, AI paper generation/template recognition and generated tools.
+- [ ] Port private Storage workflows for uploaded material files and generated documents; paper template recognition and AI template-based generation currently return an explicit 503 rather than silently pretending to work.
+- [ ] Obtain a complete backup from the actual live Render data partition. The currently deployed Render service is older than the migration branch and its `/api/export` still omits datasets; do not treat the current download as complete.
+- [ ] Import a real, independently validated backup into the correct site account and reconcile every dataset count. Current `eb_account_data` has zero rows.
 - [ ] Pass two-account isolation tests and full route-by-route end-to-end parity tests.
 - [ ] Switch production traffic only after all release gates pass.
 
 ## Required implementation sequence
 
-1. Preserve the live Render service until the complete legacy backup has been downloaded and validated.
-2. Connect the canonical frontend to the existing account session; do not create a second login system.
+1. Preserve the live Render service and its credentials until the complete legacy backup has been downloaded and validated. Its ephemeral JSON filesystem is the current data-risk boundary.
+2. Deploy the canonical iframe/Worker integration while the Supabase route flag remains false; validate the same-origin app and legacy bridge first. Reuse the existing account session; do not create a second login system.
 3. Route data requests through the Cloudflare Worker to the authenticated Edge Function.
 4. Port every remaining Python route and domain module, preserving request/response contracts and business behavior.
 5. Move uploaded materials and generated documents to a private Supabase Storage bucket. Verify ownership before issuing short-lived signed URLs.
 6. Run fixture-based parity tests for every route, including status codes, response shape, side effects and error behavior.
 7. Test two distinct existing accounts and prove that one account cannot read, overwrite, delete or infer the other's data.
 8. Export the real legacy device partition, validate all 19 datasets and checksums, import to the authenticated account, then reconcile counts and sample records.
-9. Only after all checks pass, switch the main site to the new backend, monitor, then remove Render and revoke its token.
+9. Enable only individually verified Supabase routes, monitor, then remove the Render bridge after all routes and real data are migrated. Only then remove Render and revoke its token.
 
 ## Release gate
 
