@@ -172,3 +172,75 @@ export function addNote(notes = [], body = {}, now = new Date().toISOString()) {
 export function deleteNote(notes = [], id = "") {
   return notes.filter((note) => note.id !== id);
 }
+
+export const STAGES = [
+  { id: "primary", label: "小学生", icon: "🧒", desc: "小学阶段课内学习" },
+  { id: "middle", label: "中学生", icon: "🧑‍🎓", desc: "初中 / 中考" },
+  { id: "high", label: "高中生", icon: "🎓", desc: "高中 / 高考" },
+  { id: "college", label: "大学生", icon: "📖", desc: "大学课程 / 期末" },
+  { id: "kaoyan", label: "考研", icon: "🏛️", desc: "研究生入学考试" },
+  { id: "kaogong", label: "考公考编", icon: "🏢", desc: "公务员 / 事业单位" },
+  { id: "cert", label: "考证", icon: "📜", desc: "职业资格 / 技能证书" },
+  { id: "adult", label: "在职/自学", icon: "💼", desc: "在职提升 / 终身学习" },
+  { id: "parent", label: "家长", icon: "👨‍👩‍👧", desc: "辅导孩子 / 检查作业 / 看出题" },
+  { id: "teacher", label: "教师", icon: "🧑‍🏫", desc: "备课 / 出题 / 组卷 / 批改" },
+  { id: "custom", label: "自定义", icon: "✨", desc: "任何学习目标，自由填写，不受预设限制" },
+];
+
+export const EXAM_GOALS = {
+  primary: ["语文", "数学", "英语", "科学"],
+  middle: ["中考语文", "中考数学", "中考英语", "中考物理", "中考化学"],
+  high: ["高考语文", "高考数学", "高考英语", "高考物理", "高考历史"],
+  college: ["高数", "线性代数", "专业课", "大学英语", "期末考"],
+  kaoyan: ["政治", "英语一", "英语二", "数学一", "数学二", "专业课"],
+  kaogong: ["行测", "申论", "公共基础", "面试", "事业单位职测"],
+  cert: ["教师资格", "法律职业", "会计", "医师/药士", "计算机等级", "四六级"],
+  adult: ["学历提升", "职业培训", "语言能力", "兴趣学习"],
+  parent: ["辅导作业", "检查背诵", "出题练习", "学情报告"],
+  teacher: ["备课", "出题组卷", "试卷排版", "批改作业"],
+  custom: [],
+};
+
+export function emptyProfile() {
+  return {
+    stage: "", goal: "", major: "", has_material: null, target_date: "",
+    daily_minutes: 30, onboarded: false, updated: "",
+  };
+}
+
+export function normalizeProfile(raw = {}, now = new Date()) {
+  const profile = emptyProfile();
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return profile;
+  for (const key of ["stage", "goal", "major", "has_material", "target_date", "daily_minutes"]) {
+    if (Object.prototype.hasOwnProperty.call(raw, key)) profile[key] = raw[key];
+  }
+  const known = new Set(STAGES.map((stage) => stage.id));
+  if (profile.stage && !known.has(profile.stage)) {
+    profile.custom_stage = String(profile.stage).slice(0, 40);
+    profile.stage = "custom";
+  }
+  profile.goal = String(profile.goal || "").trim().slice(0, 80);
+  const material = profile.has_material;
+  profile.has_material = [true, "true", "yes", 1, "1"].includes(material)
+    ? true
+    : [false, "false", "no", 0, "0"].includes(material) ? false : null;
+  const daily = Number.parseInt(profile.daily_minutes, 10);
+  profile.daily_minutes = Number.isFinite(daily) ? Math.max(5, Math.min(480, daily)) : 30;
+  profile.onboarded = Boolean(raw.onboarded || raw.skip);
+  profile.updated = now.toISOString().slice(0, 19);
+  return profile;
+}
+
+export function profileGreeting(profile = {}) {
+  if (!profile.onboarded) return "先花 30 秒告诉我你的情况，我再给你合适的学习方法。";
+  const stage = profile.stage === "custom" && profile.custom_stage
+    ? profile.custom_stage
+    : (STAGES.find((item) => item.id === profile.stage)?.label || "学习者");
+  const goal = profile.goal || "自由学习";
+  const parts = [`${stage} · 目标「${goal}」`];
+  if (profile.major) parts.push(`专业/方向：${profile.major}`);
+  if (profile.target_date) parts.push(`目标日期：${profile.target_date}`);
+  if (profile.has_material) parts.push("你已有资料 → 建议从「导入资料」开始，我按你的资料出题");
+  else if (profile.has_material === false) parts.push("你还没有资料 → 建议从「找资料」开始，我帮你找带出处的来源");
+  return parts.join(" ｜ ");
+}
