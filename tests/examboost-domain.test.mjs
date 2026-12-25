@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   addCheckin,
+  applyAnswer,
   addMistake,
   addNote,
   buildWeekly,
@@ -18,6 +19,10 @@ import {
   reviewSummary,
   updateKnowledge,
   normalizeProfile,
+  normalizeQuestion,
+  queryQuestions,
+  questionFacets,
+  gradeAnswer,
   profileGreeting,
   STAGES,
   EXAM_GOALS,
@@ -68,6 +73,47 @@ test("mistake and review wrappers preserve response shapes", () => {
   assert.deepEqual(listMistakes(mistakes, "待复习"), { mistakes: [mistakes[0]], total: 1 });
   assert.deepEqual(reviewSummary([{ due: "2026-12-26" }, { due: "2026-12-27" }], "2026-12-26"),
     { due: [{ due: "2026-12-26" }], total_due: 1, total_cards: 2 });
+});
+
+test("question normalization and filtering preserve bank contract", () => {
+  const q1 = normalizeQuestion({
+    id: "kg_1", question: "  题干  ", options: [" A ", "B"], answer: "a",
+    difficulty: 9, stage: "考公", subject: "行测", knowledge: "资料分析",
+  });
+  const q2 = normalizeQuestion({ id: "custom_1", question: "填空题", answer: "答案" }, "custom");
+  assert.equal(q1.answer, "A");
+  assert.equal(q1.is_choice, true);
+  assert.equal(q1.difficulty, 3);
+  assert.equal(q1.type, "单选题");
+  assert.equal(q2.type, "解答题");
+  const pool = queryQuestions([q1], [q2], { subject: "行测" });
+  assert.deepEqual(pool.map((q) => q.id), ["kg_1"]);
+  assert.equal(queryQuestions([q1], [q2], { source_filter: "user" }).length, 1);
+  const facets = questionFacets([q1, q2]);
+  assert.equal(facets.total, 2);
+  assert.equal(facets.stages["考公"], 1);
+});
+
+test("answer grading handles choices and punctuation-insensitive text", () => {
+  const choice = normalizeQuestion({ id: "q1", question: "题目", options: ["A", "B"], answer: "b" });
+  assert.deepEqual(gradeAnswer(choice, "b"), { chosen: "B", is_correct: true });
+  const fill = normalizeQuestion({ id: "q2", question: "填空", answer: "你好，世界！" });
+  assert.deepEqual(gradeAnswer(fill, " 你好 世界 "), { chosen: "你好 世界", is_correct: true });
+});
+
+test("answer mutation atomically prepares stats, knowledge, mistakes and review card data", () => {
+  const question = normalizeQuestion({
+    id: "kg_2", question: "题干", options: ["A", "B"], answer: "A",
+    stage: "考公", subject: "行测", knowledge: "数量关系",
+  });
+  const result = applyAnswer(question, "B", false, {}, "2026-12-26", "2026-12-26T00:00:00");
+  assert.equal(result.datasets.stats.total, 1);
+  assert.equal(result.datasets.stats.correct, 0);
+  assert.equal(result.datasets.stats.by_subject["行测"].total, 1);
+  assert.equal(result.datasets.knowledge["行测"].mastered, false);
+  assert.equal(result.datasets.mistakes[0].qid, "kg_2");
+  assert.equal(result.datasets.cards[0].qid, "kg_2");
+  assert.equal(applyAnswer(question, "B", null, {}).error, "该题没有标准答案，请自我评价后再继续");
 });
 
 test("mistake CRUD preserves legacy fields and status behavior", () => {
