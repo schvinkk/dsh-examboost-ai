@@ -90,8 +90,11 @@ async function loadK12Context(): Promise<any> {
   }
   const questionsBySubject: Record<string, any[]> = {};
   const questionIndex: Record<string, any[]> = {};
-  for (const [code] of K12_SUBJECTS) {
+  const subjectFiles = await Promise.all(K12_SUBJECTS.map(async ([code]) => {
     const raw = await loadK12Asset(`questions/${code}.json`).catch(() => []);
+    return [code, raw] as const;
+  }));
+  for (const [code, raw] of subjectFiles) {
     const converted = (Array.isArray(raw) ? raw : [])
       .map((question) => k12ConvertQuestion(code, question, topicsById)).filter(Boolean);
     questionsBySubject[code] = converted;
