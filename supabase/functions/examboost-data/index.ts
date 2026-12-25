@@ -826,6 +826,168 @@ Deno.serve(async (req: Request) => {
         const current = await readAccountLlmConfig(supabaseUrl, serviceKey, accountId);
         const config: Record<string, any> = { ...current };
         if (Object.prototype.hasOwnProperty.call(body, "base_url")) {
+          try { config.base_url = validCustomAiBase(body.base_url); }
+          catch (error) { return json({ error: String(error).replace(/^Error: /, "") }, 400, origin); }
+        }
+        if (Object.prototype.hasOwnProperty.call(body, "model")) config.model = String(body.model || "").trim().slice(0, 160);
+        if (Object.prototype.hasOwnProperty.call(body, "preferred")) {
+          const preferred = String(body.preferred || "").trim();
+          if (preferred && !["custom", "kilo", "anon"].includes(preferred)) return json({ error: "不支持的模型通道" }, 400, origin);
+          config.preferred = preferred;
+        }
+        if (typeof body.api_key === "string" && body.api_key.trim()) config.api_key = body.api_key.trim().slice(0, 4096);
+        if (body.remove_key === true) delete config.api_key;
+        if (Object.prototype.hasOwnProperty.call(body, "auto")) config.auto = Boolean(body.auto);
+        config.updated = new Date().toISOString();
+        await writeAccountLlmConfig(supabaseUrl, serviceKey, accountId, config);
+        const active = accountAiProviders(config)[0];
+        return json({ ok: true, saved: true, has_key: Boolean(config.api_key),
+          key_fingerprint: maskedApiKey(config.api_key || ""), active: active?.id || null,
+          label: active?.label || "" }, 200, origin);
+      }
+      if (route === "/api/ai/chat") {
+        const messages = Array.isArray(body.messages) ? body.messages as any[] : [];
+        if (!messages.length) return json({ error: "消息为空" }, 400, origin);
+        const clean = messages.filter((item) => item && typeof item === "object" &&
+          ["user", "assistant"].includes(String(item.role || "user")))
+          .map((item) => ({ role: String(item.role || "user"), content: String(item.content || "").slice(0, 8000) }))
+          .filter((item) => item.content).slice(-12);
+        if (!clean.length) return json({ error: "消息内容为空" }, 400, origin);
+        const result = await accountChat(supabaseUrl, serviceKey, accountId, req,
+          [{ role: "system", content: EXAMBOOST_AI_SYSTEM_PROMPT }, ...clean], {
+            provider: String(body.provider || ""),
+            temperature: Math.max(0, Math.min(1.5, Number(body.temperature ?? 0.7))),
+            timeout_ms: 90000,
+          });
+        if (!result.ok) return json({ error: "所有免费/自定义模型通道均调用失败：" + result.error, detail: result.errors }, 502, origin);
+        return json({ ok: true, content: result.content, provider: result.provider, fallbacks: result.fallbacks }, 200, origin);
+      }
+      if (route === "/api/ai/explain") {
+        const question = String(body.question || "").trim();
+        if (!question) return json({ error: "question 必填" }, 400, origin);
+        const prompt = "请用中文简明讲解下面这道题的解题思路（不超过 300 字，分点说清关键步骤，不要直接只给答案）：\n\n" + question.slice(0, 3000);
+        const result = await accountChat(supabaseUrl, serviceKey, accountId, req,
+          [{ role: "user", content: prompt }], { temperature: 0.5, timeout_ms: 90000 });
+        if (!result.ok) return json({ error: "讲解失败：" + result.error }, 502, origin);
+        return json({ ok: true, content: result.content, provider: result.provider }, 200, origin);
+      }
+      if (route === "/api/ai/generate") {
+        const text = String(body.text || "").trim();
+        if (text.length < 10) return json({ error: "资料文本太短，请粘贴知识点、考纲或真题内容" }, 400, origin);
+        const count = Math.max(1, Math.min(50, Number.parseInt(String(body.count || 10), 10) || 10));
+        const subject = String(body.subject || "综合").trim();
+        const title = String(body.title || `${subject}模拟卷`).trim();
+        const qtype = String(body.type || "单选题").trim();
+        const prompt = `你是出题老师。根据以下学习资料，生成 ${count} 道「${subject}」${qtype}。要求：题干完整自洽，不依赖外部图表；每题 4 个选项，分别以 "A. " "B. " "C. " "D. " 开头；答案唯一且正确，解析要写清推导。严格输出 JSON 数组，每个元素含 question/options(字符串数组)/answer(单个字母)/explanation/knowledge，不要任何额外文字或代码块标记。\n\n学习资料：\n${text.slice(0, 9000)}`;
+        const result = await accountChat(supabaseUrl, serviceKey, accountId, req,
+          [{ role: "user", content: prompt }], {
+            provider: String(body.provider || ""), temperature: 0.4,
+            max_tokens: Math.min(16000, 600 + count * 420), timeout_ms: 110000,
+          });
+        if (!result.ok) return json({ error: "出题失败：" + result.error }, 502, origin);
+        const questions = parseAiQuestions(result.content, "ai");
+        if (!questions.length) return json({ error: "模型返回的内容无法解析成题目，请减少资料长度或降低题量后重试", raw: result.content.slice(0, 1500) }, 502, origin);
+        questions.forEach((question: any, index: number) => {
+          question.id = question.id || `ai_${Date.now()}_${index}`;
+          question.subject = question.subject || subject;
+          question.stage = question.stage || String(body.stage || subject);
+        });
+        return json({ ok: true, title, subject, count: questions.length, questions,
+          html: buildQuizHtml(title, subject, questions), provider: result.provider }, 200, origin);
+      }
+      if (route === "/api/ai/analyze-material") {
+        const text = String(body.text || "").trim();
+        if (text.length < 20) return json({ error: "资料太短（至少 20 字）" }, 400, origin);
+        const prompt = "你是备考辅导老师。请把下面资料拆解成结构化知识点清单，输出 JSON 数组，每个元素形如 {\\\"knowledge\\\":\\\"知识点名称\\\",\\\"points\\\":[\\\"要点1\\\",\\\"要点2\\\"],\\\"exam\\\":\\\"可能考法\\\"}。只输出 JSON，不要额外文字。控制在 12 个知识点以内。\\n\\n资料：\\n" + text.slice(0, 9000);
+        const result = await accountChat(supabaseUrl, serviceKey, accountId, req,
+          [{ role: "user", content: prompt }], { temperature: 0.3, timeout_ms: 110000 });
+        if (!result.ok) return json({ error: "解析失败：" + result.error }, 502, origin);
+        const points = parseJsonArray(result.content);
+        return json({ ok: true, points, raw: points.length ? "" : result.content, provider: result.provider }, 200, origin);
+      }
+      if (route === "/api/ai/grade") {
+        const answers = Array.isArray(body.answers) ? (body.answers as any[]).slice(0, 60) : [];
+        if (!answers.length) return json({ error: "answers 为空，格式 [{question, student_answer, correct_answer, explanation}]" }, 400, origin);
+        const clean = answers.filter((item) => item && typeof item === "object").map((item, index) => ({
+          no: index + 1, question: String(item.question || "").slice(0, 600),
+          student_answer: String(item.student_answer || "").slice(0, 300),
+          correct_answer: String(item.correct_answer || "").slice(0, 300),
+          explanation: String(item.explanation || "").slice(0, 400),
+        }));
+        if (!clean.length) return json({ error: "没有有效答案" }, 400, origin);
+        const prompt = "你是阅卷老师。逐题批改下面学生答案，判定对错并给分（每题满分按答案条数均摊为 1 分计）。严格输出 JSON 对象（不要代码块）：{\"results\":[{\"no\":1,\"correct\":true/false,\"partial\":0-100 给分百分比,\"comment\":\"一句话点评\"}],\"summary\":\"整体学情总结\"}\n判定规则：选择题答案字母一致即对；填空题语义等价即可；解答题按关键步骤给部分分。\n\n题目：\n" + JSON.stringify(clean);
+        const result = await accountChat(supabaseUrl, serviceKey, accountId, req,
+          [{ role: "user", content: prompt.slice(0, 14000) }], {
+            temperature: 0.2, timeout_ms: 110000, max_tokens: Math.min(12000, 400 + clean.length * 200),
+          });
+        if (!result.ok) return json({ error: "批改失败：" + result.error }, 502, origin);
+        const data = parseJsonObject(result.content);
+        if (!data) return json({ error: "批改结果解析失败", raw: result.content.slice(0, 1200) }, 502, origin);
+        return json({ ok: true, results: data.results || [], summary: data.summary || "", provider: result.provider }, 200, origin);
+      }
+      if (route === "/api/ai/search-solve") {
+        const text = String(body.text || "").trim();
+        if (!text) return json({ error: "题目内容为空" }, 400, origin);
+        const k12 = await loadK12Context();
+        const hits = k12Search(text, k12.allQuestions, k12.topics, k12.deps, k12.qindex, 5);
+        if (hits.questions.length) return json({ ok: true, mode: "bank", question: hits.questions[0], similar: hits.questions.slice(1), topics: hits.topics }, 200, origin);
+        const prompt = "学生发来一道题求解答。请：1) 判断题目完整性，缺条件就指出；2) 给出详细解题步骤（分步、说清每一步依据）；3) 给出最终答案；4) 点出考查知识点与易错点。语言通俗，适合中小学生。题目：\n" + text.slice(0, 3000);
+        const result = await accountChat(supabaseUrl, serviceKey, accountId, req, [{ role: "user", content: prompt }],
+          { temperature: 0.3, timeout_ms: 110000 });
+        if (!result.ok) return json({ error: "解题失败：" + result.error }, 502, origin);
+        return json({ ok: true, mode: "ai", solution: result.content, provider: result.provider, topics: hits.topics }, 200, origin);
+      }
+      if (route === "/api/ai/knowledge-review") {
+        let knowledge = String(body.knowledge || "").trim();
+        const subject = String(body.subject || "").trim();
+        const stage = String(body.stage || "").trim();
+        const topicId = String(body.topicId || "").trim();
+        let extra = "";
+        if (topicId) {
+          const k12 = await loadK12Context();
+          const detail: any = k12TopicDetail(topicId, k12.topicsById, k12.deps, k12.rdeps, k12.qindex);
+          if (detail) {
+            knowledge = detail.name || knowledge;
+            const prerequisites = (detail.prerequisites || []).map((item: any) => item.name).join("、");
+            const criteria = (detail.mastery_criteria || []).slice(0, 3).join("；");
+            extra = `\n该知识点先修：${prerequisites || "无"}。掌握标准：${criteria || "见课标"}。`;
+          }
+        }
+        if (!knowledge) return json({ error: "knowledge 或 topicId 必填" }, 400, origin);
+        const prompt = `你是资深${stage}${subject}教研老师。为知识点「${knowledge}」生成一份系统复习内容。${extra}\n严格输出 JSON 对象（不要代码块标记）：\n{"overview":"一句话概括这个知识点","concepts":["核心概念/定义，逐条"],"formulas":["公式/定理/规则，含简短说明"],"typical_questions":["常见考法/题型"],"mistakes":["易错点/易混点"],"mnemonics":["记忆口诀/助记（没有就空数组）"],"self_test":[{"q":"自测题","a":"答案"}]}`;
+        const result = await accountChat(supabaseUrl, serviceKey, accountId, req,
+          [{ role: "user", content: prompt }], { temperature: 0.4, timeout_ms: 110000, max_tokens: 4000 });
+        if (!result.ok) return json({ error: "复习生成失败：" + result.error }, 502, origin);
+        const review = parseJsonObject(result.content);
+        if (!review) return json({ error: "复习内容解析失败", raw: result.content.slice(0, 800) }, 502, origin);
+        review.knowledge = knowledge;
+        review.provider = result.provider;
+        return json({ ok: true, review }, 200, origin);
+      }
+      if (route === "/api/ai/variant") {
+        const question = String(body.question || "").trim();
+        const answer = String(body.answer || "").trim();
+        const knowledge = String(body.knowledge || "").trim();
+        const count = Math.max(1, Math.min(8, Number.parseInt(String(body.count || 3), 10) || 3));
+        if (!question) return json({ error: "question 必填" }, 400, origin);
+        const prompt = `你是命题老师。基于这道错题，出 ${count} 道「举一反三」变式题：考查知识点不变，但更换数字/情境/设问角度，让学生真正掌握而非背答案。\n原错题：${question.slice(0, 600)}\n原答案：${answer.slice(0, 200) || "（未提供）"}\n考查知识点：${knowledge || "（自行判断）"}\n严格输出 JSON 数组（不要代码块），每题字段：question/options(字符串数组,非选择题留空)/answer/explanation/knowledge。`;
+        const result = await accountChat(supabaseUrl, serviceKey, accountId, req,
+          [{ role: "user", content: prompt }], { temperature: 0.6, timeout_ms: 110000, max_tokens: 2000 + count * 400 });
+        if (!result.ok) return json({ error: "变式题生成失败：" + result.error }, 502, origin);
+        const questions = parseAiQuestions(result.content, "variant");
+        if (!questions.length) return json({ error: "变式题解析失败", raw: result.content.slice(0, 800) }, 502, origin);
+        questions.forEach((item: any, index: number) => {
+          item.id = `var_${Date.now()}_${index}`;
+          item.knowledge = item.knowledge || knowledge;
+          item.variant_of = question.slice(0, 80);
+        });
+        return json({ ok: true, questions, provider: result.provider }, 200, origin);
+      }
+
+      if (route === "/api/ai/config") {
+        const current = await readAccountLlmConfig(supabaseUrl, serviceKey, accountId);
+        const config: Record<string, any> = { ...current };
+        if (Object.prototype.hasOwnProperty.call(body, "base_url")) {
           config.base_url = validCustomAiBase(body.base_url);
         }
         if (Object.prototype.hasOwnProperty.call(body, "model")) {
