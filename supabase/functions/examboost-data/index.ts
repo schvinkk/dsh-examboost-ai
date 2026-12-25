@@ -153,13 +153,13 @@ Deno.serve(async (req: Request) => {
         const current = await readUserDataset(supabaseUrl, serviceKey, authorization, accountId, "mistakes", []);
         const result = addMistake(Array.isArray(current) ? current : [], body);
         if (result.error) return json({ error: result.error }, 400, origin);
-        await writeUserDataset(supabaseUrl, serviceKey, authorization, accountId, accountId, "mistakes", result.mistakes);
+        await writeUserDataset(supabaseUrl, serviceKey, authorization, accountId, "mistakes", result.mistakes);
         return json({ ok: true, id: result.item.id }, 200, origin);
       }
       if (route === "/api/mistakes/clear") {
         const current = await readUserDataset(supabaseUrl, serviceKey, authorization, accountId, "mistakes", []);
         const mistakes = clearMistake(Array.isArray(current) ? current : [], body);
-        await writeUserDataset(supabaseUrl, serviceKey, authorization, accountId, accountId, "mistakes", mistakes);
+        await writeUserDataset(supabaseUrl, serviceKey, authorization, accountId, "mistakes", mistakes);
         const [stats, knowledge, cards] = await Promise.all([
           readUserDataset(supabaseUrl, serviceKey, authorization, accountId, "stats", {}),
           readUserDataset(supabaseUrl, serviceKey, authorization, accountId, "knowledge", {}),
@@ -286,7 +286,7 @@ Deno.serve(async (req: Request) => {
   // RPC is callable only by service_role; accountId was resolved by ai-auth above.
   const response = await fetch(`${supabaseUrl}/rest/v1/rpc/eb_upsert_account_dataset`, {
     method: "POST",
-    headers: { apikey: serviceKey, authorization, "content-type": "application/json" },
+    headers: { apikey: serviceKey, authorization: `Bearer ${serviceKey}`, "content-type": "application/json" },
     body: JSON.stringify({ p_account_id: accountId, p_dataset: dataset, p_data: body.data, p_schema_version: 1 }),
   });
   return new Response(await response.text() || "[]", { status: response.status, headers: {
