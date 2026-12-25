@@ -1,7 +1,7 @@
 // ExamBoost authenticated per-user data API.
 import {
   addCheckin, addMistake, addNote, buildStats, calcStreak, clearMistake,
-  deleteMistake, deleteNote, dueCards, listMistakes, reviewSummary, updateKnowledge,
+  deleteMistake, deleteNote, dueCards, fsrsDueCount, listMistakes, normalizeProfile, profileGreeting, reviewSummary, STAGES, EXAM_GOALS, updateKnowledge,
 } from "./domain.mjs";
 // Caller JWT is forwarded to PostgREST; RLS and auth.uid() are the authorization boundary.
 const DATASETS = new Set([
@@ -112,6 +112,10 @@ Deno.serve(async (req: Request) => {
         const notes = await readUserDataset(supabaseUrl, anonKey, authorization, user.id, "notes", []);
         return json({ notes }, 200, origin);
       }
+      if (route === "/api/profile") {
+        const profile = await readUserDataset(supabaseUrl, anonKey, authorization, user.id, "profile", {});
+        return json({ profile, stages: STAGES, goals: EXAM_GOALS, greeting: profileGreeting(profile || {}) }, 200, origin);
+      }
       if (route === "/api/checkin") {
         const [days, stats] = await Promise.all([
           readUserDataset(supabaseUrl, anonKey, authorization, user.id, "checkin", []),
@@ -130,7 +134,7 @@ Deno.serve(async (req: Request) => {
       }
       if (route === "/api/fsrs/status") {
         const cards = await readUserDataset(supabaseUrl, anonKey, authorization, user.id, "cards", []);
-        return json({ total: cards.length, due: dueCards(cards).length, algorithm: "FSRS-5 (py-fsrs 官方公式)" }, 200, origin);
+        return json({ total: cards.length, due: fsrsDueCount(cards), algorithm: "FSRS-5 (py-fsrs 官方公式)" }, 200, origin);
       }
       return json({ error: "route_not_migrated", route }, 404, origin);
     } catch {
@@ -188,6 +192,11 @@ Deno.serve(async (req: Request) => {
         if (result.error) return json({ error: result.error }, 400, origin);
         await writeUserDataset(supabaseUrl, anonKey, authorization, "notes", result.notes);
         return json({ ok: true, note: result.note }, 200, origin);
+      }
+      if (route === "/api/profile") {
+        const profile = normalizeProfile(body);
+        await writeUserDataset(supabaseUrl, anonKey, authorization, "profile", profile);
+        return json({ ok: true, profile, greeting: profileGreeting(profile) }, 200, origin);
       }
       if (route === "/api/notes/delete") {
         const current = await readUserDataset(supabaseUrl, anonKey, authorization, user.id, "notes", []);
