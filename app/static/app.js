@@ -2115,5 +2115,8 @@ function viewFromHash() {
   const s = await api("/api/status");
   if (s.version) $("topSub").textContent = `综合备考引擎 v${s.version} · ${s.total_questions || 0} 题`;
   await refreshAiChip();
-  if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => { });
+  if ("serviceWorker" in navigator) {
+    const appScope = location.pathname.startsWith("/examboost-app/") ? "/examboost-app/" : "/";
+    navigator.serviceWorker.register(appScope + "sw.js", { scope: appScope }).catch(() => {});
+  }
 })();
