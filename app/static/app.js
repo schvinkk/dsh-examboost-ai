@@ -114,7 +114,8 @@ const SUPABASE_DATA_ROUTES = new Set([
 function siteAccountKey() {
   try {
     const account = JSON.parse(localStorage.getItem("xz_acct") || "null");
-    return account && typeof account.key === "string" ? account.key : "";
+    if (account && typeof account.key === "string" && account.key) return account.key;
+    return localStorage.getItem("eb_relay_key") || "";
   } catch (_) { return ""; }
 }
 function supabaseDataRequest(path, opts, accountKey) {
