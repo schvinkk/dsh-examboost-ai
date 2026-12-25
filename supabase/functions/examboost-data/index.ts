@@ -3,7 +3,7 @@ import {
   addCheckin, addMistake, addNote, applyAnswer, buildStats, calcStreak, clearMistake,
   deleteMistake, deleteNote, dueCards, fsrsDueCount, generatePlan, gradeAnswer, listMistakes,
   normalizeProfile, normalizeQuestion, profileGreeting, questionFacets, queryQuestions,
-  reviewSummary, SEED_QUESTIONS, STAGES, EXAM_GOALS, updateKnowledge, fsrsReview,
+  reviewSummary, SEED_QUESTIONS, STAGES, EXAM_GOALS, updateKnowledge, fsrsReview, findSensitiveDataKeys,
 } from "./domain.mjs";
 // Custom account keys are validated by ai-auth; the service-role key stays inside this function.
 const DATASETS = new Set([
@@ -500,6 +500,10 @@ Deno.serve(async (req: Request) => {
       return json({ error: "unsupported_backup_format" }, 400, origin);
     }
     const actualNames = Object.keys(datasets).sort();
+    const sensitiveFields = findSensitiveDataKeys(datasets);
+    if (sensitiveFields.length) {
+      return json({ error: "sensitive_fields_in_backup", fields: sensitiveFields.slice(0, 20) }, 400, origin);
+    }
     if (actualNames.length !== names.length || actualNames.some((name, i) => name !== names[i]) ||
         archive.dataset_count !== names.length ||
         !Array.isArray(archive.dataset_names) ||
