@@ -30,7 +30,7 @@ async function sha256Hex(value: string): Promise<string> {
   return Array.from(new Uint8Array(digest)).map((byte) => byte.toString(16).padStart(2, "0")).join("");
 }
 
-const BANK_COMMIT = "9f56d09c8a0a6e9a8b4c9b0f0d4a5e9b7a3f1c2d";
+const BANK_COMMIT = "9f56d09cbd649f7a67fb49c9fffd7f71f74ac38e";
 const BANK_BASE = (Deno.env.get("EXAMBOOST_BANK_BASE") ??
   `https://raw.githubusercontent.com/schvinkk/dsh-examboost-ai/${BANK_COMMIT}/app/data_bank`).replace(/\\/$/, "");
 const BANK_FILES = [
