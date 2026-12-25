@@ -282,6 +282,29 @@ Deno.serve(async (req: Request) => {
   const route = url.searchParams.get("route") ?? "";
   if (req.method === "GET" && route) {
     try {
+      if (route === "/api/papers") {
+        const papers = await readUserDataset(supabaseUrl, serviceKey, accountId, "papers", []);
+        const list = Array.isArray(papers) ? papers : [];
+        return json({ papers: list.map(paperBrief).reverse(), total: list.length }, 200, origin);
+      }
+      if (route === "/api/templates") {
+        const templates = await readUserDataset(supabaseUrl, serviceKey, accountId, "paper_templates", []);
+        const list = Array.isArray(templates) ? templates : [];
+        return json({ templates: list.slice().reverse(), total: list.length }, 200, origin);
+      }
+      if (route.startsWith("/api/paper/")) {
+        const id = route.split("/").pop() || "";
+        const papers = await readUserDataset(supabaseUrl, serviceKey, accountId, "papers", []);
+        const paper = (Array.isArray(papers) ? papers : []).find((item) => item.id === id);
+        if (!paper) return json({ error: "试卷不存在" }, 404, origin);
+        if (url.searchParams.get("render")) {
+          return new Response(renderPaperHtml(paper), { status: 200, headers: {
+            "content-type": "text/html; charset=utf-8", "cache-control": "no-store",
+            ...(origin ? { "access-control-allow-origin": origin, vary: "Origin" } : {}),
+          }});
+        }
+        return json(paper, 200, origin);
+      }
       if (route.startsWith("/api/k12/")) {
         try {
           const context = await loadK12Context();
