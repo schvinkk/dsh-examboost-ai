@@ -72,3 +72,103 @@ export function reviewSummary(cards = [], today = new Date().toISOString().slice
   const due = dueCards(cards, today);
   return { due, total_due: due.length, total_cards: cards.length };
 }
+
+export function bktUpdate(prob, correct, pLearn = 0.25, pGuess = 0.2, pSlip = 0.1) {
+  prob = Math.min(0.99, Math.max(0.01, Number(prob)));
+  let num, den;
+  if (correct) {
+    num = prob * (1 - pSlip);
+    den = num + (1 - prob) * pGuess;
+  } else {
+    num = prob * pSlip;
+    den = num + (1 - prob) * (1 - pGuess);
+  }
+  let next = den ? num / den : prob;
+  if (correct) next = Math.min(0.99, next + (1 - next) * pLearn);
+  return Math.round(Math.max(0.01, Math.min(0.99, next)) * 1000) / 1000;
+}
+
+export function addMistake(mistakes = [], body = {}, now = new Date().toISOString()) {
+  if (!String(body.question || "").trim()) return { error: "question 必填" };
+  const item = {
+    id: "m_" + crypto.randomUUID(),
+    qid: body.id || "",
+    stage: body.stage || "",
+    subject: body.subject || "",
+    knowledge: body.knowledge || "",
+    question: body.question || "",
+    options: body.options || [],
+    answer: body.answer || "",
+    correct_answer: body.correct_answer || "",
+    explanation: body.explanation || "",
+    reason: body.reason || "未分类",
+    status: "待复习",
+    count: 1,
+    created: now,
+  };
+  return { mistakes: [...mistakes, item], item };
+}
+
+export function clearMistake(mistakes = [], body = {}, now = new Date().toISOString()) {
+  const updated = mistakes.map((item) => {
+    if ((body.id && item.id === body.id) || (body.qid && item.qid === body.qid)) {
+      return { ...item, status: "已消灭", cleared_at: now };
+    }
+    return item;
+  });
+  return updated;
+}
+
+export function deleteMistake(mistakes = [], id = "") {
+  return mistakes.filter((item) => item.id !== id);
+}
+
+export function updateKnowledge(knowledge = {}, body = {}) {
+  const subject = String(body.subject || "").trim();
+  if (!subject) return { error: "subject 必填" };
+  const updated = { ...knowledge };
+  const entry = { ...(updated[subject] || { prob: 0.2, mastered: false }) };
+  if (body.notes) entry.notes = body.notes;
+  if (body.prob !== undefined && body.prob !== null) {
+    const probability = Number(body.prob);
+    if (Number.isFinite(probability)) {
+      entry.prob = Math.max(0, Math.min(1, probability));
+      entry.mastered = entry.prob >= 0.8;
+    }
+  }
+  updated[subject] = entry;
+  return { knowledge: updated };
+}
+
+export function addCheckin(days = [], stats = {}, body = {}, today = new Date().toISOString().slice(0, 10), now = new Date().toISOString()) {
+  const note = String(body.note || "").trim().slice(0, 200);
+  const minutes = Math.max(0, Math.min(1440, Number.parseInt(body.minutes, 10) || 0));
+  const updated = [...days];
+  const index = updated.findIndex((item) => item.date === today);
+  if (index >= 0) {
+    updated[index] = {
+      ...updated[index],
+      note: note || updated[index].note || "",
+      minutes: (Number(updated[index].minutes) || 0) + minutes,
+    };
+  } else {
+    updated.push({ date: today, note, minutes, answered: Number(stats.total || 0), created: now });
+  }
+  return updated;
+}
+
+export function addNote(notes = [], body = {}, now = new Date().toISOString()) {
+  const text = String(body.text || "").trim();
+  if (!text) return { error: "text 必填" };
+  const note = {
+    id: "n_" + crypto.randomUUID(),
+    text: text.slice(0, 4000),
+    subject: String(body.subject || "").trim(),
+    created: now,
+  };
+  return { notes: [...notes, note], note };
+}
+
+export function deleteNote(notes = [], id = "") {
+  return notes.filter((note) => note.id !== id);
+}
