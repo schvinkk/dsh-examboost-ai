@@ -1,3 +1,4 @@
+import { normalizeQuestion } from "./domain.mjs";
 
 export const EXAMBOOST_AI_SYSTEM_PROMPT =
   "你是 ExamBoost 综合备考导师，服务考公考编、考研、四六级、K12、职业资格等各学段学习者。" +
