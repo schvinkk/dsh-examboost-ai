@@ -104,39 +104,39 @@ Deno.serve(async (req: Request) => {
         return json(reviewSummary(Array.isArray(cards) ? cards : []), 200, origin);
       }
       if (route === "/api/knowledge") {
-        const knowledge = await readUserDataset(supabaseUrl, anonKey, authorization, user.id, "knowledge", {});
+        const knowledge = await readUserDataset(supabaseUrl, serviceKey, authorization, accountId, "knowledge", {});
         return json({ knowledge, total: Object.keys(knowledge || {}).length }, 200, origin);
       }
       if (route === "/api/plan") {
-        const plan = await readUserDataset(supabaseUrl, anonKey, authorization, user.id, "plan", null);
+        const plan = await readUserDataset(supabaseUrl, serviceKey, authorization, accountId, "plan", null);
         return json({ plan }, 200, origin);
       }
       if (route === "/api/notes") {
-        const notes = await readUserDataset(supabaseUrl, anonKey, authorization, user.id, "notes", []);
+        const notes = await readUserDataset(supabaseUrl, serviceKey, authorization, accountId, "notes", []);
         return json({ notes }, 200, origin);
       }
       if (route === "/api/profile") {
-        const profile = await readUserDataset(supabaseUrl, anonKey, authorization, user.id, "profile", {});
+        const profile = await readUserDataset(supabaseUrl, serviceKey, authorization, accountId, "profile", {});
         return json({ profile, stages: STAGES, goals: EXAM_GOALS, greeting: profileGreeting(profile || {}) }, 200, origin);
       }
       if (route === "/api/checkin") {
         const [days, stats] = await Promise.all([
-          readUserDataset(supabaseUrl, anonKey, authorization, user.id, "checkin", []),
-          readUserDataset(supabaseUrl, anonKey, authorization, user.id, "stats", {}),
+          readUserDataset(supabaseUrl, serviceKey, authorization, accountId, "checkin", []),
+          readUserDataset(supabaseUrl, serviceKey, authorization, accountId, "stats", {}),
         ]);
         return json({ days, streak: calcStreak(stats || {}) }, 200, origin);
       }
       if (route === "/api/stats") {
         const [stats, knowledge, mistakes, cards] = await Promise.all([
-          readUserDataset(supabaseUrl, anonKey, authorization, user.id, "stats", {}),
-          readUserDataset(supabaseUrl, anonKey, authorization, user.id, "knowledge", {}),
-          readUserDataset(supabaseUrl, anonKey, authorization, user.id, "mistakes", []),
-          readUserDataset(supabaseUrl, anonKey, authorization, user.id, "cards", []),
+          readUserDataset(supabaseUrl, serviceKey, authorization, accountId, "stats", {}),
+          readUserDataset(supabaseUrl, serviceKey, authorization, accountId, "knowledge", {}),
+          readUserDataset(supabaseUrl, serviceKey, authorization, accountId, "mistakes", []),
+          readUserDataset(supabaseUrl, serviceKey, authorization, accountId, "cards", []),
         ]);
         return json(buildStats(stats || {}, knowledge || {}, mistakes || [], cards || []), 200, origin);
       }
       if (route === "/api/fsrs/status") {
-        const cards = await readUserDataset(supabaseUrl, anonKey, authorization, user.id, "cards", []);
+        const cards = await readUserDataset(supabaseUrl, serviceKey, authorization, accountId, "cards", []);
         return json({ total: cards.length, due: fsrsDueCount(cards), algorithm: "FSRS-5 (py-fsrs 官方公式)" }, 200, origin);
       }
       return json({ error: "route_not_migrated", route }, 404, origin);
@@ -150,66 +150,66 @@ Deno.serve(async (req: Request) => {
     try { body = await req.json(); } catch { return json({ error: "invalid_json" }, 400, origin); }
     try {
       if (route === "/api/mistakes") {
-        const current = await readUserDataset(supabaseUrl, anonKey, authorization, user.id, "mistakes", []);
+        const current = await readUserDataset(supabaseUrl, serviceKey, authorization, accountId, "mistakes", []);
         const result = addMistake(Array.isArray(current) ? current : [], body);
         if (result.error) return json({ error: result.error }, 400, origin);
-        await writeUserDataset(supabaseUrl, serviceKey, authorization, accountId, "mistakes", result.mistakes);
+        await writeUserDataset(supabaseUrl, serviceKey, authorization, accountId, accountId, "mistakes", result.mistakes);
         return json({ ok: true, id: result.item.id }, 200, origin);
       }
       if (route === "/api/mistakes/clear") {
-        const current = await readUserDataset(supabaseUrl, anonKey, authorization, user.id, "mistakes", []);
+        const current = await readUserDataset(supabaseUrl, serviceKey, authorization, accountId, "mistakes", []);
         const mistakes = clearMistake(Array.isArray(current) ? current : [], body);
-        await writeUserDataset(supabaseUrl, serviceKey, authorization, accountId, "mistakes", mistakes);
+        await writeUserDataset(supabaseUrl, serviceKey, authorization, accountId, accountId, "mistakes", mistakes);
         const [stats, knowledge, cards] = await Promise.all([
-          readUserDataset(supabaseUrl, anonKey, authorization, user.id, "stats", {}),
-          readUserDataset(supabaseUrl, anonKey, authorization, user.id, "knowledge", {}),
-          readUserDataset(supabaseUrl, anonKey, authorization, user.id, "cards", []),
+          readUserDataset(supabaseUrl, serviceKey, authorization, accountId, "stats", {}),
+          readUserDataset(supabaseUrl, serviceKey, authorization, accountId, "knowledge", {}),
+          readUserDataset(supabaseUrl, serviceKey, authorization, accountId, "cards", []),
         ]);
         return json({ ok: true, stats: buildStats(stats || {}, knowledge || {}, mistakes, cards || []) }, 200, origin);
       }
       if (route === "/api/mistakes/delete") {
-        const current = await readUserDataset(supabaseUrl, anonKey, authorization, user.id, "mistakes", []);
-        await writeUserDataset(supabaseUrl, anonKey, authorization, "mistakes",
+        const current = await readUserDataset(supabaseUrl, serviceKey, authorization, accountId, "mistakes", []);
+        await writeUserDataset(supabaseUrl, serviceKey, authorization, accountId, "mistakes",
           deleteMistake(Array.isArray(current) ? current : [], String(body.id || "")));
         return json({ ok: true }, 200, origin);
       }
       if (route === "/api/knowledge") {
-        const current = await readUserDataset(supabaseUrl, anonKey, authorization, user.id, "knowledge", {});
+        const current = await readUserDataset(supabaseUrl, serviceKey, authorization, accountId, "knowledge", {});
         const result = updateKnowledge(current || {}, body);
         if (result.error) return json({ error: result.error }, 400, origin);
-        await writeUserDataset(supabaseUrl, anonKey, authorization, "knowledge", result.knowledge);
+        await writeUserDataset(supabaseUrl, serviceKey, authorization, accountId, "knowledge", result.knowledge);
         return json({ ok: true, knowledge: result.knowledge }, 200, origin);
       }
       if (route === "/api/checkin") {
         const [current, stats] = await Promise.all([
-          readUserDataset(supabaseUrl, anonKey, authorization, user.id, "checkin", []),
-          readUserDataset(supabaseUrl, anonKey, authorization, user.id, "stats", {}),
+          readUserDataset(supabaseUrl, serviceKey, authorization, accountId, "checkin", []),
+          readUserDataset(supabaseUrl, serviceKey, authorization, accountId, "stats", {}),
         ]);
         const days = addCheckin(Array.isArray(current) ? current : [], stats || {}, body);
-        await writeUserDataset(supabaseUrl, anonKey, authorization, "checkin", days);
+        await writeUserDataset(supabaseUrl, serviceKey, authorization, accountId, "checkin", days);
         return json({ ok: true, days, streak: calcStreak(stats || {}) }, 200, origin);
       }
       if (route === "/api/notes") {
-        const current = await readUserDataset(supabaseUrl, anonKey, authorization, user.id, "notes", []);
+        const current = await readUserDataset(supabaseUrl, serviceKey, authorization, accountId, "notes", []);
         const result = addNote(Array.isArray(current) ? current : [], body);
         if (result.error) return json({ error: result.error }, 400, origin);
-        await writeUserDataset(supabaseUrl, anonKey, authorization, "notes", result.notes);
+        await writeUserDataset(supabaseUrl, serviceKey, authorization, accountId, "notes", result.notes);
         return json({ ok: true, note: result.note }, 200, origin);
       }
       if (route === "/api/profile") {
         const profile = normalizeProfile(body);
-        await writeUserDataset(supabaseUrl, anonKey, authorization, "profile", profile);
+        await writeUserDataset(supabaseUrl, serviceKey, authorization, accountId, "profile", profile);
         return json({ ok: true, profile, greeting: profileGreeting(profile) }, 200, origin);
       }
       if (route === "/api/plan") {
         const result = generatePlan(body);
         if (result.error) return json({ error: result.error }, 400, origin);
-        await writeUserDataset(supabaseUrl, anonKey, authorization, "plan", result.plan);
+        await writeUserDataset(supabaseUrl, serviceKey, authorization, accountId, "plan", result.plan);
         return json({ ok: true, plan: result.plan }, 200, origin);
       }
       if (route === "/api/notes/delete") {
-        const current = await readUserDataset(supabaseUrl, anonKey, authorization, user.id, "notes", []);
-        await writeUserDataset(supabaseUrl, anonKey, authorization, "notes",
+        const current = await readUserDataset(supabaseUrl, serviceKey, authorization, accountId, "notes", []);
+        await writeUserDataset(supabaseUrl, serviceKey, authorization, accountId, "notes",
           deleteNote(Array.isArray(current) ? current : [], String(body.id || "")));
         return json({ ok: true }, 200, origin);
       }
@@ -286,7 +286,7 @@ Deno.serve(async (req: Request) => {
   // RPC is callable only by service_role; accountId was resolved by ai-auth above.
   const response = await fetch(`${supabaseUrl}/rest/v1/rpc/eb_upsert_account_dataset`, {
     method: "POST",
-    headers: { apikey: anonKey, authorization, "content-type": "application/json" },
+    headers: { apikey: serviceKey, authorization, "content-type": "application/json" },
     body: JSON.stringify({ p_account_id: accountId, p_dataset: dataset, p_data: body.data, p_schema_version: 1 }),
   });
   return new Response(await response.text() || "[]", { status: response.status, headers: {
