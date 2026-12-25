@@ -500,6 +500,30 @@ Deno.serve(async (req: Request) => {
   const route = url.searchParams.get("route") ?? "";
   if (req.method === "GET" && route) {
     try {
+      if (route === "/api/ai/providers" || route === "/api/ai/config") {
+        const config = await readAccountLlmConfig(supabaseUrl, serviceKey, accountId);
+        const providers = accountAiProviders(config);
+        const active = providers[0] || null;
+        if (route === "/api/ai/providers") {
+          return json({
+            providers, active: active?.id || null, ready: Boolean(active),
+            hint: active ? "免费 AI 通道已配置；若上游限流会自动尝试备用通道" : "没有可用 AI 通道",
+          }, 200, origin);
+        }
+        return json({
+          base_url: config.base_url || "", model: config.model || "",
+          has_key: Boolean(config.api_key), key_fingerprint: maskedApiKey(config.api_key || ""),
+          preferred: config.preferred || "", auto: config.auto !== false,
+          active: active ? { id: active.id, label: active.label, model: active.model, anon: active.anon } : null,
+        }, 200, origin);
+      }
+      if (route === "/api/ai/test") {
+        const config = await readAccountLlmConfig(supabaseUrl, serviceKey, accountId);
+        const providers = accountAiProviders(config);
+        const selectedId = url.searchParams.get("provider") || providers[0]?.id || "";
+        const selected = providers.find((item) => item.id === selectedId);
+        return json(await testAiProvider(selectedId, config, selected), 200, origin);
+      }
       if (route === "/api/sources") {
         const [builtin, custom] = await Promise.all([
           loadStaticAppJson("sources.json"),
