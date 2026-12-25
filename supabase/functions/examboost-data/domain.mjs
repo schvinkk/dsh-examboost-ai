@@ -1185,3 +1185,43 @@ export function blueprintFromTemplate(template, stage = "通用") {
 export function paperTemplatePromptText(text) {
   return paperTemplatePrompt(text);
 }
+
+export function aiSectionPrompt(section, subject, stage, knowledge = "", difficulty = "") {
+  const knowledgeText = knowledge ? `重点考查知识点：${knowledge}。` : "";
+  const difficultyText = difficulty ? `难度：${difficulty}。` : "";
+  const count = section.count;
+  let format;
+  if (section.type === "选择题") format = '{"question":"题干","options":["A. ...","B. ...","C. ...","D. ..."],"answer":"A","explanation":"解析"}';
+  else if (section.type === "填空题") format = '{"question":"题干（空用____）","answer":"答案","explanation":"解析"}';
+  else if (section.type === "判断题") format = '{"question":"陈述句","answer":"√ 或 ×","explanation":"解析"}';
+  else format = '{"question":"题干（可分小问）","answer":"完整解答过程与最终答案","explanation":"要点"}';
+  return `你是资深${stage}${subject}命题教师。请命制 ${count} 道${section.type}，用于正规考试。${knowledgeText}${difficultyText}
+要求：题干严谨无歧义、数值合理、难度梯度排列；解析写清关键步骤；不得重复。
+严格输出 JSON 数组（不要 markdown 代码块），每题格式：${format}`;
+}
+
+export function parseAiQuestions(raw) {
+  let text = String(raw || "").trim().replace(/^\x60\x60\x60(?:json)?\s*|\s*\x60\x60\x60$/gs, "");
+  let data;
+  try { data = JSON.parse(text); }
+  catch {
+    const match = text.match(/\[[\s\S]*\]/);
+    if (!match) return [];
+    try { data = JSON.parse(match[0]); } catch { return []; }
+  }
+  const out = [];
+  for (const [index, item] of (Array.isArray(data) ? data : []).entries()) {
+    if (!item || typeof item !== "object" || !String(item.question || "").trim()) continue;
+    const options = (Array.isArray(item.options) ? item.options : []).map(String).filter((value) => value.trim());
+    out.push({
+      id: `ai_${Date.now()}_${index}_${crypto.randomUUID().slice(0, 6)}`,
+      question: String(item.question).trim(), options,
+      answer: String(item.answer || "").trim(),
+      explanation: String(item.explanation || "").trim(),
+      type: options.length ? "选择题" : "解答题",
+      difficulty: 2, source: "AI 生成 ⚠️（建议教师审核）", ai: true,
+      knowledge: String(item.knowledge || "").trim(),
+    });
+  }
+  return out;
+}
