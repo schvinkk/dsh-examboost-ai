@@ -122,7 +122,7 @@ def canonical_json(value) -> str:
             if not all(isinstance(key, str) for key in item):
                 raise TypeError("JSON object keys must be strings")
             pairs = []
-            for key in sorted(item):
+            for key in sorted(item, key=lambda value: value.encode("utf-16-be", "surrogatepass")):
                 pairs.append(
                     json.dumps(key, ensure_ascii=False, separators=(",", ":"))
                     + ":"
