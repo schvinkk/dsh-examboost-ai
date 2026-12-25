@@ -45,9 +45,7 @@ def validate(payload: dict) -> list[str]:
     if payload.get("dataset_counts") != expected_counts:
         errors.append("dataset_counts 与实际数据量不一致")
 
-    canonical = json.dumps(
-        datasets, ensure_ascii=False, sort_keys=True, separators=(",", ":")
-    ).encode("utf-8")
+    canonical = edata.canonical_json(datasets).encode("utf-8")
     digest = hashlib.sha256(canonical).hexdigest()
     if payload.get("sha256") != digest:
         errors.append("SHA-256 校验失败：文件可能损坏或被修改")
