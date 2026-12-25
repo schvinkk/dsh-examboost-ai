@@ -124,6 +124,9 @@ test("answer grading handles choices and punctuation-insensitive text", () => {
   assert.deepEqual(gradeAnswer(choice, "b"), { chosen: "B", is_correct: true });
   const fill = normalizeQuestion({ id: "q2", question: "填空", answer: "你好，世界！" });
   assert.deepEqual(gradeAnswer(fill, " 你好 世界 "), { chosen: "你好 世界", is_correct: true });
+  const multi = normalizeQuestion({ id: "q3", question: "多选", options: ["A", "B"], answer: "AB" });
+  assert.equal(multi.is_choice, false);
+  assert.equal(gradeAnswer(multi, "A,B").is_correct, true);
 });
 
 test("answer mutation atomically prepares stats, knowledge, mistakes and review card data", () => {
