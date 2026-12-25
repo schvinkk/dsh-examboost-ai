@@ -98,12 +98,48 @@ async function downloadBackup() {
   }
 }
 
+// The canonical app can reuse the main site's existing account session.
+// Keep this feature flag OFF until the full data import and route-parity gates pass.
+const SUPABASE_DATA_ROUTES = new Set([
+  "/api/mistakes", "/api/mistakes/clear", "/api/mistakes/delete",
+  "/api/review", "/api/knowledge", "/api/plan", "/api/stats",
+  "/api/checkin", "/api/notes", "/api/notes/delete", "/api/profile",
+  "/api/fsrs/status",
+]);
+function siteAccountKey() {
+  try {
+    const account = JSON.parse(localStorage.getItem("xz_acct") || "null");
+    return account && typeof account.key === "string" ? account.key : "";
+  } catch (_) { return ""; }
+}
+function supabaseDataRequest(path, opts, accountKey) {
+  const requested = new URL(path, location.origin);
+  const target = new URL("/examboost-data/data", location.origin);
+  target.searchParams.set("route", requested.pathname);
+  requested.searchParams.forEach((value, key) => target.searchParams.set(key, value));
+  const headers = Object.assign({}, opts.headers || {});
+  delete headers["X-EB-Device"];
+  delete headers["X-Relay-Key"];
+  headers.Authorization = "Bearer " + accountKey;
+  return { url: target.toString(), options: Object.assign({}, opts, { headers }) };
+}
+
 async function api(path, opts) {
-  const url = (path.startsWith("http") ? "" : API_BASE) + path;
   opts = opts || {};
-  opts.headers = Object.assign({ "X-EB-Device": EB_DEVICE }, opts.headers || {});
-  if (RELAY_KEY) opts.headers["X-Relay-Key"] = RELAY_KEY;
-  const res = await fetch(url, opts);
+  let url = (path.startsWith("http") ? "" : API_BASE) + path;
+  let requestOptions = Object.assign({}, opts);
+  const accountKey = siteAccountKey();
+  const routePath = path.startsWith("http") ? "" : new URL(path, location.origin).pathname;
+  if (window.EXAMBOOST_SUPABASE_DATA_ENABLED === true &&
+      accountKey && SUPABASE_DATA_ROUTES.has(routePath) && !path.startsWith("http")) {
+    const request = supabaseDataRequest(path, requestOptions, accountKey);
+    url = request.url;
+    requestOptions = request.options;
+  } else {
+    requestOptions.headers = Object.assign({ "X-EB-Device": EB_DEVICE }, requestOptions.headers || {});
+    if (RELAY_KEY) requestOptions.headers["X-Relay-Key"] = RELAY_KEY;
+  }
+  const res = await fetch(url, requestOptions);
   const text = await res.text();
   let data;
   try { data = text ? JSON.parse(text) : {}; }
