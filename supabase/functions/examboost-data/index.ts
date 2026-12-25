@@ -1,5 +1,8 @@
 // ExamBoost authenticated per-user data API.
-import { buildStats, calcStreak, dueCards, listMistakes, reviewSummary } from "./domain.mjs";
+import {
+  addCheckin, addMistake, addNote, buildStats, calcStreak, clearMistake,
+  deleteMistake, deleteNote, dueCards, listMistakes, reviewSummary, updateKnowledge,
+} from "./domain.mjs";
 // Caller JWT is forwarded to PostgREST; RLS and auth.uid() are the authorization boundary.
 const DATASETS = new Set([
   "stats", "mistakes", "knowledge", "cards", "plan", "checkin", "notes",
@@ -40,6 +43,21 @@ async function readUserDataset(
   if (!response.ok) throw new Error("dataset_read_failed");
   const rows = await response.json();
   return Array.isArray(rows) && rows.length ? rows[0].data : fallback;
+}
+
+async function writeUserDataset(
+  supabaseUrl: string,
+  anonKey: string,
+  authorization: string,
+  dataset: string,
+  data: unknown,
+): Promise<void> {
+  const response = await fetch(`${supabaseUrl}/rest/v1/rpc/eb_upsert_user_dataset`, {
+    method: "POST",
+    headers: { apikey: anonKey, authorization, "content-type": "application/json" },
+    body: JSON.stringify({ p_dataset: dataset, p_data: data, p_schema_version: 1 }),
+  });
+  if (!response.ok) throw new Error("dataset_write_failed");
 }
 
 const json = (body: unknown, status = 200, origin = "") =>
@@ -117,6 +135,69 @@ Deno.serve(async (req: Request) => {
       return json({ error: "route_not_migrated", route }, 404, origin);
     } catch {
       return json({ error: "dataset_read_failed" }, 502, origin);
+    }
+  }
+
+  if (req.method === "POST" && route) {
+    let body: Record<string, unknown>;
+    try { body = await req.json(); } catch { return json({ error: "invalid_json" }, 400, origin); }
+    try {
+      if (route === "/api/mistakes") {
+        const current = await readUserDataset(supabaseUrl, anonKey, authorization, user.id, "mistakes", []);
+        const result = addMistake(Array.isArray(current) ? current : [], body);
+        if (result.error) return json({ error: result.error }, 400, origin);
+        await writeUserDataset(supabaseUrl, anonKey, authorization, "mistakes", result.mistakes);
+        return json({ ok: true, id: result.item.id }, 200, origin);
+      }
+      if (route === "/api/mistakes/clear") {
+        const current = await readUserDataset(supabaseUrl, anonKey, authorization, user.id, "mistakes", []);
+        const mistakes = clearMistake(Array.isArray(current) ? current : [], body);
+        await writeUserDataset(supabaseUrl, anonKey, authorization, "mistakes", mistakes);
+        const [stats, knowledge, cards] = await Promise.all([
+          readUserDataset(supabaseUrl, anonKey, authorization, user.id, "stats", {}),
+          readUserDataset(supabaseUrl, anonKey, authorization, user.id, "knowledge", {}),
+          readUserDataset(supabaseUrl, anonKey, authorization, user.id, "cards", []),
+        ]);
+        return json({ ok: true, stats: buildStats(stats || {}, knowledge || {}, mistakes, cards || []) }, 200, origin);
+      }
+      if (route === "/api/mistakes/delete") {
+        const current = await readUserDataset(supabaseUrl, anonKey, authorization, user.id, "mistakes", []);
+        await writeUserDataset(supabaseUrl, anonKey, authorization, "mistakes",
+          deleteMistake(Array.isArray(current) ? current : [], String(body.id || "")));
+        return json({ ok: true }, 200, origin);
+      }
+      if (route === "/api/knowledge") {
+        const current = await readUserDataset(supabaseUrl, anonKey, authorization, user.id, "knowledge", {});
+        const result = updateKnowledge(current || {}, body);
+        if (result.error) return json({ error: result.error }, 400, origin);
+        await writeUserDataset(supabaseUrl, anonKey, authorization, "knowledge", result.knowledge);
+        return json({ ok: true, knowledge: result.knowledge }, 200, origin);
+      }
+      if (route === "/api/checkin") {
+        const [current, stats] = await Promise.all([
+          readUserDataset(supabaseUrl, anonKey, authorization, user.id, "checkin", []),
+          readUserDataset(supabaseUrl, anonKey, authorization, user.id, "stats", {}),
+        ]);
+        const days = addCheckin(Array.isArray(current) ? current : [], stats || {}, body);
+        await writeUserDataset(supabaseUrl, anonKey, authorization, "checkin", days);
+        return json({ ok: true, days, streak: calcStreak(stats || {}) }, 200, origin);
+      }
+      if (route === "/api/notes") {
+        const current = await readUserDataset(supabaseUrl, anonKey, authorization, user.id, "notes", []);
+        const result = addNote(Array.isArray(current) ? current : [], body);
+        if (result.error) return json({ error: result.error }, 400, origin);
+        await writeUserDataset(supabaseUrl, anonKey, authorization, "notes", result.notes);
+        return json({ ok: true, note: result.note }, 200, origin);
+      }
+      if (route === "/api/notes/delete") {
+        const current = await readUserDataset(supabaseUrl, anonKey, authorization, user.id, "notes", []);
+        await writeUserDataset(supabaseUrl, anonKey, authorization, "notes",
+          deleteNote(Array.isArray(current) ? current : [], String(body.id || "")));
+        return json({ ok: true }, 200, origin);
+      }
+      return json({ error: "route_not_migrated", route }, 404, origin);
+    } catch {
+      return json({ error: "dataset_write_failed" }, 502, origin);
     }
   }
 
