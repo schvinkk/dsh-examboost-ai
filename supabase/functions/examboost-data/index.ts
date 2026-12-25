@@ -1082,16 +1082,18 @@ Deno.serve(async (req: Request) => {
         const subject = String(body.subject || "综合").trim();
         const stage = String(body.stage || "通用").trim();
         const duration = Math.max(20, Math.min(300, Number.parseInt(String(body.duration || 90), 10) || 90));
-        const blueprint = normalizePaperBlueprint(body.blueprint, stage);
+        type PaperBlueprintSection = { section: string; type: string; count: number; score: number };
+        const blueprint = normalizePaperBlueprint(body.blueprint, stage) as PaperBlueprintSection[];
         const knowledge = String(body.knowledge || "").trim();
         const difficulty = String(body.difficulty || "中").trim();
-        const parts = blueprint.map((section) => aiSectionPrompt(section, subject, stage, knowledge, difficulty));
+        const parts = blueprint.map((section: PaperBlueprintSection) => aiSectionPrompt(section, subject, stage, knowledge, difficulty));
+        const requestedCount = blueprint.reduce<number>((sum: number, item: PaperBlueprintSection) => sum + item.count, 0);
         const prompt = parts.join("\n\n") +
           "\n\n全部输出为一个 JSON 对象，形如 {\"sections\":[{\"section\":...,\"type\":...,\"questions\":[...]}]}。不要代码块标记。";
         const result = await accountChat(supabaseUrl, serviceKey, accountId, req,
           [{ role: "user", content: prompt }], {
             temperature: 0.4, timeout_ms: 110000,
-            max_tokens: Math.min(20000, 1200 + blueprint.reduce((sum, item) => sum + item.count, 0) * 500),
+            max_tokens: Math.min(20000, 1200 + requestedCount * 500),
           });
         if (!result.ok) return json({ error: "AI 组卷失败：" + result.error, detail: result.errors }, 502, origin);
         const parsed = parseJsonObject(result.content);
@@ -1100,10 +1102,10 @@ Deno.serve(async (req: Request) => {
         }
         const sections: any[] = [];
         for (const section of parsed.sections) {
-          const questions = parseAiQuestions(JSON.stringify(section?.questions || []));
+          const questions: Array<Record<string, any>> = parseAiQuestions(JSON.stringify(section?.questions || [])) as Array<Record<string, any>>;
           if (!questions.length) continue;
           const score = Math.max(1, Math.min(60, Number.parseInt(String(section.score || 3), 10) || 3));
-          questions.forEach((question) => { question.score = score; });
+          questions.forEach((question: Record<string, any>) => { question.score = score; });
           sections.push({
             section: String(section.section || "大题"),
             type: String(section.type || "选择题"),
@@ -1123,9 +1125,10 @@ Deno.serve(async (req: Request) => {
           },
           sections,
         };
-        const count = sections.reduce((sum, section) => sum + section.questions.length, 0);
-        const score = sections.reduce((sum, section) =>
-          sum + section.questions.reduce((total, question) => total + Number(question.score || 0), 0), 0);
+        const typedSections = sections as Array<{ questions: Array<{ score?: unknown }> }>;
+        const count = typedSections.reduce<number>((sum: number, section) => sum + section.questions.length, 0);
+        const score = typedSections.reduce<number>((sum: number, section) =>
+          sum + section.questions.reduce<number>((total: number, question) => total + Number(question.score || 0), 0), 0);
         return json({ ok: true, paper, provider: result.provider, count, score }, 200, origin);
       }
       if (route === "/api/paper/recognize-template") {
@@ -1429,22 +1432,26 @@ Deno.serve(async (req: Request) => {
         } else if (source === "ai") {
           const knowledge = String(body.knowledge || "").trim();
           const difficulty = String(body.difficulty || "中").trim();
-          const parts = blueprint.map((section) => aiSectionPrompt(section, meta.subject || "综合", stage || "通用", knowledge, difficulty));
+          type PaperBlueprintSection = { section: string; type: string; count: number; score: number };
+          const typedBlueprint = blueprint as PaperBlueprintSection[];
+          const parts = typedBlueprint.map((section: PaperBlueprintSection) =>
+            aiSectionPrompt(section, meta.subject || "综合", stage || "通用", knowledge, difficulty));
+          const requestedCount = typedBlueprint.reduce<number>((sum: number, item: PaperBlueprintSection) => sum + item.count, 0);
           const prompt = parts.join("\n\n") +
             "\n\n全部输出为一个 JSON 对象，形如 {\"sections\":[{\"section\":...,\"type\":...,\"questions\":[...]}]}。不要代码块标记。";
           const result = await accountChat(supabaseUrl, serviceKey, accountId, req,
             [{ role: "user", content: prompt }], { temperature: 0.4, timeout_ms: 110000,
-              max_tokens: Math.min(20000, 1200 + blueprint.reduce((sum, item) => sum + item.count, 0) * 500) });
+              max_tokens: Math.min(20000, 1200 + requestedCount * 500) });
           if (!result.ok) return json({ error: "AI 同款组卷失败：" + result.error, detail: result.errors }, 502, origin);
           const parsed = parseJsonObject(result.content);
           if (!parsed || !Array.isArray(parsed.sections)) {
             return json({ error: "模型返回无法解析为试卷 JSON", raw: result.content.slice(0, 1200) }, 502, origin);
           }
           for (const item of parsed.sections) {
-            const questions = parseAiQuestions(JSON.stringify(item?.questions || []));
+            const questions: Array<Record<string, any>> = parseAiQuestions(JSON.stringify(item?.questions || [])) as Array<Record<string, any>>;
             if (!questions.length) continue;
             const score = Math.max(1, Math.min(60, Number.parseInt(String(item.score || 3), 10) || 3));
-            questions.forEach((question) => { question.score = score; });
+            questions.forEach((question: Record<string, any>) => { question.score = score; });
             sections.push({ section: String(item.section || "大题"), type: String(item.type || "选择题"), score, questions });
           }
           if (!sections.length) return json({ error: "AI 未产出可用试卷", raw: result.content.slice(0, 1200) }, 502, origin);
@@ -1457,9 +1464,10 @@ Deno.serve(async (req: Request) => {
           meta: { ...meta, source: source === "ai" ? `AI 同款组卷 ⚠️（${provider}）` : meta.source },
           sections,
         };
-        const count = sections.reduce((sum, section) => sum + section.questions.length, 0);
-        const score = sections.reduce((sum, section) =>
-          sum + section.questions.reduce((total, question) => total + Number(question.score || 0), 0), 0);
+        const typedSections = sections as Array<{ questions: Array<{ score?: unknown }> }>;
+        const count = typedSections.reduce<number>((sum: number, section) => sum + section.questions.length, 0);
+        const score = typedSections.reduce<number>((sum: number, section) =>
+          sum + section.questions.reduce<number>((total: number, question) => total + Number(question.score || 0), 0), 0);
         return json({ ok: true, paper, count, score, provider }, 200, origin);
       }
       if (route === "/api/paper/recognize-template") {
