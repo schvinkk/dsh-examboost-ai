@@ -92,8 +92,10 @@ Source: `app/server.py` on the migration branch. This is the porting checklist; 
 
 The Supabase Edge Function now implements authenticated equivalents for these data-backed routes:
 
-- GET: `/api/mistakes`, `/api/review`, `/api/knowledge`, `/api/plan`, `/api/stats`, `/api/checkin`, `/api/notes`, `/api/profile`, `/api/fsrs/status`.
-- POST: `/api/mistakes`, `/api/mistakes/clear`, `/api/mistakes/delete`, `/api/knowledge`, `/api/plan`, `/api/checkin`, `/api/notes`, `/api/notes/delete`, `/api/profile`.
+- GET: `/api/facets`, `/api/questions`, `/api/question/<id>`, `/api/mistakes`, `/api/review`, `/api/knowledge`, `/api/plan`, `/api/stats`, `/api/checkin`, `/api/notes`, `/api/profile`, `/api/fsrs/status`.
+- POST: `/api/answer`, `/api/answer-batch`, `/api/mistakes`, `/api/mistakes/clear`, `/api/mistakes/delete`, `/api/knowledge`, `/api/plan`, `/api/checkin`, `/api/notes`, `/api/notes/delete`, `/api/profile`.
+
+Built-in question JSON is fetched from a pinned public Git commit and cached in the Edge Function. These routes remain unchecked in the matrix until the frontend is wired to the authenticated endpoint and end-to-end request/response parity is verified.
 
 Pure domain behavior is covered by Node contract tests. These routes remain unchecked in the matrix until the frontend is wired to the authenticated endpoint and end-to-end request/response parity is verified.
 
