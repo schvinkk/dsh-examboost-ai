@@ -14,6 +14,10 @@ import {
 } from "./domain.mjs";
 import {
   EXAMBOOST_AI_SYSTEM_PROMPT, groundedSystemPrompt, buildGroundedGeneratePrompt,
+  parseJsonArray, parseJsonObject, parseAiQuestions, buildQuizHtml,
+} from "./ai.mjs";
+import {
+  EXAMBOOST_AI_SYSTEM_PROMPT, groundedSystemPrompt, buildGroundedGeneratePrompt,
   parseJsonArray, parseJsonObject, buildQuizHtml,
 } from "./ai.mjs";
 // Custom account keys are validated by ai-auth; the service-role key stays inside this function.
@@ -306,6 +310,14 @@ function extractJsonPayload(raw: string): any {
   const text = String(raw || "").trim().replace(/^\x60\x60\x60(?:json)?\s*|\s*\x60\x60\x60$/gs, "");
   const match = text.match(/\{[\s\S]*\}/);
   try { return JSON.parse(match ? match[0] : text); } catch { return null; }
+}
+
+async function accountChat(
+  supabaseUrl: string, serviceKey: string, accountId: number,
+  req: Request, messages: any[], options: any = {},
+): Promise<any> {
+  const config = await readAccountLlmConfig(supabaseUrl, serviceKey, accountId);
+  return await chatWithFallback(req, messages, options, config);
 }
 
 async function readAccountLlmConfig(
