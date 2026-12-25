@@ -25,7 +25,7 @@ def find_sensitive_keys(value, path="$") -> list[str]:
     found: list[str] = []
     if isinstance(value, dict):
         for key, item in value.items():
-            normalized = re.sub(r"[^a-z0-9]+", "_", re.sub(r"([a-z0-9])([A-Z])", r"\\1_\\2", str(key)).lower())
+            normalized = re.sub(r"[^a-z0-9]+", "_", re.sub(r"([a-z0-9])([A-Z])", r"\1_\2", str(key)).lower())
             if normalized in SENSITIVE_KEYS:
                 found.append(f"{path}.{key}")
             found.extend(find_sensitive_keys(item, f"{path}.{key}"))
