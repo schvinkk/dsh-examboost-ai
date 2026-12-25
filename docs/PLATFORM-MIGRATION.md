@@ -51,9 +51,10 @@ The additive table migration and atomic upsert RPC have now been applied to the 
 
 ## Current implementation status\n\n- [x] Create isolated Supabase table with RLS for all 19 dataset names.\n- [x] Add atomic revisioned upsert RPC deriving the owner from auth.uid().
 - [x] Add atomic all-19-dataset import RPC; invalid or incomplete archives are rejected before any write.
-- [x] Use cross-runtime canonical JSON so Python backups and the Edge Function can verify the same SHA-256 checksum.\n- [x] Deploy authenticated Edge Function for per-dataset GET/PUT and complete-backup import and SHA-256 verification; deployed version 5 with JWT verification enabled, explicit origin allowlist and SHA-256 import verification.
-- [x] Port the first authenticated read-only study routes: mistakes, review queue, knowledge, plan, stats, check-in, notes and FSRS status; deploy as Edge Function version 5.
-- [x] Add deterministic domain tests for study statistics, streak calculation, due-card filtering and response-shape compatibility.\n- [x] Expand legacy JSON export to all 19 datasets, include dataset names/counts and SHA-256, and preserve old top-level export fields.
+- [x] Use cross-runtime canonical JSON so Python backups and the Edge Function can verify the same SHA-256 checksum.\n- [x] Deploy authenticated Edge Function for per-dataset GET/PUT and complete-backup import and SHA-256 verification; deployed version 7 with JWT verification enabled, explicit origin allowlist and SHA-256 import verification.
+- [x] Port authenticated study read routes for mistakes, review queue, knowledge, plan, stats, check-in, notes, profile and FSRS status; deploy as Edge Function version 7.
+- [x] Port authenticated writes for mistakes, knowledge, check-in, notes and learner profile.
+- [x] Add deterministic domain tests for study statistics, streak calculation, due-card filtering, profile normalization and study-data mutations.\n- [x] Expand legacy JSON export to all 19 datasets, include dataset names/counts and SHA-256, and preserve old top-level export fields.
 - [x] Fix the in-app backup button to send the current browser's `X-EB-Device` header; a plain anchor download silently selected the wrong/default partition.\n- [ ] Wire Supabase Auth into the frontend and remove X-EB-Device as an authorization mechanism.\n- [ ] Route the frontend API through Cloudflare and port the remaining Python endpoints.\n- [ ] Build and pass full route-parity and two-user isolation tests; validate import against a real user backup.\n\n## Required implementation sequence
 
 1. Complete the export/import contract before touching the legacy runtime:
