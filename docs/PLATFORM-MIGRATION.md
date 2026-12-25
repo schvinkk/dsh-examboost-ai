@@ -68,7 +68,7 @@ An earlier iteration created an `auth.users`-based `eb_user_data` table. It had 
 - [x] Add an offline validator that rejects missing datasets, inconsistent counts, secrets, and checksum mismatches.
 - [x] Create `eb_account_data` with RLS enabled and service-role-only database privileges.
 - [x] Add atomic per-dataset upsert and all-19-dataset import RPCs.
-- [x] Deploy `examboost-data` Edge Function version 15. It validates the existing site account key through `ai-auth`, derives the account ID server-side, verifies complete backup checksums, and keeps service-role access server-side.
+- [x] Deploy `examboost-data` Edge Function version 16. It validates the existing site account key through `ai-auth`, derives the account ID server-side, verifies complete backup checksums, and keeps service-role access server-side.
 - [x] Port authenticated data routes for questions, facets, question-bank statistics, answer grading, answer batches, mistakes, review queue, knowledge, plan, stats, check-in, notes, profile, FSRS status and FSRS review submissions. The static built-in question bank is pinned to a Git commit; the Edge Function prefers the Cloudflare cached bank route and falls back to the pinned GitHub raw assets.
 - [x] Port writes for answers, mistakes, knowledge, check-in, notes, profile and study-plan generation, using one atomic multi-dataset write for answer recording.
 - [x] Add Python backup tests, Node domain contract tests, cross-runtime checksum tests and browser JavaScript syntax checks.
