@@ -884,6 +884,15 @@ export function k12Subgraph(tid, topicsById, deps, rdeps, edgeStrength, qindex, 
     edges,
   };
 }
+function k12Shuffle(items) {
+  const result = [...items];
+  for (let i = result.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [result[i], result[j]] = [result[j], result[i]];
+  }
+  return result;
+}
+
 export function k12FilterQuestions(questions, { grade = 0, topicId = "", difficulty = 0, qtype = "", keyword = "", limit = 10 } = {}) {
   const kw = k12Norm(keyword);
   const pool = questions.filter((question) => {
@@ -894,7 +903,7 @@ export function k12FilterQuestions(questions, { grade = 0, topicId = "", difficu
     if (kw && !k12Norm(question.question).includes(kw)) return false;
     return true;
   });
-  return shuffle(pool).slice(0, limit);
+  return k12Shuffle(pool).slice(0, limit);
 }
 export function k12Search(keyword, questions, topics, deps, qindex, limit = 12) {
   const kw = k12Norm(keyword);
