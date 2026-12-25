@@ -144,3 +144,8 @@ test("study plan preserves Python half-to-even hour rounding", () => {
   const weeks = buildWeekly(new Date("2026-12-26T00:00:00Z"), 1, 2.5, "数学");
   assert.equal(weeks[0].hours, 2);
 });
+
+test("weekly phase boundaries match Python integer division", () => {
+  const weeks = buildWeekly(new Date("2026-12-26T00:00:00Z"), 31, 2, "数学");
+  assert.deepEqual(weeks.map((week) => week.phase), ["基础", "基础", "强化", "冲刺", "冲刺"]);
+});
