@@ -47,9 +47,9 @@ llm_config.json is intentionally not included in user-data migration: it can con
 
 The additive migration `supabase/migrations/202612260001_exam_boost_user_data.sql` creates `public.eb_user_data`. Its composite primary key is (user_id, dataset); user_id references auth.users and RLS restricts every operation to auth.uid(). It is intentionally separate from the pre-existing `eb_device_data` table and does not alter other apps' tables.
 
-The migration must be applied only after the Supabase Auth flow is implemented and tested. Never use the anon key as an authorization substitute, never trust a client-supplied user_id, and never expose service_role credentials to browser code.
+The additive table migration and atomic upsert RPC have now been applied to the connected Supabase project. The Edge Function `examboost-data` is deployed as version 2 with gateway JWT verification enabled. The frontend is not yet wired to it; this is backend foundation, not a completed app migration. Never use the anon key as an authorization substitute, never trust a client-supplied user_id, and never expose service_role credentials to browser code.
 
-## Required implementation sequence
+## Current implementation status\n\n- [x] Create isolated Supabase table with RLS for all 19 dataset names.\n- [x] Add atomic revisioned upsert RPC deriving the owner from auth.uid().\n- [x] Deploy authenticated Edge Function for per-dataset GET/PUT.\n- [x] Expand legacy JSON export to all 19 datasets, include dataset names/counts and SHA-256, and preserve old top-level export fields.\n- [ ] Wire Supabase Auth into the frontend and remove X-EB-Device as an authorization mechanism.\n- [ ] Route the frontend API through Cloudflare and port the remaining Python endpoints.\n- [ ] Build and pass full route-parity, two-user isolation and data-import tests.\n\n## Required implementation sequence
 
 1. Complete the export/import contract before touching the legacy runtime:
    - export all 19 datasets, including empty datasets;
