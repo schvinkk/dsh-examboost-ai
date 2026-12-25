@@ -68,10 +68,11 @@ An earlier iteration created an `auth.users`-based `eb_user_data` table. It had 
 - [x] Add an offline validator that rejects missing datasets, inconsistent counts, secrets, and checksum mismatches.
 - [x] Create `eb_account_data` with RLS enabled and service-role-only database privileges.
 - [x] Add atomic per-dataset upsert and all-19-dataset import RPCs.
-- [x] Deploy `examboost-data` Edge Function version 11. It validates the existing site account key through `ai-auth`, derives the account ID server-side, verifies complete backup checksums, and keeps service-role access server-side.
+- [x] Deploy `examboost-data` Edge Function version 12. It validates the existing site account key through `ai-auth`, derives the account ID server-side, verifies complete backup checksums, and keeps service-role access server-side.
 - [x] Port authenticated data routes for mistakes, review queue, knowledge, plan, stats, check-in, notes, profile and FSRS status.
 - [x] Port writes for mistakes, knowledge, check-in, notes, profile and study-plan generation.
 - [x] Add Python backup tests, Node domain contract tests, cross-runtime checksum tests and browser JavaScript syntax checks.
+- [x] Add a feature-flagged frontend adapter that reads the main site's existing `xz_acct.key` and routes the first migrated endpoints through the same-origin Worker; the flag remains OFF until import and end-to-end checks pass.
 - [ ] Wire the canonical ExamBoost frontend to the main site's existing `xz_acct.key` account session and Cloudflare Worker route.
 - [ ] Port the remaining Python API and domain modules: question-bank operations, answer recording, FSRS scheduling, paper workshop, K12, materials, AI orchestration and file storage.
 - [ ] Import a real, independently validated backup into the correct site account and reconcile every dataset count.
