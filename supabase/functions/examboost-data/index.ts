@@ -129,7 +129,6 @@ async function readUserDataset(
 async function writeUserDataset(
   supabaseUrl: string,
   serviceKey: string,
-  authorization: string,
   accountId: number,
   dataset: string,
   data: unknown,
@@ -138,6 +137,20 @@ async function writeUserDataset(
     method: "POST",
     headers: { apikey: serviceKey, authorization: `Bearer ${serviceKey}`, "content-type": "application/json" },
     body: JSON.stringify({ p_account_id: accountId, p_dataset: dataset, p_data: data, p_schema_version: 1 }),
+  });
+  if (!response.ok) throw new Error("dataset_write_failed");
+}
+
+async function writeUserDatasets(
+  supabaseUrl: string,
+  serviceKey: string,
+  accountId: number,
+  datasets: Record<string, unknown>,
+): Promise<void> {
+  const response = await fetch(`${supabaseUrl}/rest/v1/rpc/eb_upsert_account_datasets`, {
+    method: "POST",
+    headers: { apikey: serviceKey, authorization: `Bearer ${serviceKey}`, "content-type": "application/json" },
+    body: JSON.stringify({ p_account_id: accountId, p_datasets: datasets, p_schema_version: 1 }),
   });
   if (!response.ok) throw new Error("dataset_write_failed");
 }
