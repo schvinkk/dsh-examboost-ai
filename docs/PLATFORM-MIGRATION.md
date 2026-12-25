@@ -5,7 +5,7 @@
 - GitHub: canonical source, pull requests, tests and deployment workflows.
 - Cloudflare Pages: serve the actual ExamBoost frontend as part of the main site.
 - Cloudflare Worker: same-origin API gateway; preserve the existing account key and forward it to the Supabase Edge Function.
-- Supabase: Postgres is the durable source of truth; private Storage holds uploaded materials and generated documents.
+- Supabase: Postgres is the durable source of truth. The legacy app extracts PDF/DOCX/images in the browser and stores extracted text/passages; generated paper HTML is stored with paper records. The original app does not persist binary uploads, so a Storage bucket is not required to preserve existing behavior.
 - Reuse the main site's existing account system (`ai-auth` / `llm_users`). Do not introduce a second login or ask users to create a separate Supabase Auth account.
 - No Render runtime, paid VM, persistent disk, or external paid hosting in the final topology.
 
@@ -72,19 +72,19 @@ An earlier iteration created an `auth.users`-based `eb_user_data` table. It had 
 - [x] Add an offline validator and server-side import check that reject missing datasets, inconsistent counts, credential-shaped fields and checksum mismatches.
 - [x] Create `eb_account_data` with RLS enabled and service-role-only database privileges.
 - [x] Add atomic per-dataset upsert and all-19-dataset import RPCs.
-- [x] Deploy `examboost-data` Edge Function version 21 (`verify_jwt=false` by design because it validates the site's `sk_proxy_*` key via `ai-auth /auth/me`). The service-role key remains server-side. This is deployed code, but the real account/user flows have not yet passed end-to-end tests.
-- [x] Port backend implementations for built-in questions/facets, question-bank statistics, K12 topics/graphs/diagnostics/questions/search, answer grading/batches, mistakes, review queue, knowledge, plan, stats, check-in, notes, profile, FSRS status/reviews, paper assembly/save/list/print and template save/delete/list. Static banks are pinned to a Git commit and loaded from Cloudflare-cached assets with GitHub raw fallback. These are not marked end-to-end complete until request/response and account-isolation tests pass.
+- [x] Deploy `examboost-data` Edge Function version 22 (`verify_jwt=false` by design because it validates the site's `sk_proxy_*` key via `ai-auth /auth/me`). The service-role key remains server-side. This is deployed code, but the real account/user flows have not yet passed end-to-end tests.
+- [x] Port backend implementations for built-in questions/facets, question-bank statistics, K12 topics/graphs/diagnostics/questions/search, answer grading/batches, mistakes, review queue, knowledge, plan, stats, check-in, notes, profile, FSRS status/reviews, paper assembly/save/list/print, AI paper generation, AI template recognition, AI template-based generation, template save/delete/list, offline-bank HTML export and generated quiz HTML. Static banks are pinned to a Git commit and loaded from Cloudflare-cached assets with GitHub raw fallback. These are not marked end-to-end complete until request/response and account-isolation tests pass.
 - [x] Port writes for answers, mistakes, knowledge, check-in, notes, profile, study-plan generation, custom source links, pan favorites, material text import, question import and account-scoped reset; answer recording uses one atomic multi-dataset write.
 - [x] Port free-first AI provider chain, per-account private custom provider settings, chat, explanation, question generation, material analysis and grounded source-based question generation, AI grading, search-solve, knowledge review, variant generation, AI paper generation, AI template recognition and AI template-based paper generation. The default chain uses free Kilo/Pollinations; the metered account-balance relay and `llm-proxy` are not called by this migration path. User-supplied custom provider keys are stored in private `eb_account_settings`, outside the portable learning-data backup.
 - [x] Add Python backup tests, Node domain contract tests, cross-runtime checksum tests and browser JavaScript syntax checks.
-- [x] Add a feature-flagged frontend adapter reading the existing `xz_acct.key`; the flag remains OFF in the embedded Worker-served HTML until backup import and E2E checks pass.
+- [x] Add a feature-flagged frontend adapter reading the existing `xz_acct.key`; complete 19-dataset export and checksum-validated import controls are wired, but the flag remains OFF in the embedded Worker-served HTML until live backup import and E2E checks pass.
 - [x] Add the main-site Draft integration: canonical frontend iframe, same-origin static assets, scoped service worker, account-key relay, cached question/K12 data routes and a temporary legacy API bridge to Render. This Worker branch has passed GitHub syntax/site checks but is not deployed to production.
 - [ ] Deploy and smoke-test the main-site Worker integration on the real domain; verify iframe, key relay, CSS/JS/assets, API proxy and mobile scrolling.
-- [ ] Port the remaining Python API/domain routes: material-file uploads/private Storage lifecycle, OCR/file extraction, offline-bank export and generated tools. Basic text material import and the quiz HTML generator are ported; uploaded documents and generated file persistence are not yet on private Supabase Storage. Sources/hub, pan-search, basic report, market metadata, open resources and text-material import/list/detail/delete now have data-backed endpoints.
-- [ ] Port private Supabase Storage workflows for uploaded material files and generated documents; migrate OCR/file extraction and generated document persistence before removing the legacy bridge.
+- [x] Port all inventoried Python API route families, including offline-bank export, generated tools, text-material import/list/detail/delete, local-file extraction preview, sources/hub, pan-search, report, market metadata, open resources, paper rendering and all AI endpoints. Dynamic question/material/paper/note routes are routed through the Supabase adapter when the feature flag is enabled.
+- [x] Preserve the legacy file workflow: PDF/DOCX/image text extraction runs client-side; `/api/analyze-file` previews extracted text; `/api/materials` persists extracted text and passages in Postgres; generated paper HTML is stored in the paper dataset. No binary file upload or independent generated-file persistence existed in the original app, so introducing Storage would be a new feature, not a parity requirement.
 - [ ] Obtain a complete backup from the actual live Render data partition. The currently deployed Render service is older than the migration branch and its `/api/export` still omits datasets; do not treat the current download as complete.
 - [ ] Import a real, independently validated backup into the correct site account and reconcile every dataset count. Current `eb_account_data` has zero rows.
-- [ ] Pass two-account isolation tests and full route-by-route end-to-end parity tests.
+- [ ] Pass two-account isolation tests and full route-by-route end-to-end parity tests against the deployed Cloudflare Worker and Supabase Edge Function.
 - [ ] Switch production traffic only after all release gates pass.
 
 ## Required implementation sequence
@@ -106,7 +106,7 @@ Do not switch production or delete Render until all are true:
 - all 19 datasets are accounted for with counts and checksums;
 - import results reconcile exactly with the backup;
 - the existing site account login works end-to-end with the new API;
-- all core study workflows and file workflows pass end-to-end;
+- all core study workflows and the legacy client-side file-extraction/material workflows pass end-to-end;
 - two-account isolation tests pass;
 - Cloudflare Pages and Worker deployments are green;
 - a tested rollback path exists.
