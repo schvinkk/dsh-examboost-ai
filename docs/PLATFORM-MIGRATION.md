@@ -60,7 +60,7 @@ The active ExamBoost data table is `public.eb_account_data`:
 - `anon` and `authenticated` have no table privileges or policies;
 - only `service_role` can access it, and that key is used only inside the Edge Function.
 
-The Edge Function validates the existing account key by calling `ai-auth /auth/me`, derives `account_id` from that trusted response, and only then accesses `eb_account_data` using its server-side service-role credential. It never trusts a client-supplied account ID and never sends the service-role key to the browser.
+The Edge Function validates the existing account key by calling `ai-auth /auth/me`, derives `account_id` from that trusted response, and only then accesses `eb_account_data` using its server-side service-role credential. It never trusts a client-supplied account ID and never sends the service-role key to the browser. The main-site account key is relayed as an account-auth token in memory, never as a paid relay key; the Cloudflare legacy bridge explicitly strips `X-Relay-Key`.
 
 An earlier iteration created an `auth.users`-based `eb_user_data` table. It had zero rows, was not used by the active implementation, and has now been removed along with its unused RPCs in migration `202612260006`.
 
