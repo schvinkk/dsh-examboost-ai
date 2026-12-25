@@ -45,7 +45,7 @@ const BANK_FILES = [
   "gongkao_shenlun", "gongkao_xingce", "kaogong",
   "kaoyan_english", "other", "poetry_recite",
 ];
-const BANK_PREFIXES = {
+const BANK_PREFIXES: Record<string, string> = {
   gks: "gongkao_shenlun",
   gkx: "gongkao_xingce",
   kg: "kaogong",
@@ -177,10 +177,11 @@ async function loadUserQuestions(
     readUserDataset(supabaseUrl, serviceKey, accountId, "questions_custom", []),
     readUserDataset(supabaseUrl, serviceKey, accountId, "questions_ai", []),
   ]);
-  return [
+  const merged = [
     ...(Array.isArray(custom) ? custom.map((q) => normalizeQuestion(q, "custom")) : []),
     ...(Array.isArray(ai) ? ai.map((q) => normalizeQuestion(q, "ai")) : []),
-  ].filter(Boolean);
+  ];
+  return merged.filter((question): question is NonNullable<typeof question> => question !== null);
 }
 
 async function getQuestionById(
@@ -488,7 +489,7 @@ Deno.serve(async (req: Request) => {
           }
           if (route.startsWith("/api/k12/topic/")) {
             const tid = route.split("/").pop() || "";
-            const detail = k12TopicDetail(tid, context.topicsById, context.deps, context.rdeps, context.qindex);
+            const detail: any = k12TopicDetail(tid, context.topicsById, context.deps, context.rdeps, context.qindex);
             if (!detail) return json({ error: "知识点不存在" }, 404, origin);
             if (url.searchParams.get("graph")) {
               const up = Math.max(0, Math.min(12, Number.parseInt(url.searchParams.get("up") || "3", 10) || 3));
@@ -562,7 +563,7 @@ Deno.serve(async (req: Request) => {
         }
         if (mode === "weak") {
           const knowledge = await readUserDataset(supabaseUrl, serviceKey, accountId, "knowledge", {});
-          const weak = Object.entries(knowledge || {})
+          const weak = Object.entries((knowledge || {}) as Record<string, any>)
             .filter(([, value]) => value && typeof value === "object" && Number(value.prob ?? 0) < 0.6)
             .map(([subject]) => subject);
           let pool = [];
@@ -682,6 +683,7 @@ Deno.serve(async (req: Request) => {
       if (route === "/api/sources") {
         const result = makeSource(body);
         if (result.error) return json({ error: result.error }, 400, origin);
+        if (!result.item) return json({ error: "invalid_source" }, 400, origin);
         const sources = await readUserDataset(supabaseUrl, serviceKey, accountId, "sources_custom", []);
         const list = [...(Array.isArray(sources) ? sources : []), result.item];
         await writeUserDataset(supabaseUrl, serviceKey, accountId, "sources_custom", list);
@@ -800,7 +802,7 @@ Deno.serve(async (req: Request) => {
           const result = applyAnswer(question, graded.chosen, graded.is_correct, current,
             new Date().toISOString().slice(0, 10), new Date().toISOString().slice(0, 19),
             String(item.reason || "未分类").trim());
-          if (result.datasets) current = result.datasets;
+          if (result.datasets) current = result.datasets as typeof current;
         }
         await writeUserDatasets(supabaseUrl, serviceKey, accountId, current);
         return json({
@@ -814,7 +816,7 @@ Deno.serve(async (req: Request) => {
         const list = Array.isArray(cards) ? [...cards] : [];
         const index = list.findIndex((card) => card.id === id);
         if (index < 0) return json({ error: "卡片不存在" }, 404, origin);
-        const parseStrictInteger = (value, fallback) => {
+        const parseStrictInteger = (value: unknown, fallback: number): number => {
           if (typeof value === "number" && Number.isFinite(value)) return Math.trunc(value);
           if (typeof value === "boolean") return Number(value);
           if (typeof value === "string" && /^[+-]?\\d+$/.test(value.trim())) return Number(value.trim());
@@ -841,10 +843,11 @@ Deno.serve(async (req: Request) => {
         let pool = await loadAllExamQuestions(supabaseUrl, serviceKey, accountId);
         if (subject) pool = pool.filter((question) => question.subject === subject);
         if (stage) pool = pool.filter((question) => question.stage === stage);
-        const assembled = assemblePaperFromBank(blueprint, pool, body.seed ?? null);
+        const seed = typeof body.seed === "string" || typeof body.seed === "number" ? body.seed : null;
+        const assembled = assemblePaperFromBank(blueprint, pool, seed as null);
         const meta = {
           title, subject: subject || "混合科目", stage: stage || "混合学段",
-          duration: Math.max(20, Math.min(300, Number.parseInt(body.duration || 90, 10) || 90)),
+          duration: Math.max(20, Math.min(300, Number.parseInt(String(body.duration || 90), 10) || 90)),
           created: new Date().toISOString().slice(0, 19),
           source: "题库抽取", show_source: true, include_answers: true,
           answer_card: true, seal_line: true,
@@ -859,11 +862,11 @@ Deno.serve(async (req: Request) => {
         return json({ ok: true, paper, count, score, missing: assembled.missing }, 200, origin);
       }
       if (route === "/api/papers") {
-        const paper = body.paper && typeof body.paper === "object" ? body.paper : body;
+        const paper: Record<string, any> = body.paper && typeof body.paper === "object" ? body.paper as Record<string, any> : body;
         if (!paper || !Array.isArray(paper.sections) || !paper.sections.length) {
           return json({ error: "试卷内容为空" }, 400, origin);
         }
-        const saved = { ...paper, id: paper.id || ("p_" + Date.now() + "_" + crypto.randomUUID().slice(0, 8)) };
+        const saved: Record<string, any> = { ...paper, id: paper.id || ("p_" + Date.now() + "_" + crypto.randomUUID().slice(0, 8)) };
         saved.html = renderPaperHtml(saved);
         saved.saved_at = new Date().toISOString().slice(0, 19);
         const papers = await readUserDataset(supabaseUrl, serviceKey, accountId, "papers", []);
@@ -887,7 +890,7 @@ Deno.serve(async (req: Request) => {
         }});
       }
       if (route === "/api/templates") {
-        const template = body.template || {};
+        const template: Record<string, any> = body.template && typeof body.template === "object" ? body.template as Record<string, any> : {};
         if (!template || !Array.isArray(template.sections) || !template.sections.length) {
           return json({ error: "模板内容为空" }, 400, origin);
         }
@@ -935,7 +938,8 @@ Deno.serve(async (req: Request) => {
         let pool = await loadAllExamQuestions(supabaseUrl, serviceKey, accountId);
         if (meta.subject) pool = pool.filter((question) => question.subject === meta.subject);
         if (meta.stage) pool = pool.filter((question) => question.stage === meta.stage);
-        const assembled = assemblePaperFromBank(blueprint, pool, body.seed ?? null);
+        const seed = typeof body.seed === "string" || typeof body.seed === "number" ? body.seed : null;
+        const assembled = assemblePaperFromBank(blueprint, pool, seed as null);
         if (assembled.missing.length) {
           const missingCount = assembled.missing.reduce((sum, item) => sum + item.need, 0);
           return json({
