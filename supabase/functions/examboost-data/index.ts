@@ -318,10 +318,13 @@ Deno.serve(async (req: Request) => {
     try { body = await req.json(); } catch { return json({ error: "invalid_json" }, 400, origin); }
     try {
       if (route === "/api/answer" || route === "/api/answer-batch") {
-        const questionIndex = route === "/api/answer-batch"
-          ? new Map([...(await loadBuiltinQuestions()), ...(await loadUserQuestions(supabaseUrl, serviceKey, accountId))]
-              .map((question) => [question.id, question]))
-          : null;
+        const questionIndex = new Map<string, any>();
+        if (route === "/api/answer-batch") {
+          const [builtin, userQuestions] = await Promise.all([
+            loadBuiltinQuestions(), loadUserQuestions(supabaseUrl, serviceKey, accountId),
+          ]);
+          for (const question of [...builtin, ...userQuestions]) questionIndex.set(question.id, question);
+        }
         const [stats, knowledge, mistakes, cards] = await Promise.all([
           readUserDataset(supabaseUrl, serviceKey, accountId, "stats", {}),
           readUserDataset(supabaseUrl, serviceKey, accountId, "knowledge", {}),
