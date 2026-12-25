@@ -10,7 +10,7 @@ import {
   parsePaperTemplate, blueprintFromTemplate, splitMaterialPassages, makeMaterial,
   buildLearningReport, OFFICIAL_SOURCES, RESOURCE_SEARCH, recommendedOfficialSources,
   makeSource, mutatePanFavorites, marketPayload,
-  aiSectionPrompt, parseAiQuestions, paperTemplatePrompt,
+  aiSectionPrompt, paperTemplatePrompt,
 } from "./domain.mjs";
 import {
   EXAMBOOST_AI_SYSTEM_PROMPT, groundedSystemPrompt, buildGroundedGeneratePrompt,
@@ -1410,29 +1410,57 @@ Deno.serve(async (req: Request) => {
           seal_line: Boolean(template.layout?.seal_line ?? true),
           school: String(body.school || "").trim(),
         };
-        if (source !== "bank") {
-          return json({ error: "AI 同款组卷尚未接入当前免费部署通道；题库组卷可正常使用" }, 503, origin);
-        }
-        let pool = await loadAllExamQuestions(supabaseUrl, serviceKey, accountId);
-        if (meta.subject) pool = pool.filter((question) => question.subject === meta.subject);
-        if (meta.stage) pool = pool.filter((question) => question.stage === meta.stage);
-        const seed = typeof body.seed === "string" || typeof body.seed === "number" ? body.seed : null;
-        const assembled = assemblePaperFromBank(blueprint, pool, seed as null);
-        if (assembled.missing.length) {
-          const missingCount = assembled.missing.reduce((sum, item) => sum + item.need, 0);
-          return json({
-            ok: true, paper: null, sections: null, missing: assembled.missing,
-            error: `题库不足以填满模板（缺 ${missingCount} 题），建议降低题量或扩大科目范围`,
-          }, 200, origin);
+        let sections: any[] = [];
+        let provider = "";
+        if (source === "bank") {
+          let pool = await loadAllExamQuestions(supabaseUrl, serviceKey, accountId);
+          if (meta.subject) pool = pool.filter((question) => question.subject === meta.subject);
+          if (meta.stage) pool = pool.filter((question) => question.stage === meta.stage);
+          const seed = typeof body.seed === "string" || typeof body.seed === "number" ? body.seed : null;
+          const assembled = assemblePaperFromBank(blueprint, pool, seed as null);
+          if (assembled.missing.length) {
+            const missingCount = assembled.missing.reduce((sum, item) => sum + item.need, 0);
+            return json({
+              ok: true, paper: null, sections: null, missing: assembled.missing,
+              error: `题库不足以填满模板（缺 ${missingCount} 题），建议降低题量或扩大科目范围`,
+            }, 200, origin);
+          }
+          sections = assembled.sections;
+        } else if (source === "ai") {
+          const knowledge = String(body.knowledge || "").trim();
+          const difficulty = String(body.difficulty || "中").trim();
+          const parts = blueprint.map((section) => aiSectionPrompt(section, meta.subject || "综合", stage || "通用", knowledge, difficulty));
+          const prompt = parts.join("\n\n") +
+            "\n\n全部输出为一个 JSON 对象，形如 {\"sections\":[{\"section\":...,\"type\":...,\"questions\":[...]}]}。不要代码块标记。";
+          const result = await accountChat(supabaseUrl, serviceKey, accountId, req,
+            [{ role: "user", content: prompt }], { temperature: 0.4, timeout_ms: 110000,
+              max_tokens: Math.min(20000, 1200 + blueprint.reduce((sum, item) => sum + item.count, 0) * 500) });
+          if (!result.ok) return json({ error: "AI 同款组卷失败：" + result.error, detail: result.errors }, 502, origin);
+          const parsed = parseJsonObject(result.content);
+          if (!parsed || !Array.isArray(parsed.sections)) {
+            return json({ error: "模型返回无法解析为试卷 JSON", raw: result.content.slice(0, 1200) }, 502, origin);
+          }
+          for (const item of parsed.sections) {
+            const questions = parseAiQuestions(JSON.stringify(item?.questions || []));
+            if (!questions.length) continue;
+            const score = Math.max(1, Math.min(60, Number.parseInt(String(item.score || 3), 10) || 3));
+            questions.forEach((question) => { question.score = score; });
+            sections.push({ section: String(item.section || "大题"), type: String(item.type || "选择题"), score, questions });
+          }
+          if (!sections.length) return json({ error: "AI 未产出可用试卷", raw: result.content.slice(0, 1200) }, 502, origin);
+          provider = result.provider;
+        } else {
+          return json({ error: "不支持的组卷来源，请选择题库或 AI" }, 400, origin);
         }
         const paper = {
           id: "p_" + Date.now() + "_" + crypto.randomUUID().slice(0, 8),
-          meta, sections: assembled.sections,
+          meta: { ...meta, source: source === "ai" ? `AI 同款组卷 ⚠️（${provider}）` : meta.source },
+          sections,
         };
-        const count = assembled.sections.reduce((sum, section) => sum + section.questions.length, 0);
-        const score = assembled.sections.reduce((sum, section) =>
+        const count = sections.reduce((sum, section) => sum + section.questions.length, 0);
+        const score = sections.reduce((sum, section) =>
           sum + section.questions.reduce((total, question) => total + Number(question.score || 0), 0), 0);
-        return json({ ok: true, paper, count, score }, 200, origin);
+        return json({ ok: true, paper, count, score, provider }, 200, origin);
       }
       if (route === "/api/paper/recognize-template") {
         const text = String(body.text || "").trim();
