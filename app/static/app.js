@@ -836,10 +836,34 @@ function paperResultHtml(paper) {
   return `<div class="card"><h4>✅ 试卷已生成：${esc(m.title||"")}</h4>
     <div class="note">${esc(m.subject||"")} · ${esc(m.stage||"")} · 时长 ${m.duration||90} 分钟 · 来源：${esc(m.source||"")}</div>
     <div class="row mt8">
-      <a class="btn sm" target="_blank" href="/api/paper/${paper.id}?render=1">🖨️ 打开打印/导出 PDF</a>
+      <button class="btn sm" onclick="printPaper('${paper.id}')">🖨️ 打开打印/导出 PDF</button>
       <button class="btn sm sec" onclick="savePaper('${paper.id}')">💾 保存到试卷库</button>
     </div></div>`;
 }
+window.printPaper = async (pid) => {
+  const accountKey = siteAccountKey();
+  if (window.EXAMBOOST_SUPABASE_DATA_ENABLED === true && accountKey) {
+    const target = new URL("/examboost-data/data", location.origin);
+    target.searchParams.set("route", "/api/paper/" + pid);
+    target.searchParams.set("render", "1");
+    try {
+      const response = await fetch(target, { headers: { Authorization: "Bearer " + accountKey } });
+      if (!response.ok) { toast("试卷打开失败：" + response.status); return; }
+      const html = await response.text();
+      const printWindow = window.open("", "_blank");
+      if (!printWindow) { toast("请允许弹出窗口后重试"); return; }
+      printWindow.document.open();
+      printWindow.document.write(html);
+      printWindow.document.close();
+      return;
+    } catch (error) {
+      toast("试卷打开失败：" + (error?.message || "网络错误"));
+      return;
+    }
+  }
+  window.open(API_BASE + "/api/paper/" + encodeURIComponent(pid) + "?render=1", "_blank");
+};
+
 window.savePaper = async (pid) => {
   const paper = window.__lastGeneratedPaper;
   if (!paper || paper.id !== pid) { toast("当前试卷已失效，请重新生成"); return; }
