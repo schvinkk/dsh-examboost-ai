@@ -969,6 +969,7 @@ Deno.serve(async (req: Request) => {
         const current = await readUserDataset(supabaseUrl, serviceKey, accountId, "mistakes", []);
         const result = addMistake(Array.isArray(current) ? current : [], body);
         if (result.error) return json({ error: result.error }, 400, origin);
+        if (!result.item) return json({ error: "mistake_creation_failed" }, 500, origin);
         await writeUserDataset(supabaseUrl, serviceKey, accountId, "mistakes", result.mistakes);
         return json({ ok: true, id: result.item.id }, 200, origin);
       }
