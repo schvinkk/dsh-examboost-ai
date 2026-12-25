@@ -224,7 +224,13 @@ export function normalizeProfile(raw = {}, now = new Date()) {
   profile.has_material = [true, "true", "yes", 1, "1"].includes(material)
     ? true
     : [false, "false", "no", 0, "0"].includes(material) ? false : null;
-  const daily = Number.parseInt(profile.daily_minutes, 10);
+  const rawDaily = profile.daily_minutes;
+  const daily = typeof rawDaily === "number" && Number.isFinite(rawDaily)
+    ? Math.trunc(rawDaily)
+    : typeof rawDaily === "boolean"
+      ? Number(rawDaily)
+      : typeof rawDaily === "string" && /^[+-]?\\d+$/.test(rawDaily.trim())
+        ? Number(rawDaily.trim()) : Number.NaN;
   profile.daily_minutes = Number.isFinite(daily) ? Math.max(5, Math.min(480, daily)) : 30;
   profile.onboarded = Boolean(raw.onboarded || raw.skip);
   profile.updated = now.toISOString().slice(0, 19);
