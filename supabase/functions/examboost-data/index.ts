@@ -211,6 +211,12 @@ Deno.serve(async (req: Request) => {
   const route = url.searchParams.get("route") ?? "";
   if (req.method === "GET" && route) {
     try {
+      if (route === "/api/bank/stats") {
+        const [builtin, userQuestions] = await Promise.all([
+          loadBuiltinQuestions(), loadUserQuestions(supabaseUrl, serviceKey, accountId),
+        ]);
+        return json({ builtin: builtin.length, user: userQuestions.length, total: builtin.length + userQuestions.length }, 200, origin);
+      }
       if (route === "/api/facets") {
         const [builtin, userQuestions] = await Promise.all([
           loadBuiltinQuestions(), loadUserQuestions(supabaseUrl, serviceKey, accountId),
