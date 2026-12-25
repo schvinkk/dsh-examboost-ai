@@ -394,31 +394,6 @@ Deno.serve(async (req: Request) => {
         return item ? json(item, 200, origin) : json({ error: "题目不存在" }, 404, origin);
       }
       if (route === "/api/question") return json({ error: "请用 /api/question/<题目id>" }, 400, origin);
-      if (route === "/api/review/submit") {
-        const id = String(body.id || "");
-        const cards = await readUserDataset(supabaseUrl, serviceKey, accountId, "cards", []);
-        const list = Array.isArray(cards) ? [...cards] : [];
-        const index = list.findIndex((card) => card.id === id);
-        if (index < 0) return json({ error: "卡片不存在" }, 404, origin);
-        const parseStrictInteger = (value, fallback) => {
-          if (typeof value === "number" && Number.isFinite(value)) return Math.trunc(value);
-          if (typeof value === "boolean") return Number(value);
-          if (typeof value === "string" && /^[+-]?\\d+$/.test(value.trim())) return Number(value.trim());
-          return fallback;
-        };
-        let rating;
-        if (body.rating !== undefined && body.rating !== null) {
-          rating = Math.max(1, Math.min(4, parseStrictInteger(body.rating, 3)));
-        } else {
-          const quality = Math.max(0, Math.min(5, parseStrictInteger(body.quality ?? 3, 3)));
-          rating = quality <= 1 ? 1 : quality === 2 ? 2 : quality >= 4 ? 4 : 3;
-        }
-        const updated = fsrsReview(list[index], rating);
-        updated.mastered = updated.reps >= 4 && Number(updated.stability || 0) >= 21;
-        list[index] = updated;
-        await writeUserDataset(supabaseUrl, serviceKey, accountId, "cards", list);
-        return json({ ok: true, card: updated, algorithm: "FSRS-5" }, 200, origin);
-      }
       if (route === "/api/mistakes") {
         const mistakes = await readUserDataset(supabaseUrl, serviceKey, accountId, "mistakes", []);
         return json(listMistakes(Array.isArray(mistakes) ? mistakes : [], url.searchParams.get("status") ?? ""), 200, origin);
@@ -542,6 +517,31 @@ Deno.serve(async (req: Request) => {
           ok: true, recorded: answers.length, correct: right,
           stats: buildStats(current.stats, current.knowledge, current.mistakes, current.cards),
         }, 200, origin);
+      }
+      if (route === "/api/review/submit") {
+        const id = String(body.id || "");
+        const cards = await readUserDataset(supabaseUrl, serviceKey, accountId, "cards", []);
+        const list = Array.isArray(cards) ? [...cards] : [];
+        const index = list.findIndex((card) => card.id === id);
+        if (index < 0) return json({ error: "卡片不存在" }, 404, origin);
+        const parseStrictInteger = (value, fallback) => {
+          if (typeof value === "number" && Number.isFinite(value)) return Math.trunc(value);
+          if (typeof value === "boolean") return Number(value);
+          if (typeof value === "string" && /^[+-]?\\d+$/.test(value.trim())) return Number(value.trim());
+          return fallback;
+        };
+        let rating;
+        if (body.rating !== undefined && body.rating !== null) {
+          rating = Math.max(1, Math.min(4, parseStrictInteger(body.rating, 3)));
+        } else {
+          const quality = Math.max(0, Math.min(5, parseStrictInteger(body.quality ?? 3, 3)));
+          rating = quality <= 1 ? 1 : quality === 2 ? 2 : quality >= 4 ? 4 : 3;
+        }
+        const updated = fsrsReview(list[index], rating);
+        updated.mastered = updated.reps >= 4 && Number(updated.stability || 0) >= 21;
+        list[index] = updated;
+        await writeUserDataset(supabaseUrl, serviceKey, accountId, "cards", list);
+        return json({ ok: true, card: updated, algorithm: "FSRS-5" }, 200, origin);
       }
       if (route === "/api/mistakes") {
         const current = await readUserDataset(supabaseUrl, serviceKey, accountId, "mistakes", []);
