@@ -111,8 +111,10 @@ const SUPABASE_DATA_ROUTES = new Set([
   "/api/answer", "/api/answer-batch",
   "/api/mistakes", "/api/mistakes/clear", "/api/mistakes/delete",
   "/api/review", "/api/review/submit", "/api/knowledge", "/api/plan", "/api/stats",
-  "/api/checkin", "/api/notes", "/api/notes/delete", "/api/profile",
+  "/api/checkin", "/api/notes", "/api/notes/delete", "/api/profile", "/api/reset",
   "/api/fsrs/status",
+  "/api/sources", "/api/sources/delete", "/api/sources/hub", "/api/pan-search",
+  "/api/materials", "/api/analyze-file", "/api/report", "/api/market", "/api/open-resources",
 ]);
 function siteAccountKey() {
   try {
@@ -140,7 +142,7 @@ async function api(path, opts) {
   const accountKey = siteAccountKey();
   const routePath = path.startsWith("http") ? "" : new URL(path, location.origin).pathname;
   if (window.EXAMBOOST_SUPABASE_DATA_ENABLED === true &&
-      accountKey && (SUPABASE_DATA_ROUTES.has(routePath) || routePath.startsWith("/api/question/") || routePath.startsWith("/api/k12/topic/") || routePath.startsWith("/api/k12/diagnose/") || routePath.startsWith("/api/paper/")) && !path.startsWith("http")) {
+      accountKey && (SUPABASE_DATA_ROUTES.has(routePath) || routePath.startsWith("/api/question/") || routePath.startsWith("/api/k12/topic/") || routePath.startsWith("/api/k12/diagnose/") || routePath.startsWith("/api/paper/") || routePath.startsWith("/api/material/") || routePath.startsWith("/api/notes/")) && !path.startsWith("http")) {
     const request = supabaseDataRequest(path, requestOptions, accountKey);
     url = request.url;
     requestOptions = request.options;
