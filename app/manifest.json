@@ -4,8 +4,8 @@
   "description": "综合备考学习引擎：考公考编、考研、四六级、K12、职业资格全学段。刷题、错题本、间隔复习、学习计划、AI 出题、离线刷题包生成。数据只存本机。",
   "lang": "zh-CN",
   "dir": "ltr",
-  "start_url": "/",
-  "scope": "/",
+  "start_url": "/examboost-app/",
+  "scope": "/examboost-app/",
   "display": "standalone",
   "orientation": "portrait",
   "background_color": "#0b1120",
@@ -51,37 +51,37 @@
     {
       "name": "刷题",
       "short_name": "刷题",
-      "url": "/#practice",
+      "url": "/examboost-app/#practice",
       "description": "按学段与知识点抽题练习"
     },
     {
       "name": "AI 助手",
       "short_name": "AI",
-      "url": "/#ai",
+      "url": "/examboost-app/#ai",
       "description": "讲题、出题、拆资料"
     },
     {
       "name": "错题本",
       "short_name": "错题",
-      "url": "/#mistakes",
+      "url": "/examboost-app/#mistakes",
       "description": "查看并消灭错题"
     },
     {
       "name": "搜题",
       "short_name": "搜题",
-      "url": "/#k12search",
+      "url": "/examboost-app/#k12search",
       "description": "拍照或文字搜题、AI 解题"
     },
     {
       "name": "试卷工坊",
       "short_name": "试卷",
-      "url": "/#paper",
+      "url": "/examboost-app/#paper",
       "description": "组卷、AI 出题、模板同款、A4 打印"
     },
     {
       "name": "知识图谱",
       "short_name": "图谱",
-      "url": "/#k12graph",
+      "url": "/examboost-app/#k12graph",
       "description": "K12 知识点与先修链"
     }
   ]
