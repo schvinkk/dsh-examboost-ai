@@ -14,6 +14,10 @@ import {
   listMistakes,
   reviewSummary,
   updateKnowledge,
+  normalizeProfile,
+  profileGreeting,
+  STAGES,
+  EXAM_GOALS,
 } from "../supabase/functions/examboost-data/domain.mjs";
 
 test("streak counts today and consecutive prior days", () => {
@@ -92,4 +96,21 @@ test("notes create, validate and delete", () => {
   assert.equal(created.note.created, "now");
   assert.equal(deleteNote(created.notes, created.note.id).length, 0);
   assert.ok(addNote([], {}).error);
+});
+
+test("profile normalization preserves free-text stage and clamps daily time", () => {
+  const profile = normalizeProfile({
+    stage: "专升本考生", goal: "  专升本  ", has_material: "yes",
+    daily_minutes: 999, skip: true,
+  }, new Date("2026-12-26T00:00:00Z"));
+  assert.equal(profile.stage, "custom");
+  assert.equal(profile.custom_stage, "专升本考生");
+  assert.equal(profile.goal, "专升本");
+  assert.equal(profile.has_material, true);
+  assert.equal(profile.daily_minutes, 480);
+  assert.equal(profile.onboarded, true);
+  assert.equal(profile.updated, "2026-12-26T00:00:00");
+  assert.ok(profileGreeting(profile).includes("专升本考生"));
+  assert.equal(STAGES.length, 11);
+  assert.ok(EXAM_GOALS.kaogong.includes("行测"));
 });
