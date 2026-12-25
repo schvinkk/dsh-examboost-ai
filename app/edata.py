@@ -73,6 +73,67 @@ def export_datasets(store):
     return {name[:-5]: store.load(name) for name in ALL_DATA_FILES}
 
 
+def canonical_json(value) -> str:
+    """RFC-8785-style deterministic JSON for backup checksums.
+
+    Object keys are sorted recursively; floats use ECMAScript-compatible
+    JSON number formatting so the browser and Edge Function can verify the
+    same SHA-256 value.
+    """
+    from decimal import Decimal
+    import math
+
+    def number_text(number):
+        if isinstance(number, bool):
+            return "true" if number else "false"
+        if isinstance(number, int):
+            return str(number)
+        if not math.isfinite(number):
+            raise ValueError("Non-finite numbers are not valid JSON")
+        if number == 0:
+            return "0"
+        raw = repr(number)
+        magnitude = abs(number)
+        if 1e-6 <= magnitude < 1e21:
+            fixed = format(Decimal(raw), "f")
+            if "." in fixed:
+                fixed = fixed.rstrip("0").rstrip(".")
+            return fixed
+        if "e" not in raw.lower():
+            raw = format(number, ".17e")
+        mantissa, exponent = raw.lower().split("e", 1)
+        if mantissa.endswith(".0"):
+            mantissa = mantissa[:-2]
+        exp = int(exponent)
+        return mantissa + "e" + ("+" if exp >= 0 else "-") + str(abs(exp))
+
+    def encode(item):
+        if item is None:
+            return "null"
+        if isinstance(item, bool):
+            return "true" if item else "false"
+        if isinstance(item, (int, float)):
+            return number_text(item)
+        if isinstance(item, str):
+            return json.dumps(item, ensure_ascii=False, separators=(",", ":"))
+        if isinstance(item, list):
+            return "[" + ",".join(encode(x) for x in item) + "]"
+        if isinstance(item, dict):
+            if not all(isinstance(key, str) for key in item):
+                raise TypeError("JSON object keys must be strings")
+            pairs = []
+            for key in sorted(item):
+                pairs.append(
+                    json.dumps(key, ensure_ascii=False, separators=(",", ":"))
+                    + ":"
+                    + encode(item[key])
+                )
+            return "{" + ",".join(pairs) + "}"
+        raise TypeError(f"Unsupported JSON value: {type(item).__name__}")
+
+    return encode(value)
+
+
 def today() -> str:
     return datetime.now().strftime("%Y-%m-%d")
 
