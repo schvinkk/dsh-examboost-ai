@@ -11,6 +11,7 @@ import {
   deleteMistake,
   deleteNote,
   dueCards,
+  fsrsDueCount,
   listMistakes,
   reviewSummary,
   updateKnowledge,
@@ -34,6 +35,11 @@ test("streak is zero when latest activity is older than yesterday", () => {
 test("due cards preserve legacy missing-due behavior", () => {
   const cards = [{ id: "a", due: "2026-12-25" }, { id: "b", due: "2026-12-27" }, { id: "c" }];
   assert.deepEqual(dueCards(cards, "2026-12-26").map((x) => x.id), ["a", "c"]);
+});
+
+test("FSRS status treats missing due date as not due", () => {
+  const cards = [{ due: "2026-12-25" }, { due: "2026-12-27" }, {}];
+  assert.equal(fsrsDueCount(cards, "2026-12-26"), 1);
 });
 
 test("stats summary matches legacy response contract", () => {
