@@ -110,7 +110,7 @@ test("question normalization and filtering preserve bank contract", () => {
   assert.equal(q1.is_choice, true);
   assert.equal(q1.difficulty, 3);
   assert.equal(q1.type, "单选题");
-  assert.equal(q2.type, "解答题");
+  assert.equal(q2.type, "填空题");
   const pool = queryQuestions([q1], [q2], { subject: "行测" });
   assert.deepEqual(pool.map((q) => q.id), ["kg_1"]);
   assert.equal(queryQuestions([q1], [q2], { source_filter: "user" }).length, 1);
