@@ -14,7 +14,7 @@ import {
 } from "./domain.mjs";
 import {
   EXAMBOOST_AI_SYSTEM_PROMPT, groundedSystemPrompt, buildGroundedGeneratePrompt,
-  parseJsonArray, parseJsonObject, parseAiQuestions, buildQuizHtml,
+  parseJsonArray, parseJsonObject, parseAiQuestions, buildQuizHtml, matchMaterialParagraph,
 } from "./ai.mjs";
 // Custom account keys are validated by ai-auth; the service-role key stays inside this function.
 const DATASETS = new Set([
@@ -980,7 +980,181 @@ Deno.serve(async (req: Request) => {
         return json({ ok: true, questions, provider: result.provider }, 200, origin);
       }
 
-            if (route === "/api/sources") {
+            if (route === "/api/material/" && route.endsWith("/generate")) {
+        return json({ error: "资料 ID 缺失" }, 400, origin);
+      }
+      if (route.startsWith("/api/material/") && route.endsWith("/generate")) {
+        const materialId = route.slice("/api/material/".length, -"/generate".length);
+        const materials = await readUserDataset(supabaseUrl, serviceKey, accountId, "materials", []);
+        const material = (Array.isArray(materials) ? materials : []).find((item) => item.id === materialId);
+        if (!material) return json({ error: "资料不存在，请先导入" }, 404, origin);
+        const count = Math.max(1, Math.min(20, Number.parseInt(String(body.count || 5), 10) || 5));
+        const subject = String(body.subject || material.exam || "综合").trim();
+        const questionType = String(body.type || "单选题").trim();
+        const prompt = buildGroundedGeneratePrompt(material, count, subject, questionType);
+        const result = await accountChat(supabaseUrl, serviceKey, accountId, req,
+          [
+            { role: "system", content: groundedSystemPrompt() },
+            { role: "user", content: prompt },
+          ],
+          { temperature: 0.3, timeout_ms: 110000, max_tokens: Math.min(8000, 600 + count * 480) });
+        if (!result.ok) return json({ error: "资料出题失败：" + result.error, detail: result.errors }, 502, origin);
+        const questions = parseAiQuestions(result.content, "grounded");
+        if (!questions.length) return json({ error: "模型返回无法解析成题目，请缩短资料或降低题量", raw: result.content.slice(0, 1500) }, 502, origin);
+        const profile = await readUserDataset(supabaseUrl, serviceKey, accountId, "profile", {});
+        for (const [index, question] of questions.entries()) {
+          const explanation = String(question.explanation || "");
+          let provenance = "generated";
+          if (explanation.includes("🟢") || explanation.includes("来自资料") || explanation.includes("来自你的资料")) provenance = "material";
+          else if (explanation.includes("🟡") || explanation.includes("AI补充") || explanation.includes("AI 补充")) provenance = "ai";
+          else if (explanation.includes("⚠️") || explanation.includes("AI生成") || explanation.includes("AI 生成")) provenance = "generated";
+          else if (["material", "ai", "generated"].includes(String(question.provenance || ""))) provenance = String(question.provenance);
+          let sourcePara = String(question.source_para || "").trim();
+          if (!sourcePara) {
+            const match = explanation.match(/资料\s*\[?(\d+)\]?\s*(段|原文|指出|列举)/);
+            if (match) sourcePara = `[${match[1]}]`;
+          }
+          if (!sourcePara && provenance === "material") {
+            sourcePara = matchMaterialParagraph(material, question.question + " " + explanation);
+          }
+          question.id = "g_" + crypto.randomUUID().replace(/-/g, "").slice(0, 16) + "_" + index;
+          question.subject = question.subject || subject;
+          question.stage = question.stage || String(profile?.goal || subject);
+          question.provenance = provenance;
+          question.source_para = sourcePara.slice(0, 20);
+          question.source_material = materialId;
+        }
+        const current = await readUserDataset(supabaseUrl, serviceKey, accountId, "questions_ai", []);
+        const existing = Array.isArray(current) ? current : [];
+        const known = new Set(existing.map((item) => item.id));
+        const addedItems = questions.filter((item) => !known.has(item.id));
+        const skipped = questions.length - addedItems.length;
+        await writeUserDataset(supabaseUrl, serviceKey, accountId, "questions_ai", [...existing, ...addedItems]);
+        const provenance = Object.fromEntries(["material", "ai", "generated"].map((key) =>
+          [key, questions.filter((item) => item.provenance === key).length]));
+        const html = buildQuizHtml(`${material.name}·溯源练习`, subject, questions);
+        return json({
+          ok: true, material_id: materialId, subject, count: questions.length,
+          questions, provenance, added: addedItems.length, skipped,
+          html, provider: result.provider,
+        }, 200, origin);
+      }
+      if (route === "/api/questions/import") {
+        const incoming = Array.isArray(body.questions) ? body.questions.slice(0, 2000) : [];
+        if (!incoming.length) return json({ error: "questions 为空" }, 400, origin);
+        const target = body.source === "ai" ? "questions_ai" : "questions_custom";
+        const current = await readUserDataset(supabaseUrl, serviceKey, accountId, target, []);
+        const existing = Array.isArray(current) ? current : [];
+        const knownIds = new Set(existing.map((item) => item.id));
+        const knownQuestions = new Set(existing.map((item) => String(item.question || "").replace(/\s/g, "")));
+        const added: any[] = [];
+        let skipped = 0;
+        for (const [index, raw] of incoming.entries()) {
+          const question = normalizeQuestion(raw, target === "questions_ai" ? "ai" : "custom");
+          if (!question) { skipped++; continue; }
+          if (!question.id) question.id = target.slice(0, 2) + "_" + index + "_" + crypto.randomUUID().slice(0, 8);
+          const dedupeKey = String(question.question || "").replace(/\s/g, "");
+          if (knownIds.has(question.id) || knownQuestions.has(dedupeKey)) { skipped++; continue; }
+          knownIds.add(question.id); knownQuestions.add(dedupeKey); added.push(question);
+        }
+        if (added.length) await writeUserDataset(supabaseUrl, serviceKey, accountId, target, [...existing, ...added]);
+        const [custom, ai] = await Promise.all([
+          readUserDataset(supabaseUrl, serviceKey, accountId, "questions_custom", []),
+          readUserDataset(supabaseUrl, serviceKey, accountId, "questions_ai", []),
+        ]);
+        const total = await loadBuiltinQuestions().then((builtin) =>
+          builtin.length + (Array.isArray(custom) ? custom.length : 0) + (Array.isArray(ai) ? ai.length : 0));
+        return json({ ok: true, added: added.length, skipped, total }, 200, origin);
+      }
+      if (route === "/api/generate-tool") {
+        const title = String(body.title || "模拟试卷").trim();
+        const subject = String(body.subject || "综合").trim();
+        const rawQuestions = Array.isArray(body.questions) ? body.questions : [];
+        if (!rawQuestions.length) return json({ error: "题目列表为空" }, 400, origin);
+        const questions = rawQuestions.map((item) => normalizeQuestion(item, "manual"))
+          .filter((item): item is NonNullable<typeof item> => Boolean(item?.is_choice));
+        if (!questions.length) return json({ error: "没有有效题目：每题都需要题干、选项和正确选项字母" }, 400, origin);
+        return json({ ok: true, title, subject, count: questions.length,
+          html: buildQuizHtml(title, subject, questions) }, 200, origin);
+      }
+      if (route === "/api/ai/generate-paper") {
+        const title = String(body.title || "AI 生成试卷").trim();
+        const subject = String(body.subject || "综合").trim();
+        const stage = String(body.stage || "通用").trim();
+        const duration = Math.max(20, Math.min(300, Number.parseInt(String(body.duration || 90), 10) || 90));
+        const blueprint = normalizePaperBlueprint(body.blueprint, stage);
+        const knowledge = String(body.knowledge || "").trim();
+        const difficulty = String(body.difficulty || "中").trim();
+        const parts = blueprint.map((section) => aiSectionPrompt(section, subject, stage, knowledge, difficulty));
+        const prompt = parts.join("\n\n") +
+          "\n\n全部输出为一个 JSON 对象，形如 {\"sections\":[{\"section\":...,\"type\":...,\"questions\":[...]}]}。不要代码块标记。";
+        const result = await accountChat(supabaseUrl, serviceKey, accountId, req,
+          [{ role: "user", content: prompt }], {
+            temperature: 0.4, timeout_ms: 110000,
+            max_tokens: Math.min(20000, 1200 + blueprint.reduce((sum, item) => sum + item.count, 0) * 500),
+          });
+        if (!result.ok) return json({ error: "AI 组卷失败：" + result.error, detail: result.errors }, 502, origin);
+        const parsed = parseJsonObject(result.content);
+        if (!parsed || !Array.isArray(parsed.sections)) {
+          return json({ error: "模型返回无法解析为试卷 JSON，请减少题量或更换免费通道后重试", raw: result.content.slice(0, 1500) }, 502, origin);
+        }
+        const sections: any[] = [];
+        for (const section of parsed.sections) {
+          const questions = parseAiQuestions(JSON.stringify(section?.questions || []));
+          if (!questions.length) continue;
+          const score = Math.max(1, Math.min(60, Number.parseInt(String(section.score || 3), 10) || 3));
+          questions.forEach((question) => { question.score = score; });
+          sections.push({
+            section: String(section.section || "大题"),
+            type: String(section.type || "选择题"),
+            score, questions,
+          });
+        }
+        if (!sections.length) return json({ error: "AI 未产出可用试卷", raw: result.content.slice(0, 1200) }, 502, origin);
+        const paper = {
+          id: "p_" + Date.now() + "_" + crypto.randomUUID().slice(0, 8),
+          meta: {
+            title, subject, stage, duration, created: new Date().toISOString().slice(0, 19),
+            source: "AI 生成 ⚠️", show_source: true,
+            include_answers: Boolean(body.include_answers ?? true),
+            answer_card: Boolean(body.answer_card ?? true),
+            seal_line: Boolean(body.seal_line ?? true),
+            school: String(body.school || "").trim(),
+          },
+          sections,
+        };
+        const count = sections.reduce((sum, section) => sum + section.questions.length, 0);
+        const score = sections.reduce((sum, section) =>
+          sum + section.questions.reduce((total, question) => total + Number(question.score || 0), 0), 0);
+        return json({ ok: true, paper, provider: result.provider, count, score }, 200, origin);
+      }
+      if (route === "/api/paper/recognize-template") {
+        const text = String(body.text || "").trim();
+        if (text.length < 30) return json({ error: "原卷内容太短（至少 30 字），请粘贴完整试卷或先 OCR 识别图片" }, 400, origin);
+        const prompt = paperTemplatePrompt(text);
+        const result = await accountChat(supabaseUrl, serviceKey, accountId, req,
+          [{ role: "user", content: prompt }], { temperature: 0.2, timeout_ms: 110000, max_tokens: 5000 });
+        if (!result.ok) return json({ error: "模板识别失败：" + result.error, detail: result.errors }, 502, origin);
+        const template = parsePaperTemplate(result.content);
+        if (!template) return json({ error: "无法从内容中解析出卷面结构，请确认粘贴的是完整试卷", raw: result.content.slice(0, 1200) }, 502, origin);
+        if (!template.stage) {
+          const head = text.slice(0, 120);
+          for (const [keyword, stageName] of [["小学", "小学"], ["初中", "初中"], ["七年级", "初中"], ["八年级", "初中"],
+            ["九年级", "初中"], ["中考", "初中"], ["高中", "高中"], ["高一", "高中"],
+            ["高二", "高中"], ["高三", "高中"], ["高考", "高中"]] as Array<[string, string]>) {
+            if (head.includes(keyword)) { template.stage = stageName; break; }
+          }
+        }
+        const id = "tpl_" + Date.now() + "_" + crypto.randomUUID().slice(0, 6);
+        const savedTemplate = {
+          ...template, id,
+          name: String(body.name || template.title_style || "识别的试卷模板").trim().slice(0, 30),
+          source_text: text.slice(0, 2000), created: new Date().toISOString().slice(0, 19),
+          provider: result.provider,
+        };
+        return json({ ok: true, template: savedTemplate }, 200, origin);
+      }
+      if (route === "/api/sources") {
         const result = makeSource(body);
         if (result.error) return json({ error: result.error }, 400, origin);
         if (!result.item) return json({ error: "invalid_source" }, 400, origin);
