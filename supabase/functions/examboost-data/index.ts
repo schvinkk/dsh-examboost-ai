@@ -32,7 +32,8 @@ async function sha256Hex(value: string): Promise<string> {
 
 const BANK_COMMIT = "9f56d09cbd649f7a67fb49c9fffd7f71f74ac38e";
 const BANK_BASE = (Deno.env.get("EXAMBOOST_BANK_BASE") ??
-  "https://raw.githubusercontent.com/schvinkk/dsh-examboost-ai/" + BANK_COMMIT + "/app/data_bank").replace(/\/$/, "");
+  "https://xiaokai-useful-box.us.ci/examboost-bank").replace(/\/$/, "");
+const BANK_FALLBACK_BASE = "https://raw.githubusercontent.com/schvinkk/dsh-examboost-ai/" + BANK_COMMIT + "/app/data_bank";
 const BANK_FILES = [
   "gongkao_shenlun", "gongkao_xingce", "kaogong",
   "kaoyan_english", "other", "poetry_recite",
@@ -53,7 +54,10 @@ const recentAsked = new Map<number, string[]>();
 async function loadBankFile(stem: string): Promise<any[]> {
   const cached = bankCache.get(stem);
   if (cached && Date.now() - cached.at < 6 * 60 * 60 * 1000) return cached.questions;
-  const response = await fetch(`${BANK_BASE}/${stem}.json`, { headers: { accept: "application/json" } });
+  let response = await fetch(`${BANK_BASE}/${stem}.json`, { headers: { accept: "application/json" } });
+  if (!response.ok) {
+    response = await fetch(`${BANK_FALLBACK_BASE}/${stem}.json`, { headers: { accept: "application/json" } });
+  }
   if (!response.ok) throw new Error("question_bank_unavailable");
   const raw = await response.json();
   if (!Array.isArray(raw)) throw new Error("question_bank_invalid");
