@@ -92,8 +92,15 @@ Source: `app/server.py` on the migration branch. This is the porting checklist; 
 
 The Supabase Edge Function v20 contains backend implementations for these routes:
 
-- GET: `/api/facets`, `/api/questions`, `/api/question/<id>`, `/api/bank/stats`, `/api/k12/meta`, `/api/k12/topics`, `/api/k12/topic/<id>`, `/api/k12/diagnose/<id>`, `/api/k12/questions`, `/api/k12/search`, `/api/mistakes`, `/api/review`, `/api/knowledge`, `/api/plan`, `/api/stats`, `/api/checkin`, `/api/notes`, `/api/profile`, `/api/fsrs/status`, `/api/papers`, `/api/templates`, `/api/paper/<id>?render=1`.
-- POST: `/api/answer`, `/api/answer-batch`, `/api/review/submit`, `/api/mistakes`, `/api/mistakes/clear`, `/api/mistakes/delete`, `/api/knowledge`, `/api/plan`, `/api/checkin`, `/api/notes`, `/api/notes/delete`, `/api/profile`, `/api/paper/assemble`, `/api/papers`, `/api/paper/render`, `/api/templates`, `/api/templates/delete`, `/api/paper/from-template`.
+- GET: `/api/facets`, `/api/questions`, `/api/question/<id>`, `/api/bank/stats`, `/api/k12/meta`, `/api/k12/topics`, `/api/k12/topic/<id>`, `/api/k12/diagnose/<id>`, `/api/k12/questions`, `/api/k12/search`, `/api/mistakes`, `/api/review`, `/api/knowledge`, `/api/plan`, `/api/stats`, `/api/checkin`, `/api/notes`, `/api/profile`, `/api/fsrs/status`, `/api/papers`, `/api/templates`, `/api/paper/<id>?render=1`, `/api/sources`, `/api/pan-search`, `/api/materials`, `/api/material/<id>`, `/api/sources/hub`, `/api/report`, `/api/market`, `/api/open-resources`.
+- POST: `/api/answer`, `/api/answer-batch`, `/api/review/submit`, `/api/mistakes`, `/api/mistakes/clear`, `/api/mistakes/delete`, `/api/knowledge`, `/api/plan`, `/api/checkin`, `/api/notes`, `/api/notes/delete`, `/api/profile`, `/api/paper/assemble`, `/api/papers`, `/api/paper/render`, `/api/templates`, `/api/templates/delete`, `/api/paper/from-template`, `/api/sources`, `/api/sources/delete`, `/api/pan-search`, `/api/materials`, `/api/analyze-file`, `/api/reset`.
+- DELETE: `/api/question/<id>`, `/api/material/<id>`, `/api/notes/<id>`.
+
+Known incomplete features:
+- `/api/material/<id>/generate` (AI question generation grounded in source material) is not ported.
+- AI provider configuration/testing, chat, explanations, text-to-questions, AI grading/variant/knowledge review, and AI search-solve are still on the legacy bridge.
+- File upload, private Storage lifecycle, OCR and generated-document persistence are not yet ported.
+- `/api/offline-bank` and custom question import route are not yet ported.
 
 Known incomplete paper features:
 - `/api/paper/recognize-template` returns 503 because the AI recognition call has not been ported.
