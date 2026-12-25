@@ -275,7 +275,7 @@ export function buildWeekly(startDate, daysLeft, dailyHours, subject) {
     const segmentDays = Math.min(7, daysLeft - offset);
     const start = new Date(startDate.getTime() + offset * 86400000);
     const end = new Date(start.getTime() + (segmentDays - 1) * 86400000);
-    const phase = offset < daysLeft / 3 ? "基础" : (offset < daysLeft * 2 / 3 ? "强化" : "冲刺");
+    const phase = offset < Math.floor(daysLeft / 3) ? "基础" : (offset < Math.floor(daysLeft * 2 / 3) ? "强化" : "冲刺");
     weeks.push({
       week: weekNo,
       start: dateText(start),
