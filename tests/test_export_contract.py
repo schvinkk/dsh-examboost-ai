@@ -32,6 +32,13 @@ class ExportContractTests(unittest.TestCase):
         self.assertNotIn("llm_config", datasets)
         self.assertNotIn(edata.F_LLM, edata.ALL_DATA_FILES)
 
+    def test_canonical_json_matches_ecmascript_number_format(self):
+        value = {"n": 1.0, "tiny": 1e-7, "large": 1e20, "zero": -0.0}
+        self.assertEqual(
+            edata.canonical_json(value),
+            '{"large":100000000000000000000,"n":1,"tiny":1e-7,"zero":0}',
+        )
+
 
 if __name__ == "__main__":
     unittest.main()
