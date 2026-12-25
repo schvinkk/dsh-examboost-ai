@@ -4,10 +4,13 @@ import sys
 import unittest
 from pathlib import Path
 
-APP_DIR = Path(__file__).resolve().parents[1] / "app"
+ROOT = Path(__file__).resolve().parents[1]
+APP_DIR = ROOT / "app"
 sys.path.insert(0, str(APP_DIR))
+sys.path.insert(0, str(ROOT / "scripts"))
 
 import edata
+from validate_backup import find_sensitive_keys
 
 
 class MemoryStore:
@@ -33,6 +36,13 @@ class ExportContractTests(unittest.TestCase):
         datasets = edata.export_datasets(MemoryStore())
         self.assertNotIn("llm_config", datasets)
         self.assertNotIn(edata.F_LLM, edata.ALL_DATA_FILES)
+
+    def test_backup_validator_rejects_credential_like_fields(self):
+        found = find_sensitive_keys({
+            "profile": {"apiKey": "secret"},
+            "notes": [{"text": "ordinary prose", "token_count": 4}],
+        })
+        self.assertEqual(found, ["$.profile.apiKey"])
 
     def test_canonical_json_matches_ecmascript_number_format(self):
         value = {"n": 1.0, "tiny": 1e-7, "large": 1e20, "zero": -0.0}
