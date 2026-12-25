@@ -874,9 +874,12 @@ Deno.serve(async (req: Request) => {
         const list = Array.isArray(papers) ? papers.filter((item) => item.id !== saved.id) : [];
         list.push(saved);
         await writeUserDataset(supabaseUrl, serviceKey, accountId, "papers", list);
-        const count = saved.sections.reduce((sum, section) => sum + (section.questions || []).length, 0);
-        const score = saved.sections.reduce((sum, section) =>
-          sum + (section.questions || []).reduce((total, question) => total + Number(question.score || 0), 0), 0);
+        const paperSections = saved.sections as Array<{ questions?: Array<{ score?: unknown }> }>;
+        const count = paperSections.reduce<number>((sum: number, section) =>
+          sum + (section.questions || []).length, 0);
+        const score = paperSections.reduce<number>((sum: number, section) =>
+          sum + (section.questions || []).reduce<number>((total: number, question) =>
+            total + Number(question.score || 0), 0), 0);
         return json({ ok: true, id: saved.id, count, score }, 200, origin);
       }
       if (route === "/api/paper/render") {
