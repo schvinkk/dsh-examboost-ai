@@ -102,7 +102,7 @@ async function downloadBackup() {
 // Keep this feature flag OFF until the full data import and route-parity gates pass.
 const SUPABASE_DATA_ROUTES = new Set([
   "/api/mistakes", "/api/mistakes/clear", "/api/mistakes/delete",
-  "/api/review", "/api/knowledge", "/api/plan", "/api/stats",
+  "/api/review", "/api/review/submit", "/api/knowledge", "/api/plan", "/api/stats",
   "/api/checkin", "/api/notes", "/api/notes/delete", "/api/profile",
   "/api/fsrs/status",
 ]);
