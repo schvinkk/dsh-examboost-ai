@@ -1,4 +1,5 @@
 // ExamBoost authenticated per-user data API.
+import { buildStats, calcStreak, dueCards, listMistakes, reviewSummary } from "./domain.mjs";
 // Caller JWT is forwarded to PostgREST; RLS and auth.uid() are the authorization boundary.
 const DATASETS = new Set([
   "stats", "mistakes", "knowledge", "cards", "plan", "checkin", "notes",
@@ -21,6 +22,24 @@ function canonicalJson(value: unknown): string {
 async function sha256Hex(value: string): Promise<string> {
   const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value));
   return Array.from(new Uint8Array(digest)).map((byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
+async function readUserDataset(
+  supabaseUrl: string,
+  anonKey: string,
+  authorization: string,
+  userId: string,
+  dataset: string,
+  fallback: unknown,
+): Promise<any> {
+  const restUrl = new URL(`${supabaseUrl}/rest/v1/eb_user_data`);
+  restUrl.searchParams.set("user_id", `eq.${userId}`);
+  restUrl.searchParams.set("dataset", `eq.${dataset}`);
+  restUrl.searchParams.set("select", "data");
+  const response = await fetch(restUrl, { headers: { apikey: anonKey, authorization } });
+  if (!response.ok) throw new Error("dataset_read_failed");
+  const rows = await response.json();
+  return Array.isArray(rows) && rows.length ? rows[0].data : fallback;
 }
 
 const json = (body: unknown, status = 200, origin = "") =>
@@ -52,6 +71,55 @@ Deno.serve(async (req: Request) => {
   if (!user?.id) return json({ error: "invalid_session" }, 401, origin);
 
   const url = new URL(req.url);
+  const route = url.searchParams.get("route") ?? "";
+  if (req.method === "GET" && route) {
+    try {
+      if (route === "/api/mistakes") {
+        const mistakes = await readUserDataset(supabaseUrl, anonKey, authorization, user.id, "mistakes", []);
+        return json(listMistakes(Array.isArray(mistakes) ? mistakes : [], url.searchParams.get("status") ?? ""), 200, origin);
+      }
+      if (route === "/api/review") {
+        const cards = await readUserDataset(supabaseUrl, anonKey, authorization, user.id, "cards", []);
+        return json(reviewSummary(Array.isArray(cards) ? cards : []), 200, origin);
+      }
+      if (route === "/api/knowledge") {
+        const knowledge = await readUserDataset(supabaseUrl, anonKey, authorization, user.id, "knowledge", {});
+        return json({ knowledge, total: Object.keys(knowledge || {}).length }, 200, origin);
+      }
+      if (route === "/api/plan") {
+        const plan = await readUserDataset(supabaseUrl, anonKey, authorization, user.id, "plan", null);
+        return json({ plan }, 200, origin);
+      }
+      if (route === "/api/notes") {
+        const notes = await readUserDataset(supabaseUrl, anonKey, authorization, user.id, "notes", []);
+        return json({ notes }, 200, origin);
+      }
+      if (route === "/api/checkin") {
+        const [days, stats] = await Promise.all([
+          readUserDataset(supabaseUrl, anonKey, authorization, user.id, "checkin", []),
+          readUserDataset(supabaseUrl, anonKey, authorization, user.id, "stats", {}),
+        ]);
+        return json({ days, streak: calcStreak(stats || {}) }, 200, origin);
+      }
+      if (route === "/api/stats") {
+        const [stats, knowledge, mistakes, cards] = await Promise.all([
+          readUserDataset(supabaseUrl, anonKey, authorization, user.id, "stats", {}),
+          readUserDataset(supabaseUrl, anonKey, authorization, user.id, "knowledge", {}),
+          readUserDataset(supabaseUrl, anonKey, authorization, user.id, "mistakes", []),
+          readUserDataset(supabaseUrl, anonKey, authorization, user.id, "cards", []),
+        ]);
+        return json(buildStats(stats || {}, knowledge || {}, mistakes || [], cards || []), 200, origin);
+      }
+      if (route === "/api/fsrs/status") {
+        const cards = await readUserDataset(supabaseUrl, anonKey, authorization, user.id, "cards", []);
+        return json({ total: cards.length, due: dueCards(cards).length, algorithm: "FSRS-5 (py-fsrs 官方公式)" }, 200, origin);
+      }
+      return json({ error: "route_not_migrated", route }, 404, origin);
+    } catch {
+      return json({ error: "dataset_read_failed" }, 502, origin);
+    }
+  }
+
   if (req.method === "POST" && url.searchParams.get("action") === "import") {
     const rawArchive = await req.text();
     if (rawArchive.length > 5_000_000) return json({ error: "archive_too_large" }, 413, origin);
