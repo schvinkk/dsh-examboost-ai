@@ -80,6 +80,25 @@ test("backup secret-field scan rejects credential-shaped keys only", () => {
   }), ["$.profile.apiKey"]);
 });
 
+test("AI output parsers salvage JSON and preserve normalized question metadata", async () => {
+  const { parseJsonArray, parseJsonObject, parseAiQuestions, buildGroundedGeneratePrompt, groundedSystemPrompt, aiSectionPrompt, buildQuizHtml } =
+    await import("../supabase/functions/examboost-data/ai.mjs");
+  assert.deepEqual(parseJsonArray('[{"question":"A"},{"question":"B"}]'), [{question:"A"},{question:"B"}]);
+  assert.deepEqual(parseJsonObject('prefix ```json\n{"ok":true}\n```'), {ok:true});
+  const parsed = parseAiQuestions('{"question":"AI 题目","options":["A. 1","B. 2"],"answer":"A","explanation":"推导"}');
+  assert.equal(parsed.length, 1);
+  assert.equal(parsed[0].ai, true);
+  assert.equal(parsed[0].source, "AI 生成 ⚠️（建议教师审核）");
+  assert.ok(groundedSystemPrompt().includes("宁可少出，不可编造"));
+  const prompt = buildGroundedGeneratePrompt({ passages:[{text:"第一段资料"}] }, 3, "数学", "单选题");
+  assert.ok(prompt.includes("[1] 第一段资料"));
+  assert.ok(aiSectionPrompt({type:"判断题",count:2}, "综合", "小学").includes("2 道判断题"));
+  const html = buildQuizHtml("测试<script>", "数学", parsed);
+  assert.ok(html.includes("测试&lt;script&gt;"));
+  assert.ok(html.includes("参考答案"));
+  assert.ok(!html.includes("<script>测试"));
+});
+
 test("material import splits long text, derives stable ids and retains provenance metadata", async () => {
   const text = "第一段内容。".repeat(80) + "\n\n" + "第二段内容。".repeat(20);
   const passages = splitMaterialPassages(text, 80);
@@ -179,7 +198,7 @@ test("K12 taxonomy, prerequisite graph and diagnostic pack preserve source struc
   assert.equal(q1.id, "k12_q1");
   assert.equal(q1.stage, "小学");
   assert.equal(q1.is_choice, true);
-  assert.equal(q2.type, "填空题");
+  assert.equal(q2.type, "解答题");
   assert.equal(k12Meta(topics, deps, { math: [q1, q2] }).total_questions, 2);
   assert.equal(k12Topics(topics, deps, qindex, { grade: 5 }).total, 1);
   assert.equal(k12TopicDetail("cnm002", topicsById, deps, rdeps, qindex).prerequisites[0].id, "cnm001");
