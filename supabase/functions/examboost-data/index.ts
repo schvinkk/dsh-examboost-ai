@@ -10,6 +10,19 @@ const ALLOWED_ORIGINS = new Set([
   "https://xiaokai-useful-box.us.ci",
   "https://schvinkk.github.io",
 ]);
+function canonicalJson(value: unknown): string {
+  if (value === null || typeof value !== "object") return JSON.stringify(value);
+  if (Array.isArray(value)) return "[" + value.map(canonicalJson).join(",") + "]";
+  const record = value as Record<string, unknown>;
+  return "{" + Object.keys(record).sort().map(
+    (key) => JSON.stringify(key) + ":" + canonicalJson(record[key])
+  ).join(",") + "}";
+}
+async function sha256Hex(value: string): Promise<string> {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value));
+  return Array.from(new Uint8Array(digest)).map((byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
 const json = (body: unknown, status = 200, origin = "") =>
   new Response(JSON.stringify(body), { status, headers: {
     "content-type": "application/json; charset=utf-8", "cache-control": "no-store",
@@ -64,8 +77,12 @@ Deno.serve(async (req: Request) => {
       counts[key] = Array.isArray(value) || (value !== null && typeof value === "object")
         ? Object.keys(value).length : (value === null ? 0 : 1);
     }
-    if (JSON.stringify(counts) !== JSON.stringify(archive.dataset_counts)) {
+    if (canonicalJson(counts) !== canonicalJson(archive.dataset_counts)) {
       return json({ error: "backup_count_mismatch" }, 400, origin);
+    }
+    const actualChecksum = await sha256Hex(canonicalJson(datasets));
+    if (actualChecksum !== archive.sha256) {
+      return json({ error: "backup_checksum_mismatch" }, 400, origin);
     }
     const imported = await fetch(`${supabaseUrl}/rest/v1/rpc/eb_import_user_datasets`, {
       method: "POST",
