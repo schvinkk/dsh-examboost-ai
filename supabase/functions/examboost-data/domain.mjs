@@ -73,6 +73,10 @@ export function reviewSummary(cards = [], today = new Date().toISOString().slice
   return { due, total_due: due.length, total_cards: cards.length };
 }
 
+export function fsrsDueCount(cards = [], today = new Date().toISOString().slice(0, 10)) {
+  return cards.filter((card) => String(card?.due || "9999-12-31") <= today).length;
+}
+
 export function bktUpdate(prob, correct, pLearn = 0.25, pGuess = 0.2, pSlip = 0.1) {
   prob = Math.min(0.99, Math.max(0.01, Number(prob)));
   let num, den;
