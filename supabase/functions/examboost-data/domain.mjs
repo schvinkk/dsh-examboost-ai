@@ -379,7 +379,9 @@ export function normalizeQuestion(raw, fallbackTag = "q") {
   let type = String(raw.type || "").trim();
   if (!type) {
     if (singleChoice) type = "单选题";
-    else type = "填空题";
+    else if (options.length && /^[A-F]{2,6}$/.test(upper)) type = "多选题";
+    else if (options.length) type = "选择题";
+    else type = "解答题";
   }
   return {
     id: String(raw.id || `${fallbackTag}_${stableTextHash(question)}`),
