@@ -104,7 +104,7 @@ async function downloadBackup() {
 // The canonical app can reuse the main site's existing account session.
 // Keep this feature flag OFF until the full data import and route-parity gates pass.
 const SUPABASE_DATA_ROUTES = new Set([
-  "/api/facets", "/api/questions", "/api/bank/stats",
+  "/api/facets", "/api/questions", "/api/questions/import", "/api/bank/stats",
   "/api/k12/meta", "/api/k12/topics", "/api/k12/questions", "/api/k12/search",
   "/api/papers", "/api/templates", "/api/paper/assemble", "/api/paper/render",
   "/api/paper/from-template", "/api/paper/recognize-template", "/api/templates/delete",
@@ -115,6 +115,10 @@ const SUPABASE_DATA_ROUTES = new Set([
   "/api/fsrs/status",
   "/api/sources", "/api/sources/delete", "/api/sources/hub", "/api/pan-search",
   "/api/materials", "/api/analyze-file", "/api/report", "/api/market", "/api/open-resources",
+  "/api/generate-tool",
+  "/api/ai/providers", "/api/ai/config", "/api/ai/test", "/api/ai/chat", "/api/ai/explain",
+  "/api/ai/generate", "/api/ai/analyze-material", "/api/ai/grade", "/api/ai/search-solve",
+  "/api/ai/knowledge-review", "/api/ai/variant", "/api/ai/generate-paper",
 ]);
 function siteAccountKey() {
   try {
