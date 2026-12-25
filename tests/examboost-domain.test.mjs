@@ -16,6 +16,7 @@ import {
   dueCards,
   fsrsDueCount,
   fsrsReview,
+  findSensitiveDataKeys,
   listMistakes,
   reviewSummary,
   updateKnowledge,
@@ -48,6 +49,13 @@ test("due cards preserve legacy missing-due behavior", () => {
 test("FSRS status treats missing due date as not due", () => {
   const cards = [{ due: "2026-12-25" }, { due: "2026-12-27" }, {}];
   assert.equal(fsrsDueCount(cards, "2026-12-26"), 1);
+});
+
+test("backup secret-field scan rejects credential-shaped keys only", () => {
+  assert.deepEqual(findSensitiveDataKeys({
+    profile: { apiKey: "not-shown" },
+    notes: [{ text: "normal content", token_count: 4 }],
+  }), ["$.profile.apiKey"]);
 });
 
 test("FSRS-5 matches the legacy scheduler for new, same-day and long-term reviews", () => {
