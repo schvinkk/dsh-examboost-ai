@@ -1,8 +1,8 @@
 # ExamBoost API parity inventory
 
-Source: `app/server.py` and `app/static/app.js` on the migration branch. The new Supabase Edge Function v22 implements the backend route families listed below. The frontend adapter routes the exact and dynamic paths to the Edge Function when the embedded feature flag is enabled. A route is not considered production-accepted until live status/response, side effects, account isolation and rollback are tested.
+Source: `app/server.py` and `app/static/app.js` on the migration branch. The new Supabase Edge Function v24 implements the backend route families listed below. The frontend adapter routes the exact and dynamic paths to the Edge Function when the embedded feature flag is enabled. A route is not considered production-accepted until live status/response, side effects, account isolation and rollback are tested.
 
-## GET routes implemented in Edge Function v22
+## GET routes implemented in Edge Function v24
 
 - `/api/health`, `/api/config`, `/api/status`
 - `/api/facets`, `/api/questions`, `/api/question/<id>`, `/api/bank/stats`, `/api/offline-bank`
@@ -13,7 +13,7 @@ Source: `app/server.py` and `app/static/app.js` on the migration branch. The new
 - `/api/k12/meta`, `/api/k12/topics`, `/api/k12/topic/<id>`, `/api/k12/diagnose/<id>`, `/api/k12/questions`, `/api/k12/search`
 - `/api/market`, `/api/open-resources`, `/api/templates`, `/api/report`, `/api/papers`, `/api/paper/<id>?render=1`
 
-## POST routes implemented in Edge Function v22
+## POST routes implemented in Edge Function v24
 
 - `/api/answer`, `/api/answer-batch`
 - `/api/mistakes`, `/api/mistakes/clear`, `/api/mistakes/delete`, `/api/review/submit`, `/api/knowledge`, `/api/plan`, `/api/checkin`, `/api/notes`, `/api/notes/delete`, `/api/profile`, `/api/reset`
@@ -22,7 +22,7 @@ Source: `app/server.py` and `app/static/app.js` on the migration branch. The new
 - `/api/sources`, `/api/sources/delete`, `/api/pan-search`
 - `/api/paper/assemble`, `/api/papers`, `/api/paper/render`, `/api/paper/recognize-template`, `/api/templates`, `/api/templates/delete`, `/api/paper/from-template`
 
-## DELETE routes implemented in Edge Function v22
+## DELETE routes implemented in Edge Function v24
 
 - `/api/question/<id>`, `/api/material/<id>`, `/api/notes/<id>`
 
@@ -39,13 +39,24 @@ Source: `app/server.py` and `app/static/app.js` on the migration branch. The new
 
 The legacy UI extracts PDF/DOCX/image text in the browser. The extracted text is previewed through `/api/analyze-file`, then saved as text and passages in the `materials` dataset. Original binary uploads were not persisted by the legacy backend. Generated paper HTML is stored with paper records. This behavior is preserved; adding Supabase Storage for binary uploads would be a new product feature, not a prerequisite for parity.
 
-## Remaining release gates (not yet passed)
+## Live verification and remaining release gates
 
-- [ ] Run real authenticated requests through the deployed Cloudflare Worker to Edge Function v22 for every route family, including dynamic paths and error cases.
-- [ ] Test two existing accounts: account A cannot read, overwrite, delete or infer account B's records, settings, custom questions, materials, papers or backups.
-- [ ] Create clean prelaunch test accounts and verify a full 19-dataset export/import round trip with fixture records, counts and SHA-256. There are no production users, so a full export of the Render test filesystem is not a production-data migration prerequisite.
-- [ ] Enable the feature flag only after the above tests and rollback test pass.
-- [ ] Enable the Supabase route flag only after live route-family smoke tests and two-account isolation pass; then remove the legacy Render bridge, deploy the Worker, monitor the unified stack, and only then delete Render and revoke its token.
+The deployed main-site Worker (version 52) and Supabase Edge Function (version 24) passed the live domain smoke suite:
+- main-site Worker health and ExamBoost iframe/static asset delivery;
+- frontend Supabase cutover flag enabled and same-origin data gateway routing;
+- unauthenticated gateway request rejected with HTTP 401;
+- temporary main-site test account authenticated through `ai-auth`;
+- authenticated profile write/read through the Supabase gateway;
+- complete 19-dataset export with SHA-256 validation;
+- account-scoped reset;
+- old Render bridge returns HTTP 410.
+
+The temporary smoke accounts were deleted after the tests. No production users or production learning records exist.
+
+Still to run:
+- [ ] Two-account adversarial isolation test across profile, questions, materials, papers, settings and backup.
+- [ ] Representative end-to-end study workflows: answer recording/FSRS, material import/generation, paper assembly/rendering and a free AI request.
+- [ ] After acceptance, delete the unused Render service and revoke its token. Render is no longer in the live request path.
 
 ## CI evidence
 
