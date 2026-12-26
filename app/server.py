@@ -1991,18 +1991,31 @@ class Handler(SimpleHTTPRequestHandler):
         self.wfile.write(data)
 
     def handle_export(self):
+        """完整导出全部学习数据；排除可能含凭据的 llm_config.json。"""
+        datasets = edata.export_datasets(STORE)
+        canonical = edata.canonical_json(datasets).encode("utf-8")
         payload = {
             "app": "ExamBoost",
             "version": VERSION,
+            "format_version": 2,
             "exported": edata.now_iso(),
-            "stats": STORE.load(edata.F_STATS),
-            "mistakes": STORE.load(edata.F_MISTAKES, []),
-            "knowledge": STORE.load(edata.F_KNOWLEDGE, {}),
-            "cards": STORE.load(edata.F_CARDS, []),
-            "plan": STORE.load(edata.F_PLAN),
-            "checkin": STORE.load(edata.F_CHECKIN, []),
-            "notes": STORE.load(edata.F_NOTES, []),
-            "questions_custom": STORE.load(edata.F_QCUSTOM, []),
+            "dataset_count": len(datasets),
+            "dataset_names": sorted(datasets.keys()),
+            "dataset_counts": {
+                key: len(value) if isinstance(value, (list, dict)) else (0 if value is None else 1)
+                for key, value in datasets.items()
+            },
+            "sha256": hashlib.sha256(canonical).hexdigest(),
+            "datasets": datasets,
+            # 兼容旧版导出使用者：保留原有顶层字段。
+            "stats": datasets.get("stats", {}),
+            "mistakes": datasets.get("mistakes", []),
+            "knowledge": datasets.get("knowledge", {}),
+            "cards": datasets.get("cards", []),
+            "plan": datasets.get("plan"),
+            "checkin": datasets.get("checkin", []),
+            "notes": datasets.get("notes", []),
+            "questions_custom": datasets.get("questions_custom", []),
         }
         body = json.dumps(payload, ensure_ascii=False, indent=2).encode("utf-8")
         self.send_response(200)
@@ -2010,6 +2023,7 @@ class Handler(SimpleHTTPRequestHandler):
         self.send_header("Content-Disposition",
                         f'attachment; filename="examboost-backup-{edata.today()}.json"')
         self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
         self.end_headers()
         try:
             self.wfile.write(body)

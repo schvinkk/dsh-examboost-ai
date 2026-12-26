@@ -10,17 +10,20 @@ const esc = (s) => String(s == null ? "" : s)
 // 优先级：script 标签 data-api-base > /api/config 返回的 api_base > 当前页面 origin
 let API_BASE = "";
 const _script = document.querySelector('script[src*="app.js"]');
-if (_script && _script.dataset.apiBase) {
+const HAS_EXPLICIT_API_BASE = Boolean(_script && _script.dataset.apiBase);
+if (HAS_EXPLICIT_API_BASE) {
   API_BASE = _script.dataset.apiBase.replace(/\/$/,"");
 } else {
   try { API_BASE = (new URL(location.href)).origin; } catch(e) { API_BASE = ""; }
 }
 async function _fetchConfig() {
   try {
-    const r = await fetch("/api/config", {cache:"no-store"});
+    const r = await fetch((API_BASE || "") + "/api/config", {cache:"no-store"});
     if (r.ok) {
       const d = await r.json();
-      if (d && d.api_base) API_BASE = d.api_base.replace(/\/$/,"");
+      // Embedded mode must retain its same-origin Worker proxy instead of
+      // allowing a legacy api_base response to bypass the gateway.
+      if (!HAS_EXPLICIT_API_BASE && d && d.api_base) API_BASE = d.api_base.replace(/\/$/,"");
     }
   } catch(e) { /* 忽略，保留默认 */ }
 }
@@ -48,28 +51,112 @@ if (/[?&]embed=1/.test(location.search)) {
     if (_bn && _mn && _mn.parentNode) _mn.parentNode.insertBefore(_bn, _mn);
   } catch (e) {}
 }
-/* 中转站账号 Key：主站登录后通过 postMessage 传入，AI 请求带上它走站内余额 */
-let RELAY_KEY = "";
-try { RELAY_KEY = localStorage.getItem("eb_relay_key") || ""; } catch (e) {}
-// 只有主站域名能送来中转站 Key；不校验 origin 的话任何页面都能冒充
-const RELAY_ALLOWED_ORIGINS = ["https://xiaokai-useful-box.us.ci", "https://schvinkk.github.io"];
-window.addEventListener("message", (e) => {
-  if (!RELAY_ALLOWED_ORIGINS.includes(String(e.origin || ""))) return;
-  const d = e.data || {};
-  if (d.type === "xkb-relay-key") {
-    RELAY_KEY = String(d.key || "");
-    try { RELAY_KEY ? localStorage.setItem("eb_relay_key", RELAY_KEY) : localStorage.removeItem("eb_relay_key"); } catch (err) {}
-    if (typeof toast === "function") {
-      toast(RELAY_KEY ? "已接入中转站账号，AI 走站内余额" : "已断开中转站账号，改用免费通道");
-    }
+// Main-site account authentication is separate from any paid/balance relay.
+// The account key is held in memory for the iframe session; no relay key is stored
+// or forwarded by this migration branch.
+let SITE_ACCOUNT_KEY = "";
+const RELAY_KEY = "";
+const ACCOUNT_KEY_ALLOWED_ORIGINS = ["https://xiaokai-useful-box.us.ci", "https://schvinkk.github.io"];
+window.addEventListener("message", (event) => {
+  if (!ACCOUNT_KEY_ALLOWED_ORIGINS.includes(String(event.origin || ""))) return;
+  const message = event.data || {};
+  if (message.type === "xkb-account-key") {
+    SITE_ACCOUNT_KEY = typeof message.key === "string" ? message.key : "";
   }
 });
+async function downloadBackup() {
+  const btn = $("btnBackup");
+  if (btn) { btn.disabled = true; btn.textContent = "正在准备备份…"; }
+  try {
+    let exportUrl = (API_BASE || "") + "/api/export";
+    const headers = { "X-EB-Device": EB_DEVICE };
+    const accountKey = siteAccountKey();
+    if (window.EXAMBOOST_SUPABASE_DATA_ENABLED === true && accountKey) {
+      const target = new URL("/examboost-data/data", location.origin);
+      target.searchParams.set("route", "/api/export");
+      exportUrl = target.toString();
+      headers.Authorization = "Bearer " + accountKey;
+      delete headers["X-EB-Device"];
+    }
+    const response = await fetch(exportUrl, { method: "GET", cache: "no-store", headers });
+    if (!response.ok) {
+      let message = "备份下载失败（HTTP " + response.status + "）";
+      try { const error = await response.json(); if (error.error) message = error.error; } catch (_) {}
+      throw new Error(message);
+    }
+    const blob = await response.blob();
+    if (!blob.size) throw new Error("备份文件为空，未下载");
+    const objectUrl = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = objectUrl;
+    link.download = "examboost-backup-" + new Date().toISOString().slice(0, 10) + ".json";
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
+    toast("当前服务备份已开始下载，请用完整性校验器核验");
+  } catch (error) {
+    toast(error && error.message ? error.message : "备份下载失败");
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = window.EXAMBOOST_SUPABASE_DATA_ENABLED === true ? "下载完整账号备份" : "下载当前备份（预检）"; }
+  }
+}
+
+// The canonical app can reuse the main site's existing account session.
+// Keep this feature flag OFF until the full data import and route-parity gates pass.
+const SUPABASE_DATA_ROUTES = new Set([
+  "/api/health", "/api/config", "/api/status", "/api/export", "/api/offline-bank",
+  "/api/facets", "/api/questions", "/api/questions/import", "/api/bank/stats",
+  "/api/k12/meta", "/api/k12/topics", "/api/k12/questions", "/api/k12/search",
+  "/api/papers", "/api/templates", "/api/paper/assemble", "/api/paper/render",
+  "/api/paper/from-template", "/api/paper/recognize-template", "/api/templates/delete",
+  "/api/answer", "/api/answer-batch",
+  "/api/mistakes", "/api/mistakes/clear", "/api/mistakes/delete",
+  "/api/review", "/api/review/submit", "/api/knowledge", "/api/plan", "/api/stats",
+  "/api/checkin", "/api/notes", "/api/notes/delete", "/api/profile", "/api/reset",
+  "/api/fsrs/status",
+  "/api/sources", "/api/sources/delete", "/api/sources/hub", "/api/pan-search",
+  "/api/materials", "/api/analyze-file", "/api/report", "/api/market", "/api/open-resources",
+  "/api/generate-tool",
+  "/api/ai/providers", "/api/ai/config", "/api/ai/test", "/api/ai/chat", "/api/ai/explain",
+  "/api/ai/generate", "/api/ai/analyze-material", "/api/ai/grade", "/api/ai/search-solve",
+  "/api/ai/knowledge-review", "/api/ai/variant", "/api/ai/generate-paper",
+]);
+function siteAccountKey() {
+  if (SITE_ACCOUNT_KEY) return SITE_ACCOUNT_KEY;
+  try {
+    const account = JSON.parse(localStorage.getItem("xz_acct") || "null");
+    return account && typeof account.key === "string" ? account.key : "";
+  } catch (_) { return ""; }
+}
+function supabaseDataRequest(path, opts, accountKey) {
+  const requested = new URL(path, location.origin);
+  const target = new URL("/examboost-data/data", location.origin);
+  target.searchParams.set("route", requested.pathname);
+  requested.searchParams.forEach((value, key) => target.searchParams.set(key, value));
+  const headers = Object.assign({}, opts.headers || {});
+  delete headers["X-EB-Device"];
+  delete headers["X-Relay-Key"];
+  headers.Authorization = "Bearer " + accountKey;
+  return { url: target.toString(), options: Object.assign({}, opts, { headers }) };
+}
+
 async function api(path, opts) {
-  const url = (path.startsWith("http") ? "" : API_BASE) + path;
   opts = opts || {};
-  opts.headers = Object.assign({ "X-EB-Device": EB_DEVICE }, opts.headers || {});
-  if (RELAY_KEY) opts.headers["X-Relay-Key"] = RELAY_KEY;
-  const res = await fetch(url, opts);
+  let url = (path.startsWith("http") ? "" : API_BASE) + path;
+  let requestOptions = Object.assign({}, opts);
+  const accountKey = siteAccountKey();
+  const routePath = path.startsWith("http") ? "" : new URL(path, location.origin).pathname;
+  if (window.EXAMBOOST_SUPABASE_DATA_ENABLED === true &&
+      accountKey && (SUPABASE_DATA_ROUTES.has(routePath) || routePath.startsWith("/api/question/") || routePath.startsWith("/api/k12/topic/") || routePath.startsWith("/api/k12/diagnose/") || routePath.startsWith("/api/paper/") || routePath.startsWith("/api/material/") || routePath.startsWith("/api/notes/")) && !path.startsWith("http")) {
+    const request = supabaseDataRequest(path, requestOptions, accountKey);
+    url = request.url;
+    requestOptions = request.options;
+  } else {
+    requestOptions.headers = Object.assign({ "X-EB-Device": EB_DEVICE }, requestOptions.headers || {});
+    if (RELAY_KEY) requestOptions.headers["X-Relay-Key"] = RELAY_KEY;
+  }
+  const res = await fetch(url, requestOptions);
   const text = await res.text();
   let data;
   try { data = text ? JSON.parse(text) : {}; }
@@ -168,6 +255,7 @@ function go(view) {
     localStorage.setItem("eb_view", view);
   } catch (e) { }
   window.scrollTo({ top: 0 });
+  scheduleEmbedHeight();
 }
 
 /* ============ v2：首启身份引导 ============ */
@@ -761,13 +849,41 @@ function paperResultHtml(paper) {
   return `<div class="card"><h4>✅ 试卷已生成：${esc(m.title||"")}</h4>
     <div class="note">${esc(m.subject||"")} · ${esc(m.stage||"")} · 时长 ${m.duration||90} 分钟 · 来源：${esc(m.source||"")}</div>
     <div class="row mt8">
-      <a class="btn sm" target="_blank" href="/api/paper/${paper.id}?render=1">🖨️ 打开打印/导出 PDF</a>
+      <button class="btn sm" onclick="printPaper('${paper.id}')">🖨️ 打开打印/导出 PDF</button>
       <button class="btn sm sec" onclick="savePaper('${paper.id}')">💾 保存到试卷库</button>
     </div></div>`;
 }
+window.printPaper = async (pid) => {
+  const accountKey = siteAccountKey();
+  if (window.EXAMBOOST_SUPABASE_DATA_ENABLED === true && accountKey) {
+    const printWindow = window.open("", "_blank");
+    if (!printWindow) { toast("请允许弹出窗口后重试"); return; }
+    printWindow.document.write("<p>正在加载试卷…</p>");
+    const target = new URL("/examboost-data/data", location.origin);
+    target.searchParams.set("route", "/api/paper/" + pid);
+    target.searchParams.set("render", "1");
+    try {
+      const response = await fetch(target, { headers: { Authorization: "Bearer " + accountKey } });
+      if (!response.ok) { printWindow.close(); toast("试卷打开失败：" + response.status); return; }
+      const html = await response.text();
+      printWindow.document.open();
+      printWindow.document.write(html);
+      printWindow.document.close();
+      return;
+    } catch (error) {
+      printWindow.close();
+      toast("试卷打开失败：" + (error?.message || "网络错误"));
+      return;
+    }
+  }
+  window.open(API_BASE + "/api/paper/" + encodeURIComponent(pid) + "?render=1", "_blank");
+};
+
 window.savePaper = async (pid) => {
-  const r = await api("/api/papers");
-  toast("试卷已保存，共 " + (r.total||0) + " 份");
+  const paper = window.__lastGeneratedPaper;
+  if (!paper || paper.id !== pid) { toast("当前试卷已失效，请重新生成"); return; }
+  const r = await api("/api/papers", POST({ paper }));
+  toast(r.ok ? "试卷已保存" : (r.error || "保存失败"));
 };
 let metaCache = null;
 api("/api/k12/meta").then(r=>{ metaCache = r; });
@@ -959,14 +1075,45 @@ async function openBankSheet() {
       <button class="btn" id="btnBankDownload">⬇️ 下载离线题库</button>
     </div>
     <button class="btn full mt8" onclick="closeSheet()">关闭</button>`);
-  $("btnBankDownload").onclick = () => {
+  $("btnBankDownload").onclick = async () => {
+    const button = $("btnBankDownload");
     const scope = $("bankScope").value;
     const subj = $("bankSubject").value;
-    const url = `/api/offline-bank?only=${encodeURIComponent(scope)}&subject=${encodeURIComponent(subj)}`;
-    const a = document.createElement("a");
-    a.href = url; a.download = ""; document.body.appendChild(a); a.click(); a.remove();
-    toast("已开始下载，双击 HTML 即可离线刷题");
-    closeSheet();
+    const path = `/api/offline-bank?only=${encodeURIComponent(scope)}&subject=${encodeURIComponent(subj)}`;
+    const accountKey = siteAccountKey();
+    let url = (API_BASE || "") + path;
+    let options = { method: "GET", cache: "no-store",
+      headers: { "X-EB-Device": EB_DEVICE } };
+    if (window.EXAMBOOST_SUPABASE_DATA_ENABLED === true && accountKey) {
+      const request = supabaseDataRequest(path, { method: "GET", cache: "no-store" }, accountKey);
+      url = request.url;
+      options = request.options;
+    }
+    button.disabled = true;
+    button.textContent = "正在生成离线题库…";
+    try {
+      const response = await fetch(url, options);
+      if (!response.ok) {
+        const detail = await response.text();
+        throw new Error(detail.slice(0, 240) || `下载失败（HTTP ${response.status}）`);
+      }
+      const blob = await response.blob();
+      const disposition = response.headers.get("Content-Disposition") || "";
+      const match = disposition.match(/filename\*=UTF-8''([^;]+)/i);
+      const filename = match ? decodeURIComponent(match[1]) : "ExamBoost离线题库.html";
+      const objectUrl = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = objectUrl; a.download = filename;
+      document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(objectUrl), 1500);
+      toast("离线题库已生成，双击 HTML 即可刷题");
+      closeSheet();
+    } catch (error) {
+      toast(error && error.message ? error.message : "离线题库下载失败");
+    } finally {
+      button.disabled = false;
+      button.textContent = "⬇️ 下载离线题库";
+    }
   };
 }
 
@@ -1824,6 +1971,61 @@ function bind() {
   $("btnMyBankView").onclick = viewMyBank;
   $("btnMyBankClear").onclick = clearMyBank;
   $("btnAbout").onclick = about;
+  $("btnBackup").onclick = downloadBackup;
+  const importButton = $("btnImportBackup");
+  const backupInput = $("backupFile");
+  if (importButton && backupInput && window.EXAMBOOST_SUPABASE_DATA_ENABLED === true) {
+    importButton.hidden = false;
+    importButton.onclick = () => backupInput.click();
+    backupInput.onchange = async () => {
+      const file = backupInput.files && backupInput.files[0];
+      backupInput.value = "";
+      if (!file) return;
+      try {
+        if (file.size > 5_000_000) throw new Error("备份超过 5 MB 上限，请拆分或先压缩数据");
+        const raw = await file.text();
+        const archive = JSON.parse(raw);
+        if (archive?.app !== "ExamBoost" || archive?.format_version !== 2 ||
+            !archive.datasets || typeof archive.datasets !== "object" ||
+            Object.keys(archive.datasets).length !== 19 || archive.dataset_count !== 19) {
+          throw new Error("不是完整的 ExamBoost v2 备份，必须包含全部 19 类数据");
+        }
+        const key = siteAccountKey();
+        if (!key) throw new Error("当前账号尚未登录，不能导入到账号数据空间");
+        const confirmed = window.confirm(
+          "即将把这份完整备份导入当前登录账号。它会覆盖该账号已有的 19 类学习数据，不能自动合并。\n\n请确认这是正确账号且已另外保存当前数据。继续导入吗？"
+        );
+        if (!confirmed) return;
+        importButton.disabled = true;
+        importButton.textContent = "正在校验并导入…";
+        const target = new URL("/examboost-data/data", location.origin);
+        target.searchParams.set("action", "import");
+        const response = await fetch(target, {
+          method: "POST",
+          headers: {
+            Authorization: "Bearer " + key,
+            "Content-Type": "application/json",
+          },
+          body: raw,
+        });
+        const responseText = await response.text();
+        if (!response.ok) {
+          let message = responseText;
+          try { const result = JSON.parse(responseText); message = result.error || responseText; } catch (_) {}
+          throw new Error("导入失败：" + message);
+        }
+        const imported = Number(JSON.parse(responseText));
+        if (imported !== 19) throw new Error("导入结果异常：服务端确认写入 " + imported + " 类数据");
+        toast("19 类学习数据已导入当前账号，正在刷新页面");
+        setTimeout(() => location.reload(), 900);
+      } catch (error) {
+        toast(error && error.message ? error.message : "备份导入失败");
+      } finally {
+        importButton.disabled = false;
+        importButton.textContent = "导入完整备份";
+      }
+    };
+  }
   $("btnReset").onclick = resetData;
   document.querySelectorAll("#mkFilter button").forEach((b) => (b.onclick = () => {
     mistakeFilter = b.dataset.f;
@@ -1983,6 +2185,41 @@ function bindQrActions() {
   }
 }
 
+
+/* Same-origin host embedding: report content height so the parent page can
+   scroll normally instead of trapping the app inside a nested 1000px viewport. */
+let embedHeightFrame = 0;
+function notifyEmbeddedHeight() {
+  if (window.parent === window) return;
+  const height = Math.max(
+    document.documentElement ? document.documentElement.scrollHeight : 0,
+    document.body ? document.body.scrollHeight : 0,
+  );
+  if (height > 0) {
+    window.parent.postMessage({ type: "examboost-size", height }, location.origin);
+  }
+}
+function scheduleEmbedHeight() {
+  if (window.parent === window || embedHeightFrame) return;
+  embedHeightFrame = requestAnimationFrame(() => {
+    embedHeightFrame = 0;
+    notifyEmbeddedHeight();
+  });
+}
+if (window.parent !== window) {
+  window.addEventListener("load", scheduleEmbedHeight);
+  window.addEventListener("resize", scheduleEmbedHeight);
+  document.addEventListener("click", scheduleEmbedHeight, true);
+  if ("ResizeObserver" in window && document.body) {
+    new ResizeObserver(scheduleEmbedHeight).observe(document.body);
+  }
+  if ("MutationObserver" in window && document.body) {
+    const embedObserver = new MutationObserver(scheduleEmbedHeight);
+    embedObserver.observe(document.body, { childList: true, subtree: true, characterData: true });
+  }
+  scheduleEmbedHeight();
+}
+
 /* ---------------- 启动 ---------------- */
 function viewFromHash() {
   const h = String(location.hash || "").replace(/^#\/?/, "").trim();
@@ -2011,5 +2248,16 @@ function viewFromHash() {
   const s = await api("/api/status");
   if (s.version) $("topSub").textContent = `综合备考引擎 v${s.version} · ${s.total_questions || 0} 题`;
   await refreshAiChip();
-  if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => { });
+  const backupNote = $("backupNote");
+if (backupNote && window.EXAMBOOST_SUPABASE_DATA_ENABLED === true) {
+  backupNote.textContent = "完整账号备份：导出当前登录账号的 19 类学习数据并带 SHA-256 校验。导入会覆盖当前账号数据，模型密钥不包含在备份中。";
+}
+const backupButton = $("btnBackup");
+if (backupButton && window.EXAMBOOST_SUPABASE_DATA_ENABLED === true) {
+  backupButton.textContent = "下载完整账号备份";
+}
+if ("serviceWorker" in navigator) {
+    const appScope = location.pathname.startsWith("/examboost-app/") ? "/examboost-app/" : "/";
+    navigator.serviceWorker.register(appScope + "sw.js", { scope: appScope }).catch(() => {});
+  }
 })();

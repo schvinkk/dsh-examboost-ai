@@ -1,0 +1,1423 @@
+// Pure ExamBoost domain helpers ported from app/server.py.
+// Keep these deterministic and independent of HTTP/database access.
+export function calcStreak(stats = {}, today = new Date().toISOString().slice(0, 10)) {
+  const days = Object.keys(stats.by_day || {}).sort().reverse();
+  if (!days.length) return 0;
+  const dayNumber = (value) => {
+    const [year, month, day] = value.split("-").map(Number);
+    return Math.floor(Date.UTC(year, month - 1, day) / 86400000);
+  };
+  const todayNumber = dayNumber(today);
+  if (todayNumber - dayNumber(days[0]) > 1) return 0;
+  let streak = 0;
+  let cursor = todayNumber;
+  for (const value of days) {
+    const diff = cursor - dayNumber(value);
+    if (diff === 0) {
+      streak += 1;
+      cursor -= 1;
+    } else if (diff === 1) {
+      streak += 1;
+      cursor = dayNumber(value);
+    } else {
+      break;
+    }
+  }
+  return streak;
+}
+
+export function dueCards(cards = [], today = new Date().toISOString().slice(0, 10)) {
+  return cards.filter((card) => String(card?.due || today) <= today);
+}
+
+export function buildStats(
+  stats = {},
+  knowledge = {},
+  mistakes = [],
+  cards = [],
+  today = new Date().toISOString().slice(0, 10),
+) {
+  const total = Number(stats.total || 0);
+  const correct = Number(stats.correct || 0);
+  const pending = mistakes.filter((item) => item?.status !== "已消灭");
+  let weakest = null;
+  for (const [subject, value] of Object.entries(knowledge)) {
+    if (!value || typeof value !== "object" || !Object.prototype.hasOwnProperty.call(value, "prob")) continue;
+    if (weakest === null || Number(value.prob) < Number(weakest.prob)) {
+      weakest = { subject, prob: value.prob };
+    }
+  }
+  return {
+    total_answered: total,
+    correct,
+    accuracy: total ? Math.round((correct / total) * 1000) / 10 : 0,
+    mistakes: mistakes.length,
+    mistakes_pending: pending.length,
+    cards: cards.length,
+    due_today: dueCards(cards, today).length,
+    weakest,
+    knowledge,
+    by_subject: stats.by_subject || {},
+    by_day: stats.by_day || {},
+    streak: calcStreak(stats, today),
+  };
+}
+
+export function listMistakes(mistakes = [], status = "") {
+  const items = status ? mistakes.filter((item) => item?.status === status) : mistakes;
+  return { mistakes: items, total: items.length };
+}
+
+export function reviewSummary(cards = [], today = new Date().toISOString().slice(0, 10)) {
+  const due = dueCards(cards, today);
+  return { due, total_due: due.length, total_cards: cards.length };
+}
+
+export function fsrsDueCount(cards = [], today = new Date().toISOString().slice(0, 10)) {
+  return cards.filter((card) => String(card?.due || "9999-12-31") <= today).length;
+}
+
+export function bktUpdate(prob, correct, pLearn = 0.25, pGuess = 0.2, pSlip = 0.1) {
+  prob = Math.min(0.99, Math.max(0.01, Number(prob)));
+  let num, den;
+  if (correct) {
+    num = prob * (1 - pSlip);
+    den = num + (1 - prob) * pGuess;
+  } else {
+    num = prob * pSlip;
+    den = num + (1 - prob) * (1 - pGuess);
+  }
+  let next = den ? num / den : prob;
+  if (correct) next = Math.min(0.99, next + (1 - next) * pLearn);
+  return Math.round(Math.max(0.01, Math.min(0.99, next)) * 1000) / 1000;
+}
+
+export function addMistake(mistakes = [], body = {}, now = new Date().toISOString()) {
+  if (!String(body.question || "").trim()) return { error: "question 必填" };
+  const item = {
+    id: "m_" + crypto.randomUUID(),
+    qid: body.id || "",
+    stage: body.stage || "",
+    subject: body.subject || "",
+    knowledge: body.knowledge || "",
+    question: body.question || "",
+    options: body.options || [],
+    answer: body.answer || "",
+    correct_answer: body.correct_answer || "",
+    explanation: body.explanation || "",
+    reason: body.reason ?? "未分类",
+    status: "待复习",
+    count: 1,
+    created: now,
+  };
+  return { mistakes: [...mistakes, item], item };
+}
+
+export function clearMistake(mistakes = [], body = {}, now = new Date().toISOString()) {
+  const updated = mistakes.map((item) => {
+    if ((body.id && item.id === body.id) || (body.qid && item.qid === body.qid)) {
+      return { ...item, status: "已消灭", cleared_at: now };
+    }
+    return item;
+  });
+  return updated;
+}
+
+export function deleteMistake(mistakes = [], id = "") {
+  return mistakes.filter((item) => item.id !== id);
+}
+
+export function updateKnowledge(knowledge = {}, body = {}) {
+  const subject = String(body.subject || "").trim();
+  if (!subject) return { error: "subject 必填" };
+  const updated = { ...knowledge };
+  const entry = { ...(updated[subject] || { prob: 0.2, mastered: false }) };
+  if (body.notes) entry.notes = body.notes;
+  if (body.prob !== undefined && body.prob !== null) {
+    const probability = Number(body.prob);
+    if (Number.isFinite(probability)) {
+      entry.prob = Math.max(0, Math.min(1, probability));
+      entry.mastered = entry.prob >= 0.8;
+    }
+  }
+  updated[subject] = entry;
+  return { knowledge: updated };
+}
+
+export function addCheckin(days = [], stats = {}, body = {}, today = new Date().toISOString().slice(0, 10), now = new Date().toISOString()) {
+  const note = String(body.note || "").trim().slice(0, 200);
+  const rawMinutes = body.minutes;
+  const parsedMinutes = typeof rawMinutes === "number" && Number.isFinite(rawMinutes)
+    ? Math.trunc(rawMinutes)
+    : typeof rawMinutes === "boolean"
+      ? Number(rawMinutes)
+      : typeof rawMinutes === "string" && /^[+-]?\d+$/.test(rawMinutes.trim())
+        ? Number(rawMinutes.trim()) : 0;
+  const minutes = Math.max(0, Math.min(1440, parsedMinutes));
+  const updated = [...days];
+  const index = updated.findIndex((item) => item.date === today);
+  if (index >= 0) {
+    updated[index] = {
+      ...updated[index],
+      note: note || updated[index].note || "",
+      minutes: (Number(updated[index].minutes) || 0) + minutes,
+    };
+  } else {
+    updated.push({ date: today, note, minutes, answered: Number(stats.total || 0), created: now });
+  }
+  return updated;
+}
+
+export function addNote(notes = [], body = {}, now = new Date().toISOString()) {
+  const text = String(body.text || "").trim();
+  if (!text) return { error: "text 必填" };
+  const note = {
+    id: "n_" + crypto.randomUUID(),
+    text: text.slice(0, 4000),
+    subject: String(body.subject || "").trim(),
+    created: now,
+  };
+  return { notes: [...notes, note], note };
+}
+
+export function deleteNote(notes = [], id = "") {
+  return notes.filter((note) => note.id !== id);
+}
+
+export const STAGES = [
+  { id: "primary", label: "小学生", icon: "🧒", desc: "小学阶段课内学习" },
+  { id: "middle", label: "中学生", icon: "🧑‍🎓", desc: "初中 / 中考" },
+  { id: "high", label: "高中生", icon: "🎓", desc: "高中 / 高考" },
+  { id: "college", label: "大学生", icon: "📖", desc: "大学课程 / 期末" },
+  { id: "kaoyan", label: "考研", icon: "🏛️", desc: "研究生入学考试" },
+  { id: "kaogong", label: "考公考编", icon: "🏢", desc: "公务员 / 事业单位" },
+  { id: "cert", label: "考证", icon: "📜", desc: "职业资格 / 技能证书" },
+  { id: "adult", label: "在职/自学", icon: "💼", desc: "在职提升 / 终身学习" },
+  { id: "parent", label: "家长", icon: "👨‍👩‍👧", desc: "辅导孩子 / 检查作业 / 看出题" },
+  { id: "teacher", label: "教师", icon: "🧑‍🏫", desc: "备课 / 出题 / 组卷 / 批改" },
+  { id: "custom", label: "自定义", icon: "✨", desc: "任何学习目标，自由填写，不受预设限制" },
+];
+
+export const EXAM_GOALS = {
+  primary: ["语文", "数学", "英语", "科学"],
+  middle: ["中考语文", "中考数学", "中考英语", "中考物理", "中考化学"],
+  high: ["高考语文", "高考数学", "高考英语", "高考物理", "高考历史"],
+  college: ["高数", "线性代数", "专业课", "大学英语", "期末考"],
+  kaoyan: ["政治", "英语一", "英语二", "数学一", "数学二", "专业课"],
+  kaogong: ["行测", "申论", "公共基础", "面试", "事业单位职测"],
+  cert: ["教师资格", "法律职业", "会计", "医师/药士", "计算机等级", "四六级"],
+  adult: ["学历提升", "职业培训", "语言能力", "兴趣学习"],
+  parent: ["辅导作业", "检查背诵", "出题练习", "学情报告"],
+  teacher: ["备课", "出题组卷", "试卷排版", "批改作业"],
+  custom: [],
+};
+
+export function emptyProfile() {
+  return {
+    stage: "", goal: "", major: "", has_material: null, target_date: "",
+    daily_minutes: 30, onboarded: false, updated: "",
+  };
+}
+
+export function normalizeProfile(raw = {}, now = new Date()) {
+  const profile = emptyProfile();
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return profile;
+  for (const key of ["stage", "goal", "major", "has_material", "target_date", "daily_minutes"]) {
+    if (Object.prototype.hasOwnProperty.call(raw, key)) profile[key] = raw[key];
+  }
+  const known = new Set(STAGES.map((stage) => stage.id));
+  if (profile.stage && !known.has(profile.stage)) {
+    profile.custom_stage = String(profile.stage).slice(0, 40);
+    profile.stage = "custom";
+  }
+  profile.goal = String(profile.goal || "").trim().slice(0, 80);
+  const material = profile.has_material;
+  profile.has_material = [true, "true", "yes", 1, "1"].includes(material)
+    ? true
+    : [false, "false", "no", 0, "0"].includes(material) ? false : null;
+  const rawDaily = profile.daily_minutes;
+  const daily = typeof rawDaily === "number" && Number.isFinite(rawDaily)
+    ? Math.trunc(rawDaily)
+    : typeof rawDaily === "boolean"
+      ? Number(rawDaily)
+      : typeof rawDaily === "string" && /^[+-]?\d+$/.test(rawDaily.trim())
+        ? Number(rawDaily.trim()) : Number.NaN;
+  profile.daily_minutes = Number.isFinite(daily) ? Math.max(5, Math.min(480, daily)) : 30;
+  profile.onboarded = Boolean(raw.onboarded || raw.skip);
+  profile.updated = now.toISOString().slice(0, 19);
+  return profile;
+}
+
+export function profileGreeting(profile = {}) {
+  if (!profile.onboarded) return "先花 30 秒告诉我你的情况，我再给你合适的学习方法。";
+  const stage = profile.stage === "custom" && profile.custom_stage
+    ? profile.custom_stage
+    : (STAGES.find((item) => item.id === profile.stage)?.label || "学习者");
+  const goal = profile.goal || "自由学习";
+  const parts = [`${stage} · 目标「${goal}」`];
+  if (profile.major) parts.push(`专业/方向：${profile.major}`);
+  if (profile.target_date) parts.push(`目标日期：${profile.target_date}`);
+  if (profile.has_material) parts.push("你已有资料 → 建议从「导入资料」开始，我按你的资料出题");
+  else if (profile.has_material === false) parts.push("你还没有资料 → 建议从「找资料」开始，我帮你找带出处的来源");
+  return parts.join(" ｜ ");
+}
+
+function pythonRound(value) {
+  const lower = Math.floor(value);
+  const fraction = value - lower;
+  if (fraction < 0.5) return lower;
+  if (fraction > 0.5) return lower + 1;
+  return lower % 2 === 0 ? lower : lower + 1;
+}
+
+function dateText(date) {
+  return date.toISOString().slice(0, 10);
+}
+
+export function buildWeekly(startDate, daysLeft, dailyHours, subject) {
+  const weeks = [];
+  let offset = 0;
+  let weekNo = 1;
+  while (offset < daysLeft && weekNo <= 24) {
+    const segmentDays = Math.min(7, daysLeft - offset);
+    const start = new Date(startDate.getTime() + offset * 86400000);
+    const end = new Date(start.getTime() + (segmentDays - 1) * 86400000);
+    const phase = offset < Math.floor(daysLeft / 3) ? "基础" : (offset < Math.floor(daysLeft * 2 / 3) ? "强化" : "冲刺");
+    weeks.push({
+      week: weekNo,
+      start: dateText(start),
+      end: dateText(end),
+      phase,
+      hours: pythonRound(dailyHours * segmentDays),
+      goal: `${phase}阶段第 ${weekNo} 周：${subject} 按计划推进，错题当天清零`,
+    });
+    offset += segmentDays;
+    weekNo += 1;
+  }
+  return weeks;
+}
+
+export function generatePlan(payload = {}, today = new Date(), now = new Date()) {
+  const examDate = String(payload.exam_date || "").trim();
+  let daily = Number(payload.daily_hours || 2);
+  if (!Number.isFinite(daily)) daily = 2;
+  daily = Math.max(0.25, Math.min(16, daily));
+  const subject = String(payload.subject || "综合").trim();
+  const focus = String(payload.focus || "").trim();
+  const target = new Date(examDate + "T00:00:00Z");
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(examDate) || Number.isNaN(target.getTime()) ||
+      dateText(target) !== examDate) {
+    return { error: "考试日期格式应为 YYYY-MM-DD" };
+  }
+  const todayDate = new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate()));
+  const daysLeft = Math.floor((target.getTime() - todayDate.getTime()) / 86400000);
+  if (daysLeft <= 0) return { error: "考试日期已过，请把日期改成未来某天" };
+  if (daysLeft > 1500) return { error: "距考试超过 4 年，计划价值不大，建议填更近的目标日期" };
+
+  const n1 = Math.max(1, Math.floor(daysLeft / 3));
+  const n2 = Math.max(1, Math.floor(daysLeft * 2 / 3) - n1);
+  const n3 = Math.max(1, daysLeft - n1 - n2);
+  const s1 = todayDate;
+  const s2 = new Date(s1.getTime() + n1 * 86400000);
+  const s3 = new Date(s1.getTime() + (n1 + n2) * 86400000);
+  const phases = [
+    {
+      name: "基础阶段", start: dateText(s1), end: dateText(new Date(s2.getTime() - 86400000)),
+      days: n1, hours: pythonRound(daily * n1),
+      focus: "过一遍考纲与教材，建立知识框架，配套基础题",
+      tasks: ["梳理考纲章节，列出知识点清单", "每个知识点做 5-10 道基础题",
+        "错题当天录入错题本并写错因", "每周日做一次本周复盘"],
+    },
+    {
+      name: "强化阶段", start: dateText(s2), end: dateText(new Date(s3.getTime() - 86400000)),
+      days: n2, hours: pythonRound(daily * n2),
+      focus: "专项突破薄弱模块，刷题提速，错题二刷",
+      tasks: ["按薄弱点排专项训练（优先掌握度 < 60% 的科目）", "限时刷题，训练答题节奏",
+        "错题二刷，三次答错的题重点标记", "整理高频考点速记卡"],
+    },
+    {
+      name: "冲刺阶段", start: dateText(s3), end: examDate,
+      days: n3, hours: pythonRound(daily * n3),
+      focus: "整卷模拟，查漏补缺，调整状态",
+      tasks: ["按真实考试时间做整卷模拟", "只复习错题本与标记题，不刷新题",
+        "考前 3 天回归基础与考纲，停止熬夜", "准备好证件、文具与考试路线"],
+    },
+  ];
+  return {
+    plan: {
+      subject, exam_date: examDate, days_left: daysLeft, daily_hours: daily,
+      total_hours: pythonRound(daily * daysLeft), focus, phases,
+      weekly: buildWeekly(s1, daysLeft, daily, subject),
+      generated: now.toISOString().slice(0, 19),
+    },
+  };
+}
+
+function stableTextHash(text) {
+  let hash = 2166136261;
+  for (const char of String(text)) {
+    hash ^= char.codePointAt(0);
+    hash = Math.imul(hash, 16777619);
+  }
+  return (hash >>> 0).toString(36);
+}
+
+export function normalizeQuestion(raw, fallbackTag = "q") {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+  const question = String(raw.question || "").trim();
+  if (!question) return null;
+  const options = Array.isArray(raw.options)
+    ? raw.options.map((item) => String(item).trim()).filter(Boolean) : [];
+  const rawAnswer = String(raw.answer || "").trim();
+  const upper = rawAnswer.toUpperCase();
+  const singleChoice = options.length > 0 && /^[A-F]$/.test(upper);
+  let difficulty = Number.parseInt(raw.difficulty || 1, 10);
+  if (!Number.isFinite(difficulty)) difficulty = 1;
+  difficulty = Math.max(1, Math.min(3, difficulty));
+  const stage = String(raw.stage || raw.exam || "通用").trim() || "通用";
+  const subject = String(raw.subject || stage).trim() || "通用";
+  let type = String(raw.type || "").trim();
+  if (!type) {
+    if (singleChoice) type = "单选题";
+    else if (options.length && /^[A-F]{2,6}$/.test(upper)) type = "多选题";
+    else if (options.length) type = "选择题";
+    else type = "解答题";
+  }
+  return {
+    id: String(raw.id || `${fallbackTag}_${stableTextHash(question)}`),
+    stage, subject, type,
+    knowledge: String(raw.knowledge || "").trim(),
+    question, options,
+    answer: singleChoice ? upper : rawAnswer,
+    explanation: String(raw.explanation || "").trim(),
+    difficulty,
+    source: String(raw.source || "模拟原创题").trim(),
+    is_choice: singleChoice,
+    provenance: String(raw.provenance || "").trim(),
+    source_para: String(raw.source_para || "").trim(),
+    source_material: String(raw.source_material || "").trim(),
+  };
+}
+
+export function queryQuestions(builtin = [], user = [], filters = {}) {
+  let items = filters.source_filter === "builtin" ? [...builtin]
+    : filters.source_filter === "user" ? [...user] : [...builtin, ...user];
+  if (filters.stage) items = items.filter((q) => q.stage === filters.stage);
+  if (filters.subject) items = items.filter((q) => q.subject === filters.subject);
+  if (filters.qtype) items = items.filter((q) => q.type === filters.qtype);
+  if (filters.knowledge) items = items.filter((q) => String(q.knowledge || "").includes(filters.knowledge));
+  if (filters.difficulty) items = items.filter((q) => q.difficulty === Number(filters.difficulty));
+  if (filters.keyword) {
+    const keyword = String(filters.keyword).trim();
+    items = items.filter((q) => String(q.question || "").includes(keyword) ||
+      String(q.knowledge || "").includes(keyword) || String(q.explanation || "").includes(keyword));
+  }
+  if (Array.isArray(filters.exclude_ids) && filters.exclude_ids.length) {
+    const excluded = new Set(filters.exclude_ids);
+    items = items.filter((q) => !excluded.has(q.id));
+  }
+  return filters.limit > 0 ? items.slice(0, filters.limit) : items;
+}
+
+export function questionFacets(items = []) {
+  const out = { stages: {}, subjects: {}, types: {}, knowledge: {}, total: items.length };
+  for (const q of items) {
+    out.stages[q.stage] = (out.stages[q.stage] || 0) + 1;
+    const subjectKey = `${q.stage}/${q.subject}`;
+    out.subjects[subjectKey] = (out.subjects[subjectKey] || 0) + 1;
+    out.types[q.type] = (out.types[q.type] || 0) + 1;
+    if (q.knowledge) out.knowledge[q.knowledge] = (out.knowledge[q.knowledge] || 0) + 1;
+  }
+  return out;
+}
+
+export function gradeAnswer(question, raw) {
+  const correct = String(question?.answer || "").trim();
+  const rawText = String(raw || "").trim();
+  if (!correct) return { chosen: rawText, is_correct: null };
+  if (question?.is_choice || correct.length === 1) {
+    const chosen = rawText.toUpperCase().slice(0, 1);
+    return { chosen, is_correct: chosen === correct.toUpperCase() };
+  }
+  const normalize = (value) => String(value || "").normalize("NFKC").toUpperCase().replace(/\p{P}/gu, "").replace(/[$+^=|~]/g, "").replace(/\s/g, "");
+  return { chosen: rawText, is_correct: normalize(rawText) === normalize(correct) };
+}
+
+export function recordAnswerData(stats = {}, knowledge = {}, subject = "", isCorrect = false,
+  stage = "", today = new Date().toISOString().slice(0, 10), now = new Date().toISOString().slice(0, 19)) {
+  const nextStats = {
+    ...stats,
+    total: Number(stats.total || 0) + 1,
+    correct: Number(stats.correct || 0) + (isCorrect ? 1 : 0),
+    by_subject: { ...(stats.by_subject || {}) },
+    by_day: { ...(stats.by_day || {}) },
+  };
+  const key = subject || "未分类";
+  const subjectRecord = { ...(nextStats.by_subject[key] || { total: 0, correct: 0, stage }) };
+  subjectRecord.total = Number(subjectRecord.total || 0) + 1;
+  subjectRecord.correct = Number(subjectRecord.correct || 0) + (isCorrect ? 1 : 0);
+  nextStats.by_subject[key] = subjectRecord;
+  const dayRecord = { ...(nextStats.by_day[today] || { total: 0, correct: 0 }) };
+  dayRecord.total = Number(dayRecord.total || 0) + 1;
+  dayRecord.correct = Number(dayRecord.correct || 0) + (isCorrect ? 1 : 0);
+  nextStats.by_day[today] = dayRecord;
+
+  const nextKnowledge = { ...knowledge };
+  if (subject) {
+    const entry = { ...(nextKnowledge[subject] || { prob: 0.2, mastered: false }) };
+    entry.prob = bktUpdate(entry.prob ?? 0.2, isCorrect);
+    entry.mastered = entry.prob >= 0.8;
+    entry.last = now;
+    nextKnowledge[subject] = entry;
+  }
+  return { stats: nextStats, knowledge: nextKnowledge };
+}
+
+export function recordMistakeData(mistakes = [], question, chosen, reason = "", now = new Date().toISOString().slice(0, 19)) {
+  const updated = [...mistakes];
+  const qid = question.id;
+  const existingIndex = updated.findIndex((item) => item.qid === qid && item.status !== "已消灭");
+  if (existingIndex >= 0) {
+    const existing = { ...updated[existingIndex] };
+    existing.count = Number(existing.count || 1) + 1;
+    existing.last_wrong = now;
+    existing.reason = reason || existing.reason || "未分类";
+    existing.answer = chosen;
+    updated[existingIndex] = existing;
+    return updated;
+  }
+  updated.push({
+    id: "m_" + crypto.randomUUID(),
+    qid,
+    stage: question.stage || "",
+    subject: question.subject || "",
+    knowledge: question.knowledge || "",
+    question: question.question || "",
+    options: question.options || [],
+    answer: chosen,
+    correct_answer: question.answer || "",
+    explanation: question.explanation || "",
+    reason: reason || "未分类",
+    status: "待复习",
+    count: 1,
+    created: now,
+    last_wrong: now,
+  });
+  return updated;
+}
+
+export function enqueueReviewCard(cards = [], question, today = new Date().toISOString().slice(0, 10),
+  now = new Date().toISOString().slice(0, 19)) {
+  if (!question?.id) return [...cards];
+  const updated = [...cards];
+  const existingIndex = updated.findIndex((card) => card.qid === question.id);
+  if (existingIndex >= 0) {
+    updated[existingIndex] = { ...updated[existingIndex], due: today, reps: 0 };
+    return updated;
+  }
+  updated.push({
+    id: "c_" + crypto.randomUUID(),
+    qid: question.id,
+    subject: question.subject || "",
+    knowledge: question.knowledge || "",
+    question: question.question || "",
+    answer: question.answer || "",
+    explanation: question.explanation || "",
+    provenance: question.provenance || "",
+    source_material: question.source_material || "",
+    reps: 0, lapses: 0, due: today, created: now,
+  });
+  return updated;
+}
+
+export function applyAnswer(question, chosen, isCorrect, datasets = {},
+  today = new Date().toISOString().slice(0, 10), now = new Date().toISOString().slice(0, 19), reason = "") {
+  if (isCorrect === null || isCorrect === undefined) return { error: "该题没有标准答案，请自我评价后再继续" };
+  const scored = recordAnswerData(datasets.stats || {}, datasets.knowledge || {},
+    question.subject || "", isCorrect, question.stage || "", today, now);
+  const mistakes = isCorrect
+    ? (datasets.mistakes || [])
+    : recordMistakeData(datasets.mistakes || [], question, chosen, reason, now);
+  const cards = isCorrect
+    ? (datasets.cards || [])
+    : enqueueReviewCard(datasets.cards || [], question, today, now);
+  return { datasets: { stats: scored.stats, knowledge: scored.knowledge, mistakes, cards } };
+}
+
+export const SEED_QUESTIONS = [
+  {
+    id: "kg_000", stage: "考公考编", subject: "行测", type: "数量关系",
+    knowledge: "容斥问题",
+    question: "某班有 40 名学生，其中 25 人会游泳，18 人会打篮球，既会游泳又会打篮球的有 10 人。问既不会游泳也不会打篮球的有几人？",
+    options: ["A. 5", "B. 6", "C. 7", "D. 8"], answer: "C",
+    explanation: "容斥原理：至少会一项的有 25 + 18 - 10 = 33 人，故两项都不会的有 40 - 33 = 7 人。选 C。",
+    difficulty: 1, source: "模拟原创题",
+  },
+  {
+    id: "kg_000b", stage: "考公考编", subject: "行测", type: "判断推理",
+    knowledge: "图形推理",
+    question: "从所给四个选项中，选择最合适的一个填入问号处，使之呈现一定规律：第一行 ○△□，第二行 △□○，第三行 □○？",
+    options: ["A. ○", "B. △", "C. □", "D. 无法确定"], answer: "A",
+    explanation: "每行都是 ○△□ 三个图形的循环排列，第三行已有 □○，缺 ○。选 A。",
+    difficulty: 1, source: "模拟原创题",
+  },
+  {
+    id: "ky_000", stage: "考研", subject: "政治", type: "单选题",
+    knowledge: "马原·唯物论",
+    question: "马克思主义哲学认为，物质的唯一特性是？",
+    options: ["A. 运动性", "B. 客观实在性", "C. 可知性", "D. 矛盾性"], answer: "B",
+    explanation: "列宁指出物质的唯一特性是客观实在性，它存在于人的意识之外，可以为人的意识所反映。选 B。",
+    difficulty: 1, source: "模拟原创题",
+  },
+];
+
+export const FSRS_AGAIN = 1;
+export const FSRS_HARD = 2;
+export const FSRS_GOOD = 3;
+export const FSRS_EASY = 4;
+export const FSRS_DEFAULT_PARAMS = [
+  0.212, 1.2931, 2.3065, 8.2956, 6.4133, 0.8334, 3.0194, 0.001,
+  1.8722, 0.1666, 0.796, 1.4835, 0.0614, 0.2629, 1.6483, 0.6014,
+  1.8729, 0.5425, 0.0912, 0.0658, 0.1542,
+];
+const FSRS_STABILITY_MIN = 0.001;
+const FSRS_DECAY = -FSRS_DEFAULT_PARAMS[20];
+const FSRS_FACTOR = 0.9 ** (1 / FSRS_DECAY) - 1;
+const FSRS_MAX_INTERVAL = 36500;
+
+function clamp(value, min, max) {
+  return Math.max(min, Math.min(max, value));
+}
+function round4(value) {
+  return pythonRound(value * 10000) / 10000;
+}
+export function fsrsInitialStability(rating, weights = FSRS_DEFAULT_PARAMS) {
+  return Math.max(FSRS_STABILITY_MIN, weights[rating - 1]);
+}
+export function fsrsInitialDifficulty(rating, weights = FSRS_DEFAULT_PARAMS) {
+  const difficulty = weights[4] - Math.exp(weights[5] * (rating - 1)) + 1;
+  return clamp(difficulty, 1, 10);
+}
+export function fsrsRetrievability(elapsedDays, stability) {
+  if (!stability || stability <= 0) return 0;
+  return (1 + FSRS_FACTOR * Math.max(0, elapsedDays) / stability) ** FSRS_DECAY;
+}
+export function fsrsNextInterval(stability, desiredRetention = 0.9) {
+  const interval = (stability / FSRS_FACTOR) * (desiredRetention ** (1 / FSRS_DECAY) - 1);
+  return Math.max(1, Math.min(FSRS_MAX_INTERVAL, pythonRound(interval)));
+}
+function fsrsNextDifficulty(difficulty, rating, weights = FSRS_DEFAULT_PARAMS) {
+  const arg1 = weights[4] - Math.exp(weights[5] * (FSRS_EASY - 1)) + 1;
+  const delta = -(weights[6] * (rating - 3));
+  const arg2 = difficulty + (10 - difficulty) * delta / 9;
+  return clamp(weights[7] * arg1 + (1 - weights[7]) * arg2, 1, 10);
+}
+function fsrsNextForgetStability(difficulty, stability, retrievability, weights = FSRS_DEFAULT_PARAMS) {
+  const longTerm = weights[11] * (difficulty ** -weights[12]) *
+    (((stability + 1) ** weights[13]) - 1) * Math.exp((1 - retrievability) * weights[14]);
+  const shortTerm = stability / Math.exp(weights[17] * weights[18]);
+  return Math.min(longTerm, shortTerm);
+}
+function fsrsNextRecallStability(difficulty, stability, retrievability, rating, weights = FSRS_DEFAULT_PARAMS) {
+  const hardPenalty = rating === FSRS_HARD ? weights[15] : 1;
+  const easyBonus = rating === FSRS_EASY ? weights[16] : 1;
+  return stability * (1 +
+    Math.exp(weights[8]) * (11 - difficulty) * (stability ** -weights[9]) *
+    (Math.exp((1 - retrievability) * weights[10]) - 1) * hardPenalty * easyBonus);
+}
+function fsrsShortTermStability(stability, rating, weights = FSRS_DEFAULT_PARAMS) {
+  let increase = Math.exp(weights[17] * (rating - 3 + weights[18])) * (stability ** -weights[19]);
+  if ([FSRS_HARD, FSRS_GOOD, FSRS_EASY].includes(rating)) increase = Math.max(increase, 1);
+  return Math.max(FSRS_STABILITY_MIN, stability * increase);
+}
+
+export function fsrsReview(card, rating, now = new Date(), desiredRetention = 0.9) {
+  const currentTime = now instanceof Date ? now : new Date(now);
+  let grade = Number.parseInt(rating, 10);
+  if (![FSRS_AGAIN, FSRS_HARD, FSRS_GOOD, FSRS_EASY].includes(grade)) grade = FSRS_GOOD;
+  const reps = Number.parseInt(card.reps || 0, 10) || 0;
+  let lapses = Number.parseInt(card.lapses || 0, 10) || 0;
+  let stability = card.stability;
+  let difficulty = card.difficulty;
+  let elapsed = null;
+  if (card.last_review) {
+    const previous = new Date(card.last_review);
+    if (!Number.isNaN(previous.getTime())) elapsed = Math.floor((currentTime.getTime() - previous.getTime()) / 86400000);
+  }
+  if (!stability || !difficulty) {
+    stability = fsrsInitialStability(grade);
+    difficulty = fsrsInitialDifficulty(grade);
+  } else if (elapsed !== null && elapsed < 1) {
+    stability = fsrsShortTermStability(stability, grade);
+    difficulty = fsrsNextDifficulty(difficulty, grade);
+  } else {
+    const retrievability = fsrsRetrievability(elapsed || 0, stability);
+    stability = grade === FSRS_AGAIN
+      ? fsrsNextForgetStability(difficulty, stability, retrievability)
+      : fsrsNextRecallStability(difficulty, stability, retrievability, grade);
+    stability = Math.max(FSRS_STABILITY_MIN, stability);
+    difficulty = fsrsNextDifficulty(difficulty, grade);
+  }
+  let interval;
+  if (grade === FSRS_AGAIN) {
+    lapses += 1;
+    interval = 1;
+  } else if (reps === 0) {
+    interval = 1;
+  } else {
+    interval = fsrsNextInterval(stability, desiredRetention);
+  }
+  const nextDue = new Date(currentTime.getTime() + interval * 86400000);
+  return {
+    ...card,
+    stability: round4(stability),
+    difficulty: round4(difficulty),
+    reps: reps + 1,
+    lapses,
+    last_review: currentTime.toISOString().slice(0, 19),
+    due: nextDue.toISOString().slice(0, 10),
+    interval,
+    retrievability: round4(fsrsRetrievability(interval, stability)),
+  };
+}
+
+export function fsrsToLegacy(card) {
+  const interval = Number.parseInt(card.interval || 1, 10);
+  return {
+    repetitions: Number.parseInt(card.reps || 0, 10),
+    interval,
+    ease: pythonRound((1 + (10 - Number(card.difficulty ?? 5)) * 0.2) * 100) / 100,
+  };
+}
+
+const SENSITIVE_DATA_KEYS = new Set([
+  "api_key", "secret", "secret_key", "client_secret", "password", "passphrase",
+  "token", "access_token", "refresh_token", "authorization", "cookie",
+  "service_role", "service_role_key", "private_key",
+]);
+
+export function findSensitiveDataKeys(value, path = "$", found = []) {
+  if (Array.isArray(value)) {
+    value.forEach((item, index) => findSensitiveDataKeys(item, `${path}[${index}]`, found));
+    return found;
+  }
+  if (!value || typeof value !== "object") return found;
+  for (const [key, item] of Object.entries(value)) {
+    const normalized = key.replace(/([a-z0-9])([A-Z])/g, "$1_$2").toLowerCase().replace(/[^a-z0-9]+/g, "_");
+    if (SENSITIVE_DATA_KEYS.has(normalized)) found.push(`${path}.${key}`);
+    findSensitiveDataKeys(item, `${path}.${key}`, found);
+  }
+  return found;
+}
+
+export const K12_SUBJECTS = [
+  ["math", "数学"], ["chinese", "语文"], ["english", "英语"],
+  ["physics", "物理"], ["chemistry", "化学"], ["biology", "生物"],
+  ["history", "历史"], ["geography", "地理"], ["morality", "道德与法治"],
+  ["politics", "思想政治"], ["science", "科学"], ["coding", "编程"],
+  ["ai_literacy", "人工智能素养"],
+];
+const K12_DIFF_MAP = { basic: 1, standard: 2, challenge: 3, advanced: 3 };
+const K12_TYPE_MAP = {
+  choice: "选择题", numeric: "填空题", short: "解答题",
+  multi: "多选题", judge: "判断题", self: "解答题",
+};
+const K12_ID_PREFIX = {
+  cnm: "math", cnc: "chinese", cne: "english", cnp: "physics",
+  cnk: "chemistry", cnb: "biology", cnh: "history", cng: "geography",
+  cnd: "morality", cnz: "politics", cns: "science", cnpr: "coding",
+  cna: "ai_literacy",
+};
+export function k12Norm(value) {
+  return String(value || "").replace(/\s/g, "").toLowerCase();
+}
+export function k12StageOfGrade(grade) {
+  return grade <= 6 ? "小学" : grade <= 9 ? "初中" : "高中";
+}
+export function k12SubjectCodeOf(topic) {
+  const id = String(topic?.id || "");
+  for (const [prefix, code] of Object.entries(K12_ID_PREFIX)) {
+    if (id.startsWith(prefix)) return code;
+  }
+  return "math";
+}
+export function k12SubjectName(code) {
+  return K12_SUBJECTS.find(([item]) => item === code)?.[1] || code;
+}
+export function k12ConvertQuestion(code, raw, topicsById) {
+  if (!raw?.prompt) return null;
+  const topic = topicsById.get(raw.topicId) || {};
+  const choices = Array.isArray(raw.choices) ? raw.choices : [];
+  const options = choices.map((choice) => `${choice.key || ""}. ${choice.text || ""}`);
+  const difficulty = K12_DIFF_MAP[raw.difficulty] ?? 2;
+  const grade = Number(topic.grade || 0);
+  const answer = String(raw.answer ?? "");
+  const answerKey = answer.trim().toUpperCase();
+  const isChoice = options.length > 0 && ["A", "B", "C", "D", "E", "F"].includes(answerKey);
+  return {
+    id: `k12_${raw.id}`,
+    is_choice: isChoice,
+    answer,
+    stage: grade ? k12StageOfGrade(grade) : "K12",
+    subject: k12SubjectName(code),
+    type: K12_TYPE_MAP[raw.type] || raw.type || "选择题",
+    knowledge: topic.name || "",
+    question: raw.prompt,
+    options,
+    explanation: raw.explanation || "",
+    difficulty,
+    source: "cn-math-taxonomy (CC BY-NC 4.0)",
+    topicId: raw.topicId || "",
+    grade,
+    k12_subject: code,
+  };
+}
+export function k12TopicBrief(topic, deps = {}, qindex = {}) {
+  const grade = Number(topic?.grade || 0);
+  const id = topic?.id || "";
+  return {
+    id, name: topic?.name || "", grade,
+    stage: grade ? k12StageOfGrade(grade) : "",
+    chapter: topic?.chapter || "", domain: topic?.domain || "",
+    subject_code: k12SubjectCodeOf(topic),
+    questions: Number(qindex[id] || 0),
+    prereq_count: (deps[id] || []).length,
+  };
+}
+export function k12Meta(topics, deps, questionsBySubject) {
+  const bySubject = new Map();
+  for (const topic of topics) {
+    const code = k12SubjectCodeOf(topic);
+    if (!bySubject.has(code)) bySubject.set(code, []);
+    bySubject.get(code).push(topic);
+  }
+  const subjects = [];
+  for (const [code, name] of K12_SUBJECTS) {
+    const questions = questionsBySubject[code] || [];
+    const topicList = bySubject.get(code) || [];
+    if (!questions.length && !topicList.length) continue;
+    const grades = [...new Set(topicList.map((topic) => Number(topic.grade || 0)).filter(Boolean))].sort((a,b)=>a-b);
+    subjects.push({ code, name, questions: questions.length, topics: topicList.length, grades });
+  }
+  return {
+    available: true,
+    data_version: "v2026.12.11",
+    source: "cn-math-taxonomy (CC BY-NC 4.0)",
+    total_topics: topics.length,
+    total_dependencies: Object.values(deps).reduce((sum, value) => sum + value.length, 0),
+    total_questions: Object.values(questionsBySubject).reduce((sum, value) => sum + value.length, 0),
+    subjects,
+  };
+}
+export function k12Topics(topics, deps, qindex, { subject = "", grade = 0, keyword = "", limit = 80, offset = 0 } = {}) {
+  const pool = subject ? topics.filter((topic) => k12SubjectCodeOf(topic) === subject) : topics;
+  const kw = k12Norm(keyword);
+  const out = pool.filter((topic) => {
+    if (grade && Number(topic.grade || 0) !== grade) return false;
+    if (kw && !k12Norm(topic.name).includes(kw) && !k12Norm(topic.description).includes(kw)) return false;
+    return true;
+  }).map((topic) => k12TopicBrief(topic, deps, qindex));
+  return { topics: out.slice(offset, offset + limit), total: out.length };
+}
+export function k12TopicDetail(tid, topicsById, deps, rdeps, qindex, mastery = []) {
+  const topic = topicsById.get(tid);
+  if (!topic) return null;
+  const brief = k12TopicBrief(topic, deps, qindex);
+  return {
+    ...brief,
+    description: topic.description || "",
+    mastery_criteria: topic.mastery_criteria || [],
+    prerequisites: (deps[tid] || []).map((id) => topicsById.get(id)).filter(Boolean)
+      .map((item) => k12TopicBrief(item, deps, qindex)),
+    dependents: (rdeps[tid] || []).map((id) => topicsById.get(id)).filter(Boolean)
+      .slice(0, 20).map((item) => k12TopicBrief(item, deps, qindex)),
+    diagnostic_question: topic.diagnostic_question || null,
+    standards: (topic.standards || []).map((item) => item.id).slice(0, 6),
+  };
+}
+export function k12PrereqChain(tid, topicsById, deps, qindex, maxDepth = 12) {
+  const chain = [];
+  const seen = new Set([tid]);
+  let current = tid;
+  for (let i = 0; i < maxDepth; i++) {
+    const next = (deps[current] || []).find((id) => topicsById.has(id) && !seen.has(id));
+    if (!next) break;
+    current = next;
+    seen.add(current);
+    chain.push(k12TopicBrief(topicsById.get(current), deps, qindex));
+  }
+  return chain.reverse();
+}
+export function k12Subgraph(tid, topicsById, deps, rdeps, edgeStrength, qindex, up = 3, down = 1) {
+  if (!topicsById.has(tid)) return null;
+  const nodes = new Set();
+  const edges = [];
+  let layer = new Set([tid]);
+  for (let i = 0; i < Math.max(0, up); i++) {
+    const next = new Set();
+    for (const current of layer) {
+      for (const prereq of deps[current] || []) {
+        if (!topicsById.has(prereq)) continue;
+        edges.push({ from: prereq, to: current, strength: edgeStrength[`${current}|${prereq}`] || "hard" });
+        if (!nodes.has(prereq)) next.add(prereq);
+      }
+    }
+    for (const item of next) nodes.add(item);
+    layer = next;
+  }
+  layer = new Set([tid]);
+  for (let i = 0; i < Math.max(0, down); i++) {
+    const next = new Set();
+    for (const current of layer) {
+      for (const child of rdeps[current] || []) {
+        if (!topicsById.has(child)) continue;
+        edges.push({ from: current, to: child, strength: edgeStrength[`${child}|${current}`] || "hard" });
+        if (!nodes.has(child)) next.add(child);
+      }
+    }
+    for (const item of next) nodes.add(item);
+    layer = next;
+  }
+  nodes.add(tid);
+  return {
+    center: tid,
+    nodes: [...nodes].filter((id) => topicsById.has(id))
+      .map((id) => k12TopicBrief(topicsById.get(id), deps, qindex)),
+    edges,
+  };
+}
+function k12Shuffle(items) {
+  const result = [...items];
+  for (let i = result.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [result[i], result[j]] = [result[j], result[i]];
+  }
+  return result;
+}
+
+export function k12FilterQuestions(questions, { grade = 0, topicId = "", difficulty = 0, qtype = "", keyword = "", limit = 10 } = {}) {
+  const kw = k12Norm(keyword);
+  const pool = questions.filter((question) => {
+    if (grade && Number(question.grade || 0) !== grade) return false;
+    if (topicId && question.topicId !== topicId) return false;
+    if (difficulty && Number(question.difficulty) !== difficulty) return false;
+    if (qtype && question.type !== qtype) return false;
+    if (kw && !k12Norm(question.question).includes(kw)) return false;
+    return true;
+  });
+  return k12Shuffle(pool).slice(0, limit);
+}
+export function k12Search(keyword, questions, topics, deps, qindex, limit = 12) {
+  const kw = k12Norm(keyword);
+  if (!kw) return { questions: [], topics: [] };
+  const qHits = [];
+  for (const question of questions) {
+    if (qHits.length >= limit) break;
+    if (k12Norm(question.question).includes(kw) || k12Norm(question.explanation).includes(kw)) qHits.push(question);
+  }
+  const tHits = [];
+  for (const topic of topics) {
+    if (tHits.length >= 12) break;
+    if (k12Norm(topic.name).includes(kw) || k12Norm(topic.description).includes(kw)) {
+      tHits.push(k12TopicBrief(topic, deps, qindex));
+    }
+  }
+  return { questions: qHits, topics: tHits };
+}
+export function k12DiagnosePack(tid, topicsById, deps, rdeps, qindex, questionIndex) {
+  if (!topicsById.has(tid)) return null;
+  const chain = k12PrereqChain(tid, topicsById, deps, qindex);
+  const questions = [];
+  for (const topic of chain) {
+    const list = questionIndex[topic.id] || [];
+    if (list.length) questions.push(list[Math.floor(Math.random() * list.length)]);
+  }
+  questions.push(...(questionIndex[tid] || []).slice(0, 5));
+  return {
+    target: k12TopicDetail(tid, topicsById, deps, rdeps, qindex),
+    chain, questions, prereq_per_layer: 1,
+  };
+}
+
+export const PAPER_DEFAULT_BLUEPRINTS = {
+  "小学": [
+    { section: "一、选择题", type: "选择题", count: 8, score: 3 },
+    { section: "二、填空题", type: "填空题", count: 6, score: 3 },
+    { section: "三、判断题", type: "判断题", count: 5, score: 2 },
+    { section: "四、解答题", type: "解答题", count: 4, score: 8 },
+  ],
+  "初中": [
+    { section: "一、选择题", type: "选择题", count: 10, score: 3 },
+    { section: "二、填空题", type: "填空题", count: 6, score: 3 },
+    { section: "三、解答题", type: "解答题", count: 7, score: 10 },
+  ],
+  "高中": [
+    { section: "一、单项选择题", type: "选择题", count: 8, score: 5 },
+    { section: "二、填空题", type: "填空题", count: 4, score: 5 },
+    { section: "三、解答题", type: "解答题", count: 5, score: 12 },
+  ],
+  "通用": [
+    { section: "一、选择题", type: "选择题", count: 10, score: 3 },
+    { section: "二、填空题", type: "填空题", count: 5, score: 4 },
+    { section: "三、解答题", type: "解答题", count: 4, score: 10 },
+  ],
+};
+
+export function normalizePaperBlueprint(blueprint, stage = "通用") {
+  const base = PAPER_DEFAULT_BLUEPRINTS[stage] || PAPER_DEFAULT_BLUEPRINTS["通用"];
+  const source = Array.isArray(blueprint) && blueprint.length ? blueprint : base;
+  const numerals = "一二三四五六";
+  return source.map((section, index) => ({
+    section: String(section?.section || `${numerals[index] || index + 1}、${section?.type || "题目"}`),
+    type: String(section?.type || "选择题"),
+    count: Math.max(1, Math.min(40, Number.parseInt(section?.count || 5, 10) || 5)),
+    score: Math.max(1, Math.min(60, Number.parseInt(section?.score || 3, 10) || 3)),
+  }));
+}
+
+export function assemblePaperFromBank(blueprint, pool, seed = null) {
+  let state = seed === null || seed === undefined ? Math.floor(Math.random() * 0xffffffff)
+    : (typeof seed === "number" ? seed >>> 0 : Number.parseInt(stableTextHash(seed), 36) >>> 0);
+  const random = () => {
+    state += 0x6D2B79F5;
+    let t = state;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+  const byType = new Map();
+  for (const question of pool) {
+    const type = question.type || "选择题";
+    if (!byType.has(type)) byType.set(type, []);
+    byType.get(type).push(question);
+  }
+  const sections = [];
+  const missing = [];
+  for (const section of blueprint) {
+    let candidates = [...(byType.get(section.type) || [])];
+    if (section.type === "选择题") {
+      candidates = [
+        ...candidates.filter((q) => (q.options || []).length >= 2),
+        ...candidates.filter((q) => (q.options || []).length < 2),
+      ];
+    }
+    for (let i = candidates.length - 1; i > 0; i--) {
+      const j = Math.floor(random() * (i + 1));
+      [candidates[i], candidates[j]] = [candidates[j], candidates[i]];
+    }
+    const picked = [];
+    const used = new Set();
+    for (const question of candidates) {
+      const key = String(question.question || "").replace(/\s/g, "").slice(0, 24);
+      if (used.has(key)) continue;
+      used.add(key);
+      picked.push({ ...question, score: section.score });
+      if (picked.length >= section.count) break;
+    }
+    sections.push({ section: section.section, type: section.type, score: section.score, questions: picked });
+    if (picked.length < section.count) missing.push({
+      section: section.section, type: section.type,
+      need: section.count - picked.length, score: section.score,
+    });
+  }
+  return { sections, missing };
+}
+
+export function paperBrief(paper) {
+  const meta = paper?.meta || {};
+  const sections = Array.isArray(paper?.sections) ? paper.sections : [];
+  const questions = sections.reduce((sum, section) => sum + (section.questions || []).length, 0);
+  const score = sections.reduce((sum, section) => sum +
+    (section.questions || []).reduce((total, question) => total + Number(question.score || 0), 0), 0);
+  return {
+    id: paper?.id || "", title: meta.title || "", subject: meta.subject || "",
+    stage: meta.stage || "", created: meta.created || "", questions, score,
+  };
+}
+
+function paperEscape(value) {
+  return String(value ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+}
+
+const PAPER_CSS = `
+:root{--ink:#1a1a1a;--line:#444}*{margin:0;padding:0;box-sizing:border-box}
+body{font-family:"Times New Roman","SimSun","Songti SC",serif;color:var(--ink);font-size:12.5pt;line-height:1.75;background:#e8e8e8}
+.sheet{width:210mm;min-height:297mm;margin:8mm auto;background:#fff;padding:14mm 14mm 14mm 30mm;position:relative;box-shadow:0 2px 12px rgba(0,0,0,.18)}
+@media print{body{background:#fff}.sheet{margin:0;box-shadow:none;width:auto;min-height:auto;padding:0 0 0 16mm}.no-print{display:none!important}.pb{page-break-before:always}}
+.seal{position:absolute;left:9mm;top:0;bottom:0;width:0;border-left:1px dashed var(--line)}
+.seal .t{position:absolute;top:120mm;left:-9.5mm;transform:rotate(-90deg);transform-origin:center;font-size:9pt;letter-spacing:4px;white-space:nowrap;color:#666}
+.ph{text-align:center;margin-bottom:6mm}.ph .exam{font-size:17pt;font-weight:700;letter-spacing:1px}
+.ph .meta{font-size:11pt;margin-top:2mm;color:#333}.ph .rule{border-top:1.5px solid var(--ink);margin-top:3mm}
+.idrow{display:flex;gap:6mm;font-size:11pt;margin:4mm 0 2mm;align-items:baseline;flex-wrap:wrap}
+.idrow .slot{flex:1 1 30mm;min-width:26mm;border-bottom:1px solid var(--ink);text-align:center;font-size:10pt;color:#888}
+.scorebox{border:1px solid var(--ink);text-align:center;font-size:10pt;margin:2mm 0 5mm;width:52mm;margin-left:auto}
+.scorebox .row{display:flex;border-bottom:1px solid var(--ink)}.scorebox .row:last-child{border-bottom:none}
+.scorebox .cell{flex:1;padding:1mm 2mm;border-right:1px solid var(--ink)}.scorebox .cell:last-child{border-right:none}
+.sec{font-weight:700;margin:5mm 0 2.5mm;font-size:13pt}.q{margin-bottom:4.5mm;text-align:justify}
+.q .stem{display:flex;gap:1.5mm}.q .no{flex:0 0 auto}.opts{display:flex;flex-wrap:wrap;gap:0 8mm;margin:1.5mm 0 0 7mm}
+.opts .o{flex:0 0 44%;min-width:60mm}.opts.single .o{flex:0 0 100%}
+.blank{display:inline-block;min-width:22mm;border-bottom:1px solid var(--ink)}
+.answer-space{height:34mm;border:1px dashed #bbb;margin:2mm 0 2mm 7mm}.answer-space.tall{height:52mm}
+.qsrc{font-size:8.5pt;color:#999;margin-left:7mm}.omr{width:100%;border-collapse:collapse;font-size:10pt;margin-top:2mm}
+.omr td,.omr th{border:1px solid #888;padding:1.5mm 2mm;text-align:center}.omr th{background:#f2f2f2}
+.card-btn{display:inline-block;padding:2mm 5mm;border:1px solid var(--ink);border-radius:2mm;text-decoration:none;color:var(--ink);font-size:10.5pt;margin-right:3mm}
+.ans .q{margin-bottom:3mm}.ans .a{margin-left:7mm}.tag-ai{color:#b45309;font-size:9pt}
+`;
+
+export function renderPaperHtml(paper) {
+  const meta = paper?.meta || {};
+  const title = paperEscape(meta.title || `${meta.subject || "综合"}试卷`);
+  const subject = paperEscape(meta.subject || "");
+  const stage = paperEscape(meta.stage || "");
+  const duration = meta.duration || 90;
+  const seal = meta.seal_line !== false;
+  const showAnswers = Boolean(meta.include_answers ?? true);
+  const showCard = Boolean(meta.answer_card ?? true);
+  const school = paperEscape(meta.school || "");
+  const examNote = paperEscape(meta.exam_note || "");
+  const sections = Array.isArray(paper?.sections) ? paper.sections : [];
+  const totalScore = sections.reduce((sum, section) => sum +
+    (section.questions || []).reduce((n, q) => n + Number(q.score || 0), 0), 0);
+  const parts = [`<!DOCTYPE html><html lang="zh-CN"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${title}</title><style>${PAPER_CSS}</style></head><body>`,
+    '<div class="no-print" style="max-width:210mm;margin:6mm auto;"><a class="card-btn" href="javascript:window.print()">🖨️ 打印 / 导出 PDF</a><span style="font-size:10.5pt;color:#666">在打印对话框中选「另存为 PDF」，纸张 A4，边距设为「无」或「默认」。</span></div>',
+    '<div class="sheet">'];
+  if (seal) parts.push('<div class="seal"><div class="t">密────────封────────线────────内────────不────────要────────答────────题</div></div>');
+  parts.push(`<div class="ph"><div class="exam">${title}</div><div class="meta">${school ? "（" + school + "） " : ""}${stage} ${subject} ｜考试时间：${paperEscape(duration)} 分钟｜满分：${totalScore} 分${examNote ? "｜" + examNote : ""}</div><div class="rule"></div></div>`);
+  parts.push('<div class="idrow"><span>姓名</span><span class="slot"></span><span>班级</span><span class="slot"></span><span>学号</span><span class="slot"></span></div><div class="scorebox"><div class="row"><div class="cell">得 分</div><div class="cell">评卷人</div></div><div class="row"><div class="cell" style="height:8mm"></div><div class="cell"></div></div></div>');
+  let number = 0;
+  for (const section of sections) {
+    const questions = section.questions || [];
+    if (!questions.length) continue;
+    parts.push(`<div class="sec">${paperEscape(section.section)}（共 ${questions.length} 题，每题 ${paperEscape(section.score)} 分）</div>`);
+    const choiceCols = questions.some((q) => (q.options || []).some((option) => String(option).length > 26)) ? "single" : "";
+    for (const q of questions) {
+      number += 1;
+      const stem = paperEscape(q.question || "").replace(/____/g, '<span class="blank"></span>');
+      const source = meta.show_source && q.source ? `<div class="qsrc">来源：${paperEscape(q.source)}</div>` : "";
+      const body = [`<div class="q"><div class="stem"><span class="no">${number}.</span><span>${stem}</span></div>`];
+      if ((q.options || []).length) body.push(`<div class="opts ${choiceCols}">` + q.options.map((option) => `<span class="o">${paperEscape(option)}</span>`).join("") + "</div>");
+      if (["解答题", "简答题", "作文"].includes(section.type)) body.push('<div class="answer-space tall"></div>');
+      body.push(source + "</div>");
+      parts.push(body.join(""));
+    }
+  }
+  if (showCard) {
+    const rows = [];
+    let n = 0;
+    for (const section of sections) {
+      if (section.type !== "选择题") continue;
+      for (const q of section.questions || []) {
+        n += 1;
+        const options = (q.options || []).slice(0, 6).map((option) => `<span style="margin:0 2mm">[${paperEscape(String(option)[0] || "")}]</span>`).join("");
+        rows.push(`<tr><td>${n}</td><td>${options}</td></tr>`);
+      }
+    }
+    if (rows.length) parts.push('<div class="pb sec">答题卡（选择题）</div><table class="omr"><tr><th style="width:12mm">题号</th><th>请用 2B 铅笔填涂</th></tr>' + rows.join("") + "</table>");
+  }
+  if (showAnswers) {
+    parts.push('<div class="pb sec">参考答案与解析</div><div class="ans">');
+    number = 0;
+    for (const section of sections) for (const q of section.questions || []) {
+      number += 1;
+      const aiTag = q.ai ? ' <span class="tag-ai">⚠️AI 生成，请审核</span>' : "";
+      parts.push(`<div class="q"><b>${number}.</b> <span class="a">${paperEscape(q.answer || "")}${aiTag}</span>${q.explanation ? `<div class="a" style="color:#555">${paperEscape(q.explanation)}</div>` : ""}</div>`);
+    }
+    parts.push("</div>");
+  }
+  parts.push("</div></body></html>");
+  return parts.join("");
+}
+
+export function paperTemplatePrompt(text) {
+  return `你是试卷版式分析专家。分析下面这份试卷原文，提取卷面结构，输出 JSON 对象（不要代码块标记）：
+{
+  "title_style": "卷首标题写法描述",
+  "sections": [
+    {"section": "大题标题原文", "type": "选择题/填空题/判断题/解答题/其他", "count": 题数, "score_each": 每题分值, "note": "特殊要求"}
+  ],
+  "layout": {"seal_line": true, "columns": "single/double", "answer_space": true, "answer_card": false, "include_answers": true},
+  "duration_minutes": 90,
+  "total_score": 100,
+  "stage": "小学/初中/高中/大学/其他"
+}
+
+试卷原文：
+${String(text || "").slice(0, 9000)}`;
+}
+
+export function parsePaperTemplate(raw) {
+  let text = String(raw || "").trim().replace(/^\x60\x60\x60(?:json)?\s*|\s*\x60\x60\x60$/gs, "");
+  const match = text.match(/\{[\s\S]*\}/);
+  let data;
+  try { data = JSON.parse(match ? match[0] : text); } catch { return null; }
+  const sections = [];
+  for (const [index, section] of (data.sections || []).entries()) {
+    if (!section || typeof section !== "object") continue;
+    const count = Number.parseInt(section.count || 5, 10) || 5;
+    const score = Number.parseInt(section.score_each || section.score || 3, 10) || 3;
+    sections.push({
+      section: String(section.section || "").trim() || `第${index + 1}大题`,
+      type: String(section.type || "解答题").trim(),
+      count: Math.max(1, Math.min(40, count)),
+      score: Math.max(1, Math.min(60, score)),
+      note: String(section.note || "").trim(),
+    });
+  }
+  if (!sections.length) return null;
+  const layout = data.layout || {};
+  return {
+    title_style: String(data.title_style || "").trim(),
+    sections,
+    layout: {
+      seal_line: Boolean(layout.seal_line ?? true),
+      columns: String(layout.columns || "single"),
+      answer_space: Boolean(layout.answer_space ?? true),
+      answer_card: Boolean(layout.answer_card ?? false),
+      include_answers: Boolean(layout.include_answers ?? true),
+    },
+    duration: Number.parseInt(data.duration_minutes || 90, 10) || 90,
+    total_score: Number.parseInt(data.total_score || sections.reduce((sum, item) => sum + item.count * item.score, 0), 10),
+    stage: String(data.stage || "").trim(),
+  };
+}
+export function blueprintFromTemplate(template, stage = "通用") {
+  return normalizePaperBlueprint(template?.sections || [], stage);
+}
+export function paperTemplatePromptText(text) {
+  return paperTemplatePrompt(text);
+}
+
+export function aiSectionPrompt(section, subject, stage, knowledge = "", difficulty = "") {
+  const knowledgeText = knowledge ? `重点考查知识点：${knowledge}。` : "";
+  const difficultyText = difficulty ? `难度：${difficulty}。` : "";
+  const count = section.count;
+  let format;
+  if (section.type === "选择题") format = '{"question":"题干","options":["A. ...","B. ...","C. ...","D. ..."],"answer":"A","explanation":"解析"}';
+  else if (section.type === "填空题") format = '{"question":"题干（空用____）","answer":"答案","explanation":"解析"}';
+  else if (section.type === "判断题") format = '{"question":"陈述句","answer":"√ 或 ×","explanation":"解析"}';
+  else format = '{"question":"题干（可分小问）","answer":"完整解答过程与最终答案","explanation":"要点"}';
+  return `你是资深${stage}${subject}命题教师。请命制 ${count} 道${section.type}，用于正规考试。${knowledgeText}${difficultyText}
+要求：题干严谨无歧义、数值合理、难度梯度排列；解析写清关键步骤；不得重复。
+严格输出 JSON 数组（不要 markdown 代码块），每题格式：${format}`;
+}
+
+export function parseAiQuestions(raw) {
+  let text = String(raw || "").trim().replace(/^\x60\x60\x60(?:json)?\s*|\s*\x60\x60\x60$/gs, "");
+  let data;
+  try { data = JSON.parse(text); }
+  catch {
+    const match = text.match(/\[[\s\S]*\]/);
+    if (!match) return [];
+    try { data = JSON.parse(match[0]); } catch { return []; }
+  }
+  const out = [];
+  for (const [index, item] of (Array.isArray(data) ? data : []).entries()) {
+    if (!item || typeof item !== "object" || !String(item.question || "").trim()) continue;
+    const options = (Array.isArray(item.options) ? item.options : []).map(String).filter((value) => value.trim());
+    out.push({
+      id: `ai_${Date.now()}_${index}_${crypto.randomUUID().slice(0, 6)}`,
+      question: String(item.question).trim(), options,
+      answer: String(item.answer || "").trim(),
+      explanation: String(item.explanation || "").trim(),
+      type: options.length ? "选择题" : "解答题",
+      difficulty: 2, source: "AI 生成 ⚠️（建议教师审核）", ai: true,
+      knowledge: String(item.knowledge || "").trim(),
+    });
+  }
+  return out;
+}
+
+export function splitMaterialPassages(rawText, maxChars = 600) {
+  const text = String(rawText || "").replace(/\r\n?/g, "\n").trim();
+  if (!text) return [];
+  const blocks = text.split(/\n\s*\n+/).map((item) => item.trim()).filter(Boolean);
+  const passages = [];
+  let cursor = 1;
+  for (const block of blocks) {
+    if (block.length <= maxChars) {
+      passages.push({ loc: `第${cursor}段`, text: block });
+      cursor += 1;
+      continue;
+    }
+    const sentences = block.split(/(?<=[。！？.!?；;])\s*/);
+    let buffer = "";
+    for (const sentence of sentences) {
+      if (buffer.length + sentence.length > maxChars && buffer) {
+        passages.push({ loc: `第${cursor}段`, text: buffer.trim() });
+        cursor += 1;
+        buffer = "";
+      }
+      buffer += sentence;
+    }
+    if (buffer.trim()) {
+      passages.push({ loc: `第${cursor}段`, text: buffer.trim() });
+      cursor += 1;
+    }
+  }
+  return passages;
+}
+
+export async function makeMaterial(name, rawText, sourceUrl = "", exam = "", now = new Date()) {
+  const cleanName = String(name || "未命名资料").slice(0, 80);
+  const text = String(rawText || "");
+  const payload = new TextEncoder().encode(cleanName + "\n" + text);
+  const digest = await crypto.subtle.digest("SHA-256", payload);
+  const hash = Array.from(new Uint8Array(digest)).slice(0, 6)
+    .map((byte) => byte.toString(16).padStart(2, "0")).join("");
+  const passages = splitMaterialPassages(text);
+  return {
+    id: "mat_" + hash,
+    name: cleanName,
+    source_url: String(sourceUrl || "").slice(0, 500),
+    exam: String(exam || "").slice(0, 60),
+    text,
+    passages,
+    char_count: text.length,
+    created: now.toISOString().slice(0, 19),
+  };
+}
+
+export function buildLearningReport(datasets = {}, role = "student", now = new Date()) {
+  const stats = datasets.stats || {};
+  const mistakes = Array.isArray(datasets.mistakes) ? datasets.mistakes : [];
+  const knowledge = datasets.knowledge || {};
+  const cards = Array.isArray(datasets.cards) ? datasets.cards : [];
+  const checkin = Array.isArray(datasets.checkin) ? datasets.checkin : [];
+  const papers = Array.isArray(datasets.papers) ? datasets.papers : [];
+  const total = Number(stats.total || 0);
+  const correct = Number(stats.correct || 0);
+  const accuracy = total ? Math.round((correct / total) * 1000) / 10 : 0;
+  const pending = mistakes.filter((item) => item?.status !== "已消灭");
+  const today = now.toISOString().slice(0, 10);
+  const due = cards.filter((card) => String(card?.due || today) <= today);
+  const weak = Object.entries(knowledge)
+    .filter(([, value]) => value && typeof value === "object" &&
+      Object.prototype.hasOwnProperty.call(value, "prob") && Number(value.prob) < 0.6)
+    .sort((a, b) => Number(a[1].prob) - Number(b[1].prob))
+    .slice(0, 5);
+  const bySubject = stats.by_subject || {};
+  const subjectRows = Object.entries(bySubject).sort((a, b) =>
+    Number(b[1]?.correct || 0) / Math.max(1, Number(b[1]?.total || 1)) -
+    Number(a[1]?.correct || 0) / Math.max(1, Number(a[1]?.total || 1)));
+  const uniqueCheckins = new Set(checkin.map((item) =>
+    typeof item === "string" ? item : String(item?.date || "" )).filter(Boolean));
+  const report = {
+    role,
+    generated: now.toISOString().slice(0, 19),
+    total_answered: total,
+    correct,
+    accuracy,
+    open_mistakes: pending.length,
+    due_reviews: due.length,
+    total_cards: cards.length,
+    checkin_days: uniqueCheckins.size,
+    papers_saved: papers.length,
+    weak_points: weak.map(([name, value]) => ({ name, mastery: Math.round(Number(value.prob || 0) * 100) })),
+    subjects: subjectRows.slice(0, 10).map(([name, value]) => ({
+      name,
+      total: Number(value?.total || 0),
+      accuracy: Math.round((Number(value?.correct || 0) / Math.max(1, Number(value?.total || 1))) * 1000) / 10,
+    })),
+  };
+  if (role === "parent") {
+    const tips = [];
+    if (!total) tips.push("孩子还没有开始刷题，先一起完成一次入门测评，摸清水平。");
+    else if (accuracy < 60) tips.push(`近期正确率 ${accuracy}%，偏低。建议先补薄弱知识点，而不是盲目加量。`);
+    else if (accuracy < 80) tips.push(`正确率 ${accuracy}%，中等。错题本里有 ${pending.length} 道待消灭错题，每周清一次。`);
+    else tips.push(`正确率 ${accuracy}%，状态不错，可以适当上强度做真题模拟。`);
+    if (due.length) tips.push(`今天有 ${due.length} 张复习卡到期，提醒孩子先复习再学新内容。`);
+    if (weak.length) tips.push(`薄弱点：${weak.slice(0, 3).map(([name]) => name).join("、")}。这些点不补，后面的内容会越学越吃力。`);
+    tips.push("建议固定每天的学习时间，比周末突击效果好得多。");
+    report.parent_brief = tips;
+  } else {
+    const tips = [];
+    if (weak.length) tips.push("优先补这些薄弱点：" + weak.slice(0, 3).map(([name]) => name).join("、"));
+    if (pending.length > 5) tips.push(`错题本积压 ${pending.length} 道，先消灭错题再刷新题，否则旧的还会错。`);
+    if (due.length) tips.push(`有 ${due.length} 张到期复习卡，按记忆曲线复习比预习新课划算。`);
+    if (accuracy >= 80 && total >= 50) tips.push("正确率稳定，可以开始限时训练，把会做的题做快。");
+    report.student_tips = tips.length ? tips : ["数据还少，先坚持刷题三天，报告会自动给出针对性建议。"];
+  }
+  return report;
+}
+
+export const OFFICIAL_SOURCES = [
+  { name: "研招网", exam: "考研", url: "https://yz.chsi.com.cn/", verified: true, checked: "2026-11-21", provides: "考研报名/考纲/调剂" },
+  { name: "中国教育考试网", exam: "四六级", url: "https://cet.neea.edu.cn/", verified: true, checked: "2026-11-21", provides: "四六级报名/成绩" },
+  { name: "中国教育考试网(总站)", exam: "综合", url: "https://www.neea.edu.cn/", verified: true, checked: "2026-11-21", provides: "各类教育考试公告" },
+  { name: "中小学教师资格考试", exam: "教资", url: "https://ntce.neea.edu.cn/", verified: true, checked: "2026-11-21", provides: "教资报名/考纲" },
+  { name: "中国人事考试网", exam: "职业资格", url: "http://www.cpta.com.cn/", verified: true, checked: "2026-11-21", provides: "职业资格报名/考纲" },
+  { name: "国家公务员局", exam: "考公", url: "http://www.scs.gov.cn/", verified: true, checked: "2026-11-21", provides: "国考公告/大纲" },
+  { name: "阳光高考信息平台", exam: "高考", url: "https://gaokao.chsi.com.cn/", verified: false, checked: "2026-11-21", provides: "高考招生信息" },
+  { name: "各省人事考试网", exam: "考公考编", url: "http://www.mohrss.gov.cn/", verified: true, checked: "2026-11-21", provides: "省考/事业单位公告" },
+];
+export const RESOURCE_SEARCH = [
+  { name: "GitHub 题库/资料", kind: "code", base: "https://github.com/search?q=", tpl: "{kw} 题库", desc: "搜开源题库与学习资料", verified: true },
+  { name: "网盘资源聚合", kind: "pan", base: "", tpl: "{kw}", desc: "聚合检索网盘分享（跳转第三方）", verified: null },
+  { name: "Bing 学习资料", kind: "web", base: "https://www.bing.com/search?q=", tpl: "{kw} 考纲 PDF", desc: "全网搜考纲/真题 PDF", verified: true },
+];
+
+export function recommendedOfficialSources(profile = {}) {
+  const goal = String(profile.goal || "").toLowerCase();
+  const stageMap = {
+    kaoyan: ["考研"], kaogong: ["考公", "考公考编"],
+    high: ["高考"], middle: ["中考"], cert: ["职业资格", "教资", "四六级"],
+  };
+  const targets = new Set(stageMap[profile.stage] || []);
+  for (const exam of ["考研", "考公", "四六级", "高考", "中考", "教资", "职业资格"]) {
+    if (goal.includes(exam.toLowerCase())) targets.add(exam);
+  }
+  let rec = OFFICIAL_SOURCES.filter((item) => targets.has(item.exam));
+  if (!rec.length) rec = OFFICIAL_SOURCES.filter((item) => item.exam === "综合");
+  return rec;
+}
+
+export function makeSource(body = {}) {
+  const name = String(body.name || "").trim();
+  const url = String(body.url || "").trim();
+  if (!name || !url) return { error: "名称和网址必填" };
+  if (!/^https?:\/\//i.test(url)) return { error: "网址需以 http:// 或 https:// 开头" };
+  return {
+    item: {
+      id: "c_" + crypto.randomUUID(),
+      name: name.slice(0, 60),
+      url: url.slice(0, 500),
+      category: String(body.category || "自定义").slice(0, 20),
+      exam: String(body.exam || "").slice(0, 40),
+      desc: String(body.desc || "").slice(0, 200),
+      custom: true,
+    },
+  };
+}
+
+export function mutatePanFavorites(items = [], body = {}, now = new Date().toISOString().slice(0, 19)) {
+  const action = body.action || "add";
+  if (action === "delete") return { items: items.filter((item) => item.id !== body.id), ok: true };
+  if (action !== "add") return { error: "未知操作" };
+  const title = String(body.title || "").trim();
+  const url = String(body.url || "").trim();
+  if (!title || !url) return { error: "标题和链接必填" };
+  const item = {
+    id: "p_" + crypto.randomUUID(),
+    title: title.slice(0, 120),
+    url: url.slice(0, 600),
+    desc: String(body.desc || "").slice(0, 200),
+    created: now,
+  };
+  return { items: [...items, item], item, ok: true };
+}
+
+export function marketPayload(installed = []) {
+  const installedIds = new Set((Array.isArray(installed) ? installed : [])
+    .filter((item) => item && typeof item === "object").map((item) => item.id));
+  const plugins = [
+    { id: "free-llm-kilo", name: "免费大模型（Kilo 网关）", desc: "无需 Key、无需登录，29+ 免费模型，主力通道，适合家长/老师直接用。", steps: ["设置→模型→选择 Kilo 匿名网关", "点击测试连接", "返回 AI 助手即可对话"], category: "model" },
+    { id: "free-llm-pollinations", name: "免费大模型（Pollinations）", desc: "无需 Key 备用池，每 IP 约 45 秒 1 次，作为 Kilo 兜底。", steps: ["设置→模型→选择 Pollinations 备用池", "测试连接", "启用"], category: "model" },
+    { id: "custom-llm", name: "自定义大模型 API", desc: "接入 DeepSeek / 豆包 / 通义千问等任意 OpenAI 兼容接口，用自己的积分/Key。", steps: ["获取模型平台 API Key 与 Base URL", "设置→模型→填写 Base URL/Key/Model", "保存并测试"], category: "model" },
+    { id: "pan-search", name: "网盘资源搜索", desc: "聚合 PanSeek/PanHub/PanSou/盘小子等，搜索网盘上的题库、课本、卷子资源。", steps: ["资料中枢→网盘搜索→输入关键词", "点开链接转存/下载", "导入题库做题"], category: "resource" },
+    { id: "ocr-import", name: "试卷/文档 OCR 导入", desc: "拍照/上传试卷图片，识别文字后送入出题或刷题流程。", steps: ["首页→学→上传图片/粘贴文本", "AI 校对并导入题库", "生成试卷或刷题"], category: "tool" },
+    { id: "k12-taxonomy", name: "K12 知识图谱（cn-math-taxonomy）", desc: "内置 13 学科 4422 知识点 + 17856 题，按课标逐条核对，非商业免费。", steps: ["搜题页面选择学段/科目", "点知识点看先修链与相关题", "加入刷题或组卷"], category: "data" },
+  ];
+  const result = plugins.map((item) => ({ ...item, installed: installedIds.has(item.id) }));
+  return { plugins: result, total: result.length };
+}
