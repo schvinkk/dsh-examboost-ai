@@ -296,7 +296,7 @@
   <section class="view" id="v-settings">
     <div class="card">
       <h3>🤖 模型接入</h3>
-      <p id="llmAutoText">ExamBoost 会自动按「本机免费模型 → 匿名免费池」顺序探测，通常无需配置。</p>
+      <p id="llmAutoText">ExamBoost 默认使用免费 Kilo 模型通道，失败时自动回退 Pollinations 备用池；通常无需配置 API Key。</p>
       <div id="providerList" class="mt8"></div>
       <button class="btn sm ghost mt8" id="btnRescan">重新扫描可用模型</button>
       <details class="mt8">
@@ -306,7 +306,7 @@
           <input id="llmUrl" placeholder="http://127.0.0.1:18900/v1">
           <label>模型 ID</label>
           <input id="llmModel" placeholder="deepseek-v4.1-flash">
-          <label>API Key（本机服务可留空）</label>
+          <label>API Key（免费通道可留空）</label>
           <input id="llmKey" type="password" placeholder="留空不修改">
           <div class="row">
             <button class="btn sm" id="btnLlmSave">保存</button>
