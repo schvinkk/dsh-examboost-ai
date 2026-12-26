@@ -69,14 +69,16 @@ async function downloadBackup() {
   if (btn) { btn.disabled = true; btn.textContent = "正在准备备份…"; }
   try {
     let exportUrl = (API_BASE || "") + "/api/export";
-    const headers = { "X-EB-Device": EB_DEVICE };
+    const supabaseEnabled = window.EXAMBOOST_SUPABASE_DATA_ENABLED === true;
     const accountKey = siteAccountKey();
-    if (window.EXAMBOOST_SUPABASE_DATA_ENABLED === true && accountKey) {
+    if (supabaseEnabled && !accountKey) {
+      throw new Error("请先登录主站账号，再导出完整账号备份。");
+    }
+    const headers = supabaseEnabled ? { Authorization: "Bearer " + accountKey } : { "X-EB-Device": EB_DEVICE };
+    if (supabaseEnabled) {
       const target = new URL("/examboost-data/data", location.origin);
       target.searchParams.set("route", "/api/export");
       exportUrl = target.toString();
-      headers.Authorization = "Bearer " + accountKey;
-      delete headers["X-EB-Device"];
     }
     const response = await fetch(exportUrl, { method: "GET", cache: "no-store", headers });
     if (!response.ok) {
