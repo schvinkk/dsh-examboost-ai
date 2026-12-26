@@ -145,17 +145,27 @@ async function api(path, opts) {
   opts = opts || {};
   let url = (path.startsWith("http") ? "" : API_BASE) + path;
   let requestOptions = Object.assign({}, opts);
+  const supabaseEnabled = window.EXAMBOOST_SUPABASE_DATA_ENABLED === true;
   const accountKey = siteAccountKey();
   const routePath = path.startsWith("http") ? "" : new URL(path, location.origin).pathname;
-  if (window.EXAMBOOST_SUPABASE_DATA_ENABLED === true &&
-      accountKey && (SUPABASE_DATA_ROUTES.has(routePath) || routePath.startsWith("/api/question/") || routePath.startsWith("/api/k12/topic/") || routePath.startsWith("/api/k12/diagnose/") || routePath.startsWith("/api/paper/") || routePath.startsWith("/api/material/") || routePath.startsWith("/api/notes/")) && !path.startsWith("http")) {
+  const routeMigrated = SUPABASE_DATA_ROUTES.has(routePath) ||
+    routePath.startsWith("/api/question/") || routePath.startsWith("/api/k12/topic/") ||
+    routePath.startsWith("/api/k12/diagnose/") || routePath.startsWith("/api/paper/") ||
+    routePath.startsWith("/api/material/") || routePath.startsWith("/api/notes/");
+
+  // Once the Supabase cutover flag is enabled, fail closed. Never silently send
+  // account data back to the legacy Render bridge because of a missing session
+  // or an endpoint that has not been migrated.
+  if (supabaseEnabled && !path.startsWith("http") && routePath.startsWith("/api/")) {
+    if (!accountKey) return { error: "请先登录主站账号，再使用 AI 备考。" };
+    if (!routeMigrated) return { error: "此接口尚未迁移到 Supabase，已阻止旧服务器回退。" };
     const request = supabaseDataRequest(path, requestOptions, accountKey);
     url = request.url;
     requestOptions = request.options;
-  } else {
+  } else if (!supabaseEnabled) {
     requestOptions.headers = Object.assign({ "X-EB-Device": EB_DEVICE }, requestOptions.headers || {});
-    if (RELAY_KEY) requestOptions.headers["X-Relay-Key"] = RELAY_KEY;
   }
+
   const res = await fetch(url, requestOptions);
   const text = await res.text();
   let data;
