@@ -1,7 +1,7 @@
 {
   "name": "ExamBoost AI 综合备考",
   "short_name": "ExamBoost",
-  "description": "综合备考学习引擎：考公考编、考研、四六级、K12、职业资格全学段。刷题、错题本、间隔复习、学习计划、AI 出题、离线刷题包生成。数据只存本机。",
+  "description": "综合备考学习引擎：考公考编、考研、四六级、K12、职业资格全学段。刷题、错题本、间隔复习、学习计划、AI 出题、离线刷题包生成。学习数据按主站账号隔离并持久化到云端。",
   "lang": "zh-CN",
   "dir": "ltr",
   "start_url": "/examboost-app/",
