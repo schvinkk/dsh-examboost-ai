@@ -1,5 +1,9 @@
 # 更新日志（Changelog）
 
+## v3.5.2 (2026-12-26)
+
+- Supabase Edge Function：`GET ?route=/api/health` 改为公开、无敏感信息探活接口（未配置 Supabase 时返回 503），其余账户数据接口仍强制主站账号 Key 鉴权（修自 main b40f1d1）
+- 应用版本号 `3.5.1` → `3.5.2`
 ## v3.5.1 (2026-12-26)
 
 Supabase + Cloudflare 迁移收口：
