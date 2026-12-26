@@ -67,7 +67,7 @@ An earlier iteration created an `auth.users`-based `eb_user_data` table. It had 
 ## Current implementation status
 
 - [x] Inventory all 19 user-data datasets and exclude credential files from backup.
-- [x] Implement full 19-dataset export, counts and cross-runtime SHA-256 on the migration branch. **Not live on the current Render service yet:** the production service still runs the older partial export handler, so its current download is only a provisional backup.
+- [x] Implement full 19-dataset export, counts and cross-runtime SHA-256; the ExamBoost merge deployed this handler to the Render test service. No production users exist yet, so the migration plan is to create clean test accounts and validate round-trip backup/restore rather than treat ephemeral Render test data as production records.
 - [x] Fix the backup button to send the current browser's `X-EB-Device` header, so the export is scoped to the correct legacy partition.
 - [x] Add an offline validator and server-side import check that reject missing datasets, inconsistent counts, credential-shaped fields and checksum mismatches.
 - [x] Create `eb_account_data` with RLS enabled and service-role-only database privileges.
@@ -77,19 +77,18 @@ An earlier iteration created an `auth.users`-based `eb_user_data` table. It had 
 - [x] Port writes for answers, mistakes, knowledge, check-in, notes, profile, study-plan generation, custom source links, pan favorites, material text import, question import and account-scoped reset; answer recording uses one atomic multi-dataset write.
 - [x] Port free-first AI provider chain, per-account private custom provider settings, chat, explanation, question generation, material analysis and grounded source-based question generation, AI grading, search-solve, knowledge review, variant generation, AI paper generation, AI template recognition and AI template-based paper generation. The default chain uses free Kilo/Pollinations; the metered account-balance relay and `llm-proxy` are not called by this migration path. User-supplied custom provider keys are stored in private `eb_account_settings`, outside the portable learning-data backup.
 - [x] Add Python backup tests, Node domain contract tests, cross-runtime checksum tests and browser JavaScript syntax checks.
-- [x] Add a feature-flagged frontend adapter reading the existing `xz_acct.key`; complete 19-dataset export and checksum-validated import controls are wired, but the flag remains OFF in the embedded Worker-served HTML until live backup import and E2E checks pass.
+- [x] Add a feature-flagged frontend adapter reading the existing `xz_acct.key`; complete 19-dataset export and checksum-validated import controls are wired. The adapter now fails closed when Supabase mode is enabled: missing login or an unmigrated route cannot silently fall back to Render.
 - [x] Add the main-site Draft integration: canonical frontend iframe, same-origin static assets, scoped service worker, account-key relay, cached question/K12 data routes and a temporary legacy API bridge to Render. This Worker branch has passed GitHub syntax/site checks but is not deployed to production.
 - [ ] Deploy and smoke-test the main-site Worker integration on the real domain; verify iframe, key relay, CSS/JS/assets, API proxy and mobile scrolling.
 - [x] Port all inventoried Python API route families, including offline-bank export, generated tools, text-material import/list/detail/delete, local-file extraction preview, sources/hub, pan-search, report, market metadata, open resources, paper rendering and all AI endpoints. Dynamic question/material/paper/note routes are routed through the Supabase adapter when the feature flag is enabled.
 - [x] Preserve the legacy file workflow: PDF/DOCX/image text extraction runs client-side; `/api/analyze-file` previews extracted text; `/api/materials` persists extracted text and passages in Postgres; generated paper HTML is stored in the paper dataset. No binary file upload or independent generated-file persistence existed in the original app, so introducing Storage would be a new feature, not a parity requirement.
-- [ ] Obtain a complete backup from the actual live Render data partition. The currently deployed Render service is older than the migration branch and its `/api/export` still omits datasets; do not treat the current download as complete.
-- [ ] Import a real, independently validated backup into the correct site account and reconcile every dataset count. Current `eb_account_data` has zero rows.
+- [ ] Create dedicated prelaunch test accounts and verify the complete 19-dataset export/import round trip against known fixture records and checksum. No production users or production learning records exist; do not make test-data preservation a blocker to the architecture cutover.
 - [ ] Pass two-account isolation tests and full route-by-route end-to-end parity tests against the deployed Cloudflare Worker and Supabase Edge Function.
 - [ ] Switch production traffic only after all release gates pass.
 
 ## Required implementation sequence
 
-1. Preserve the live Render service and its credentials until the complete legacy backup has been downloaded and validated. Its ephemeral JSON filesystem is the current data-risk boundary.
+1. Keep the Render test service available only as a temporary rollback/reference until the Cloudflare + Supabase test deployment passes. Because there are no production users, the cutover may use clean test accounts and seeded fixtures; no future production records may be written to Render.
 2. Deploy the canonical iframe/Worker integration while the Supabase route flag remains false; validate the same-origin app and legacy bridge first. Reuse the existing account session; do not create a second login system.
 3. Route data requests through the Cloudflare Worker to the authenticated Edge Function.
 4. Port every remaining Python route and domain module, preserving request/response contracts and business behavior.
@@ -104,7 +103,7 @@ An earlier iteration created an `auth.users`-based `eb_user_data` table. It had 
 Do not switch production or delete Render until all are true:
 - a complete backup from the live data store has been downloaded and independently parsed;
 - all 19 datasets are accounted for with counts and checksums;
-- import results reconcile exactly with the backup;
+- two-account isolation and account-scoped reset tests pass;
 - the existing site account login works end-to-end with the new API;
 - all core study workflows and the legacy client-side file-extraction/material workflows pass end-to-end;
 - two-account isolation tests pass;
