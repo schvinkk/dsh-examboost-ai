@@ -30,8 +30,7 @@ async function _fetchConfig() {
   } catch(e) { /* 忽略，保留默认 */ }
 }
 _fetchConfig();
-/* 设备标识：公网部署时服务端按它隔离每个用户的学习数据（错题本/画像/试卷）。
-   生成一次存 localStorage，之后每个 API 请求都带上。 */
+/* 独立/离线模式的设备标识；嵌入主站且启用 Supabase 后，账号身份以主站登录 Key 为准。 */
 function ebDevice() {
   try {
     let d = localStorage.getItem("eb_device");
@@ -1943,9 +1942,9 @@ function about() {
     <p class="note">综合备考学习引擎 v1.0.0 · MIT 开源</p>
     <div class="mt8">
       <div class="kv"><span>形态</span><b>独立软件 + Skill + dsh-go 原生插件</b></div>
-      <div class="kv"><span>数据</span><b>全部存本机 data/，不上传</b></div>
-      <div class="kv"><span>依赖</span><b>Python 3 标准库，零第三方</b></div>
-      <div class="kv"><span>AI</span><b>本机免费模型 → 匿名池自动回落</b></div>
+      <div class="kv"><span>数据</span><b>按主站账号隔离，持久化到 Supabase</b></div>
+      <div class="kv"><span>部署</span><b>GitHub + Cloudflare Worker + Supabase</b></div>
+      <div class="kv"><span>AI</span><b>Kilo / Pollinations 免费优先，可选自定义模型</b></div>
       <div class="kv"><span>题目</span><b>模拟原创题，非真题</b></div>
     </div>
     <div class="alert warn mt8">免费模型池可能记录请求内容，请勿粘贴身份证号等敏感信息。</div>
