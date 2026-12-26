@@ -58,7 +58,7 @@ The active ExamBoost data table is `public.eb_account_data`:
 - `account_id` references `public.llm_users(id)`;
 - RLS is enabled;
 - `anon` and `authenticated` have no table privileges or policies;
-- only `service_role` can access it, and that key is used only inside the Edge Function.
+- trusted server roles `service_role` and `llm_proxy_app` have table grants and bypass RLS; the ExamBoost Edge Function uses only its server-side `service_role` key. Neither server role is exposed to the browser.
 
 The Edge Function validates the existing account key by calling `ai-auth /auth/me`, derives `account_id` from that trusted response, and only then accesses `eb_account_data` using its server-side service-role credential. It never trusts a client-supplied account ID and never sends the service-role key to the browser. The main-site account key is relayed as an account-auth token in memory, never as a paid relay key; the Cloudflare legacy bridge explicitly strips `X-Relay-Key`.
 
