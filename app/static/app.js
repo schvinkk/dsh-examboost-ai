@@ -728,7 +728,7 @@ async function loadPaper() {
   const meta = await api("/api/k12/meta");
   window.__ebMeta = meta;
   $("v-paper").innerHTML = `<div class="card"><h3>📝 试卷工坊</h3>
-    <p class="note">题库抽取 / AI 生成 / 老师原卷模板同款 → A4 排版 → 浏览器打印/导出 PDF。试卷数据仅存本机。</p>
+    <p class="note">题库抽取 / AI 生成 / 老师原卷模板同款 → A4 排版 → 浏览器打印/导出 PDF。试卷数据按主站账号隔离并持久化到 Supabase。</p>
     <div class="row mt8" style="flex-wrap:wrap;gap:6px">
       <button class="btn" id="btnPaperBank">📚 题库抽取组卷</button>
       <button class="btn sec" id="btnPaperAI">🤖 AI 生成试卷</button>
@@ -977,7 +977,7 @@ async function loadReport() {
     ${stats}
     <div class="mt8"><h4>${reportRole==="parent"?"给家长的辅导建议":"给学生的学习建议"}</h4>${body}</div>
     ${weak}${subj}
-    <div class="note mt8">报告基于本机学习数据自动生成，生成时间：${esc(r.generated||"")}</div></div>`;
+    <div class="note mt8">报告基于当前主站账号的云端学习数据自动生成，生成时间：${esc(r.generated||"")}</div></div>`;
   $("btnRepStu").onclick = () => { reportRole="student"; loadReport(); };
   $("btnRepPar").onclick = () => { reportRole="parent"; loadReport(); };
 }
