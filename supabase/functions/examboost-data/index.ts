@@ -482,6 +482,16 @@ Deno.serve(async (req: Request) => {
 
   const supabaseUrl = Deno.env.get("SUPABASE_URL");
   const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
+  const url = new URL(req.url);
+  const route = url.searchParams.get("route") ?? "";
+
+  // Public, non-sensitive health probe. User data routes still require the main-site account key.
+  if (req.method === "GET" && route === "/api/health") {
+    const configured = Boolean(supabaseUrl && serviceKey);
+    return json({ ok: configured, app: "ExamBoost", version: "1.0.0", backend: "supabase",
+      time: new Date().toISOString() }, configured ? 200 : 503, origin);
+  }
+
   const authorization = req.headers.get("authorization") ?? "";
   if (!supabaseUrl || !serviceKey || !authorization.startsWith("Bearer ")) return json({ error: "authentication_required" }, 401, origin);
 
@@ -492,13 +502,8 @@ Deno.serve(async (req: Request) => {
   const accountId = Number(account?.id ?? account?.user_id);
   if (!Number.isSafeInteger(accountId) || accountId <= 0) return json({ error: "invalid_account_key" }, 401, origin);
 
-  const url = new URL(req.url);
-  const route = url.searchParams.get("route") ?? "";
   if (req.method === "GET" && route) {
     try {
-      if (route === "/api/health") {
-        return json({ ok: true, app: "ExamBoost", version: "1.0.0", backend: "supabase", time: new Date().toISOString() }, 200, origin);
-      }
       if (route === "/api/config") {
         return json({ api_base: "", version: "1.0.0", backend: "supabase", k12: true, k12_version: "v2026.12.11" }, 200, origin);
       }
