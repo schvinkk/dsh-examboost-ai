@@ -9,6 +9,7 @@ Supabase + Cloudflare 迁移收口：
 - 网页与 PWA 文案改为「账户级云端持久化、免费优先云 AI 链路」，删除过时的「仅本机保存 / 仅本地文件」描述
 - Supabase Edge Function 固化 JWT 网关校验配置，补充 Supabase 部署文档与线上 E2E 验收记录
 - 导出契约保持 `format_version: 2`（19 个数据集 + sha256）
+- 修复 FSRS 调度在非 UTC 时区把无时区的 `last_review` 当作当地时间解析、导致复习间隔偏移的问题（domain 测试 26/26 通过）
 ## v3.4.1 (2026-12-22)
 
 PWA 体验收尾：
