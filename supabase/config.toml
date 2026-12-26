@@ -1,0 +1,4 @@
+project_id = "kcbnsjcrhnekkltdxuhi"
+
+[functions.examboost-data]
+verify_jwt = false
