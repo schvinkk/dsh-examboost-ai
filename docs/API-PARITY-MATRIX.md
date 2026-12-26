@@ -43,10 +43,9 @@ The legacy UI extracts PDF/DOCX/image text in the browser. The extracted text is
 
 - [ ] Run real authenticated requests through the deployed Cloudflare Worker to Edge Function v22 for every route family, including dynamic paths and error cases.
 - [ ] Test two existing accounts: account A cannot read, overwrite, delete or infer account B's records, settings, custom questions, materials, papers or backups.
-- [ ] Obtain and validate the full 19-dataset export from the actual live Render data partition. The current Render deployment still serves the older partial exporter.
-- [ ] Import that real backup into the correct existing account, verify the returned count is 19, compare counts/checksum and sample records.
+- [ ] Create clean prelaunch test accounts and verify a full 19-dataset export/import round trip with fixture records, counts and SHA-256. There are no production users, so a full export of the Render test filesystem is not a production-data migration prerequisite.
 - [ ] Enable the feature flag only after the above tests and rollback test pass.
-- [ ] Remove the legacy Render bridge only after all routes pass; delete Render and revoke its token only after production monitoring confirms the new stack is stable.
+- [ ] Enable the Supabase route flag only after live route-family smoke tests and two-account isolation pass; then remove the legacy Render bridge, deploy the Worker, monitor the unified stack, and only then delete Render and revoke its token.
 
 ## CI evidence
 
