@@ -17,6 +17,8 @@ if (HAS_EXPLICIT_API_BASE) {
   try { API_BASE = (new URL(location.href)).origin; } catch(e) { API_BASE = ""; }
 }
 async function _fetchConfig() {
+  // In the unified Cloudflare + Supabase deployment, never probe the legacy API.
+  if (window.EXAMBOOST_SUPABASE_DATA_ENABLED === true) return;
   try {
     const r = await fetch((API_BASE || "") + "/api/config", {cache:"no-store"});
     if (r.ok) {
@@ -867,6 +869,10 @@ function paperResultHtml(paper) {
 }
 window.printPaper = async (pid) => {
   const accountKey = siteAccountKey();
+  if (window.EXAMBOOST_SUPABASE_DATA_ENABLED === true && !accountKey) {
+    toast("请先登录主站账号，再打开试卷。");
+    return;
+  }
   if (window.EXAMBOOST_SUPABASE_DATA_ENABLED === true && accountKey) {
     const printWindow = window.open("", "_blank");
     if (!printWindow) { toast("请允许弹出窗口后重试"); return; }
@@ -1093,6 +1099,10 @@ async function openBankSheet() {
     const subj = $("bankSubject").value;
     const path = `/api/offline-bank?only=${encodeURIComponent(scope)}&subject=${encodeURIComponent(subj)}`;
     const accountKey = siteAccountKey();
+    if (window.EXAMBOOST_SUPABASE_DATA_ENABLED === true && !accountKey) {
+      toast("请先登录主站账号，再下载离线题库。");
+      return;
+    }
     let url = (API_BASE || "") + path;
     let options = { method: "GET", cache: "no-store",
       headers: { "X-EB-Device": EB_DEVICE } };
