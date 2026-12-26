@@ -641,7 +641,13 @@ export function fsrsReview(card, rating, now = new Date(), desiredRetention = 0.
   let difficulty = card.difficulty;
   let elapsed = null;
   if (card.last_review) {
-    const previous = new Date(card.last_review);
+    // last_review is stored as UTC without an offset (toISOString().slice(0, 19)).
+    // new Date() would parse that as local time and skew elapsed days by the timezone offset,
+    // which made fsrsReview return different intervals depending on the machine's timezone.
+    const rawLast = String(card.last_review).trim();
+    const previous = /^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(:\d{2}(\.\d+)?)?$/.test(rawLast)
+      ? new Date(rawLast.replace(" ", "T") + "Z")
+      : new Date(rawLast);
     if (!Number.isNaN(previous.getTime())) elapsed = Math.floor((currentTime.getTime() - previous.getTime()) / 86400000);
   }
   if (!stability || !difficulty) {
