@@ -1,5 +1,14 @@
 # 更新日志（Changelog）
 
+## v3.5.1 (2026-12-26)
+
+Supabase + Cloudflare 迁移收口：
+
+- 移除废弃的 `render.yaml`，部署拓扑统一为 Cloudflare Worker + Supabase Edge Function
+- Edge Function `/api/health` / `/api/config` / `/api/status` 返回稳定协议版本 `1.0.0` 并带 `backend: "supabase"` 标识
+- 网页与 PWA 文案改为「账户级云端持久化、免费优先云 AI 链路」，删除过时的「仅本机保存 / 仅本地文件」描述
+- Supabase Edge Function 固化 JWT 网关校验配置，补充 Supabase 部署文档与线上 E2E 验收记录
+- 导出契约保持 `format_version: 2`（19 个数据集 + sha256）
 ## v3.4.1 (2026-12-22)
 
 PWA 体验收尾：
