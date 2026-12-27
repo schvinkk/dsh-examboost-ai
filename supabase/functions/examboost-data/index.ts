@@ -494,7 +494,7 @@ Deno.serve(async (req: Request) => {
   // Public, non-sensitive health probe. User data routes still require the main-site account key.
   if (req.method === "GET" && route === "/api/health") {
     const configured = Boolean(supabaseUrl && serviceKey);
-    return json({ ok: configured, app: "ExamBoost", version: "4.0.1", backend: "supabase",
+    return json({ ok: configured, app: "ExamBoost", version: "4.0.2", backend: "supabase",
       time: new Date().toISOString() }, configured ? 200 : 503, origin);
   }
 
@@ -511,7 +511,7 @@ Deno.serve(async (req: Request) => {
   if (req.method === "GET" && route) {
     try {
       if (route === "/api/config") {
-        return json({ api_base: "", version: "4.0.1", backend: "supabase", k12: true, k12_version: "v2026.12.11" }, 200, origin);
+        return json({ api_base: "", version: "4.0.2", backend: "supabase", k12: true, k12_version: "v2026.12.11" }, 200, origin);
       }
       if (route === "/api/export") {
         const names = [...DATASETS].sort();
@@ -543,7 +543,7 @@ Deno.serve(async (req: Request) => {
         ]);
         const mine = await loadUserQuestions(supabaseUrl, serviceKey, accountId);
         return json({
-          initialized: true, version: "4.0.1", backend: "supabase", total_questions: allQuestions.length,
+          initialized: true, version: "4.0.2", backend: "supabase", total_questions: allQuestions.length,
           builtin_questions: Math.max(0, allQuestions.length - mine.length),
           user_questions: mine.length,
           total_mistakes: Array.isArray(mistakes) ? mistakes.length : 0,
@@ -1327,6 +1327,8 @@ Deno.serve(async (req: Request) => {
         ]);
         let current = { stats: stats || {}, knowledge: knowledge || {}, mistakes: mistakes || [], cards: cards || [] };
         let right = 0;
+        let recorded = 0;
+        const results: Array<{ id: string; correct: boolean | null }> = [];
         if (route === "/api/answer") {
           const qid = String(body.id || body.qid || "").trim();
           let question = qid ? await getQuestionById(qid, supabaseUrl, serviceKey, accountId) : null;
@@ -1366,10 +1368,15 @@ Deno.serve(async (req: Request) => {
         if (!answers.length) return json({ error: "answers 为空" }, 400, origin);
         for (const item of answers) {
           if (!item || typeof item !== "object") continue;
-          const question = questionIndex.get(String(item.id || "").trim());
+          const qid = String(item.id || "").trim();
+          const question = questionIndex.get(qid);
           if (!question) continue;
-          const graded = gradeAnswer(question, item.answer);
-          if (graded.is_correct === null) continue;
+          const rawAnswer = String(item.answer || "").trim();
+          if (!rawAnswer) { results.push({ id: qid, correct: null }); continue; }
+          const graded = gradeAnswer(question, rawAnswer);
+          if (graded.is_correct === null) { results.push({ id: qid, correct: null }); continue; }
+          recorded += 1;
+          results.push({ id: qid, correct: graded.is_correct === true });
           if (graded.is_correct) right += 1;
           const result = applyAnswer(question, graded.chosen, graded.is_correct, current,
             new Date().toISOString().slice(0, 10), new Date().toISOString().slice(0, 19),
@@ -1378,7 +1385,7 @@ Deno.serve(async (req: Request) => {
         }
         await writeUserDatasets(supabaseUrl, serviceKey, accountId, current);
         return json({
-          ok: true, recorded: answers.length, correct: right,
+          ok: true, recorded, correct: right, results,
           stats: buildStats(current.stats, current.knowledge, current.mistakes, current.cards),
         }, 200, origin);
       }

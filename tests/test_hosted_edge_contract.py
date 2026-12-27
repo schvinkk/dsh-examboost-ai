@@ -49,10 +49,10 @@ class HostedEdgeStaticParityTests(unittest.TestCase):
 
     def test_version_metadata_matches_local_server(self):
         edge = EDGE.read_text(encoding="utf-8")
-        self.assertIn('version: "4.0.1"', edge)
+        self.assertIn('version: "4.0.2"', edge)
         self.assertNotIn('version: "1.0.0"', edge)
         server = (ROOT / "app" / "server.py").read_text(encoding="utf-8")
-        self.assertIn('VERSION = "4.0.1"', server)
+        self.assertIn('VERSION = "4.0.2"', server)
 
     def test_edge_bundles_domain_and_ai_modules(self):
         edge = EDGE.read_text(encoding="utf-8")

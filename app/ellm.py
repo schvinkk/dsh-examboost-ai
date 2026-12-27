@@ -17,10 +17,11 @@ import threading
 import time
 import urllib.error
 import urllib.request
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 TIMEOUT_CHAT = 180
-TIMEOUT_PROBE = 8
+TIMEOUT_PROBE = 6
 MAX_RETRY_WAIT = 50
 
 KILO_BASE = "https://ai-gateway.kilo.ai/api/v1"
@@ -169,11 +170,44 @@ def probe_models(base_url, key="", extra_headers=None):
 
 
 def discover(custom=None):
-    """返回候选通道列表（按优先级），含可用性探测结果。"""
-    out = []
+    """返回候选通道列表（按优先级），并发探测各通道，避免离线/慢网串行等待。"""
+    ofm = read_ofm_settings()
+    standalone_key = (custom or {}).get("ofm_standalone_key", "")
 
-    if custom and custom.get("base_url"):
-        ok, models, err = probe_models(custom["base_url"], custom.get("api_key", ""))
+    def probe_custom():
+        return probe_models(custom["base_url"], custom.get("api_key", ""))
+
+    def probe_ofm():
+        return probe_models(ofm["base_url"], ofm["key"])
+
+    def probe_standalone():
+        return probe_models("http://127.0.0.1:18900/v1", standalone_key)
+
+    def probe_kilo():
+        return probe_models(KILO_BASE, "", KILO_HEADERS)
+
+    def probe_anon():
+        return probe_models(ANON_BASE, "")
+
+    jobs = {
+        "custom": probe_custom if (custom and custom.get("base_url")) else None,
+        "ofm-forward": probe_ofm if ofm else None,
+        "ofm-standalone": probe_standalone,
+        "kilo": probe_kilo,
+        "anon": probe_anon,
+    }
+    results = {}
+    with ThreadPoolExecutor(max_workers=max(1, len(jobs))) as pool:
+        futures = {k: pool.submit(fn) for k, fn in jobs.items() if fn}
+        for k, fut in futures.items():
+            try:
+                results[k] = fut.result()
+            except Exception as e:  # 单个通道探测异常不影响其他通道
+                results[k] = (False, [], _friendly(0, str(e)))
+
+    out = []
+    if "custom" in results:
+        ok, models, err = results["custom"]
         out.append({
             "id": "custom", "label": "自定义服务", "desc": custom["base_url"],
             "base_url": custom["base_url"].rstrip("/"), "key": custom.get("api_key", ""),
@@ -181,9 +215,8 @@ def discover(custom=None):
             "error": err, "anon": False, "headers": {}, "weight": 0,
         })
 
-    ofm = read_ofm_settings()
     if ofm:
-        ok, models, err = probe_models(ofm["base_url"], ofm["key"])
+        ok, models, err = results["ofm-forward"]
         out.append({
             "id": "ofm-forward", "label": "本机免费模型（本地转发）",
             "desc": f"dsh-our-free-model 端口 {ofm['port']}" + ("" if ofm["enabled"] else "（转发开关未开）"),
@@ -195,17 +228,16 @@ def discover(custom=None):
             "switch_hint": not ofm["enabled"],
         })
 
-    base = "http://127.0.0.1:18900/v1"
-    ok, models, err = probe_models(base, (custom or {}).get("ofm_standalone_key", ""))
+    ok, models, err = results["ofm-standalone"]
     out.append({
         "id": "ofm-standalone", "label": "本机免费模型（独立服务）", "desc": "端口 18900",
-        "base_url": base, "key": (custom or {}).get("ofm_standalone_key", ""), "model": "",
+        "base_url": "http://127.0.0.1:18900/v1", "key": standalone_key, "model": "",
         "available": ok, "models": models, "error": err,
         "anon": False, "headers": {}, "weight": 2,
     })
 
     # Kilo 匿名网关：主力
-    ok, all_models, err = probe_models(KILO_BASE, "", KILO_HEADERS)
+    ok, all_models, err = results["kilo"]
     kilo_models = [m for m in all_models if ":free" in m or m.endswith("/free") or "auto" in m][:40] \
         if ok else list(KILO_MODELS)
     out.append({
@@ -218,7 +250,7 @@ def discover(custom=None):
     })
 
     # Pollinations 备用
-    ok2, m2, err2 = probe_models(ANON_BASE, "")
+    ok2, m2, err2 = results["anon"]
     out.append({
         "id": "anon", "label": "Pollinations 匿名池（备用）",
         "desc": "无需登录；同一网络约 45 秒 1 次，限流时会自动改用 Kilo",
@@ -229,9 +261,9 @@ def discover(custom=None):
     })
     return out
 
-
 def pick_default(providers):
-    for pid in ("relay", "ofm-forward", "ofm-standalone", "custom"):
+    # 与 discover()/chat_chain() 的优先级保持一致：用户自定义配置优先。
+    for pid in ("relay", "custom", "ofm-forward", "ofm-standalone"):
         for p in providers:
             if p["id"] == pid and p["available"]:
                 return p

@@ -36,7 +36,7 @@ import fsrs
 
 APP_DIR = Path(__file__).resolve().parent
 DATA_DIR = APP_DIR / "data"
-VERSION = "4.0.1"
+VERSION = "4.0.2"
 K12_VERSION = "v2026.12.11 (cn-math-taxonomy)"
 DEFAULT_PORT = 3000
 
@@ -145,35 +145,90 @@ def provider_chain(relay_key=None):
     return base
 
 
+def _prov_cache_key():
+    return getattr(_TL, "device", "") or "__root__"
+
+
+def _discover_providers(cfg):
+    custom = None
+    if cfg.get("base_url"):
+        custom = {"base_url": cfg["base_url"], "api_key": cfg.get("api_key", ""),
+                  "model": cfg.get("model", ""),
+                  "ofm_standalone_key": cfg.get("ofm_standalone_key", "")}
+    providers = ellm.discover(custom)
+    chosen = cfg.get("preferred")
+    if chosen:
+        providers.sort(key=lambda p: 0 if p["id"] == chosen else 1)
+    return providers
+
+
+def _refresh_provider_cache_bg(key, gen, cfg):
+    global _prov_refreshing
+    providers = None
+    try:
+        providers = _discover_providers(cfg)
+    except Exception:
+        providers = None
+    finally:
+        with _prov_condition:
+            if providers is not None and gen == _prov_gen.get(key, 0):
+                _prov_cache[key] = {"at": datetime.now().timestamp(), "providers": providers}
+            _prov_refreshing[key] = False
+            _prov_condition.notify_all()
+
+
 def _provider_chain_base():
-    global _prov_cache
-    with _prov_lock:
+    """按设备缓存模型候选链；过期先返回旧值并后台刷新，冷启动仅并发探测一次。"""
+    key = _prov_cache_key()
+    cfg = llm_config()
+    with _prov_condition:
         now = datetime.now().timestamp()
-        if _prov_cache and now - _prov_cache["at"] < 60:
-            return _prov_cache["providers"]
-        cfg = llm_config()
-        custom = None
-        if cfg.get("base_url"):
-            custom = {"base_url": cfg["base_url"], "api_key": cfg.get("api_key", ""),
-                      "model": cfg.get("model", ""),
-                      "ofm_standalone_key": cfg.get("ofm_standalone_key", "")}
-        providers = ellm.discover(custom)
-        chosen = cfg.get("preferred")
-        if chosen:
-            providers.sort(key=lambda p: 0 if p["id"] == chosen else 1)
-        _prov_cache = {"at": now, "providers": providers}
-        return providers
+        cached = _prov_cache.get(key)
+        if cached and now - cached["at"] < 60:
+            return cached["providers"]
+        if cached:
+            if not _prov_refreshing.get(key):
+                _prov_refreshing[key] = True
+                gen = _prov_gen.get(key, 0)
+                threading.Thread(target=_refresh_provider_cache_bg,
+                                 args=(key, gen, cfg), daemon=True).start()
+            return cached["providers"]
+        if _prov_refreshing.get(key):
+            deadline = now + 10
+            while (_prov_refreshing.get(key) and _prov_cache.get(key) is None
+                   and datetime.now().timestamp() < deadline):
+                _prov_condition.wait(timeout=max(0.05, deadline - datetime.now().timestamp()))
+            cached = _prov_cache.get(key)
+            if cached:
+                return cached["providers"]
+            # 等待期间配置可能已变更（保存设置会 invalidate），必须重新读取当前配置。
+            cfg = llm_config()
+        _prov_refreshing[key] = True
+        gen = _prov_gen.get(key, 0)
+    providers = None
+    try:
+        providers = _discover_providers(cfg)
+    finally:
+        with _prov_condition:
+            if providers is not None and gen == _prov_gen.get(key, 0):
+                _prov_cache[key] = {"at": datetime.now().timestamp(), "providers": providers}
+            _prov_refreshing[key] = False
+            _prov_condition.notify_all()
+    return providers if providers is not None else []
 
 
-_prov_cache = None
-_prov_lock = threading.RLock()
+_prov_cache = {}
+_prov_refreshing = {}
+_prov_gen = {}
+_prov_condition = threading.Condition(threading.RLock())
 
 
 def invalidate_provider_cache():
-    global _prov_cache
-    with _prov_lock:
-        _prov_cache = None
-
+    key = _prov_cache_key()
+    with _prov_condition:
+        _prov_cache.pop(key, None)
+        _prov_gen[key] = _prov_gen.get(key, 0) + 1
+        _prov_condition.notify_all()
 
 def active_provider():
     """当前实际会用的那一个。"""
@@ -912,7 +967,8 @@ class Handler(SimpleHTTPRequestHandler):
             "total_knowledge": len(STORE.load(edata.F_KNOWLEDGE, {})),
             "due_today": len(due_cards()),
             "stats": STORE.load(edata.F_STATS),
-            "ai_ready": active_provider() is not None,
+            # 不触发网络探测：内置 Kilo 匿名通道始终作为兜底候选，冷启动也不会阻塞首页。
+            "ai_ready": True,
         })
 
     def handle_questions(self, q):
@@ -1002,6 +1058,8 @@ class Handler(SimpleHTTPRequestHandler):
             self.send_json({"error": "answers 为空"}, 400)
             return
         right = 0
+        recorded = 0
+        results = []
         for it in items:
             if not isinstance(it, dict):
                 continue
@@ -1009,17 +1067,24 @@ class Handler(SimpleHTTPRequestHandler):
             q = BANK.get(qid)
             if not q:
                 continue
-            chosen, ok = _grade_answer(q, it.get("answer"))
-            if ok is None:      # 无标准答案：跳过计分，不误判为错题
+            raw_answer = str(it.get("answer") or "").strip()
+            if not raw_answer:   # 未作答：不计分、不记错题、不污染统计
+                results.append({"id": qid, "correct": None})
                 continue
+            chosen, ok = _grade_answer(q, raw_answer)
+            if ok is None:      # 无标准答案：跳过计分，不误判为错题
+                results.append({"id": qid, "correct": None})
+                continue
+            recorded += 1
+            results.append({"id": qid, "correct": bool(ok)})
             if ok:
                 right += 1
             else:
                 record_mistake(q, chosen, str(it.get("reason") or "未分类"))
                 enqueue_card(q)
             record_answer(q.get("subject", ""), q.get("knowledge", ""), ok, q.get("stage", ""))
-        self.send_json({"ok": True, "recorded": len(items), "correct": right,
-                        "stats": build_stats()})
+        self.send_json({"ok": True, "recorded": recorded, "correct": right,
+                        "results": results, "stats": build_stats()})
 
     def handle_add_mistake(self, body):
         item = {
@@ -1211,10 +1276,17 @@ class Handler(SimpleHTTPRequestHandler):
         cfg["updated"] = edata.now_iso()
         STORE.save(edata.F_LLM, cfg)
         invalidate_provider_cache()
-        active = active_provider()
+        # Avoid blocking the settings save on external provider probes; the client
+        # refreshes the full provider list asynchronously right after saving.
+        pref = str(cfg.get("preferred") or "").strip()
+        labels = {"custom": "自定义服务", "kilo": "Kilo 免费网关（推荐）",
+                  "anon": "Pollinations 匿名池（备用）",
+                  "ofm-forward": "本机免费模型（本地转发）",
+                  "ofm-standalone": "本机免费模型（独立服务）"}
+        active_id = pref if pref in labels else ("custom" if cfg.get("base_url") and not pref else None)
         self.send_json({"ok": True, "saved": True,
-                        "active": active["id"] if active else None,
-                        "label": active["label"] if active else ""})
+                        "active": active_id,
+                        "label": labels.get(active_id, "") if active_id else ""})
 
     def handle_ai_chat(self, body):
         messages = body.get("messages") or []
@@ -2293,8 +2365,10 @@ def main():
         print(f"  手机/平板  : http://{lan}:{port}  （需同一 WiFi）")
     print(f"  数据目录   : {data_dir}")
     print(f"  内置题库   : {BANK.builtin_count()} 题，用户题库 {len(BANK.user_questions())} 题")
-    active = active_provider()
-    print(f"  AI 模型    : {active['label'] if active else '未检测到（可在设置页填自定义服务）'}")
+    _cfg = llm_config()
+    _ai_label = (f"自定义服务（{_cfg['base_url']}）" if _cfg.get("base_url")
+                 else "后台探测中（Kilo 免费网关兜底）")
+    print(f"  AI 模型    : {_ai_label}")
     print("  按 Ctrl+C 停止")
     sys.stdout.flush()
     try:

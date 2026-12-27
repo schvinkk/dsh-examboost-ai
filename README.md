@@ -1,8 +1,8 @@
 # ExamBoost AI
 
-> 面向**家长、老师、学生**的全人群教育辅助 AI 工具：AI 赋能备课、出题、组卷、刷题、搜题、复习、批改、学情报告。内置 K12 课标知识图谱 + 考公/考研真题题库（共 **31126 题**）、免费大模型零配置、扫码接入模型、插件市场。提供**网站嵌入板块**、**DSH 插件**、**Skill 投喂**三种形态，功能等价。开源、免费、非盈利。
+> 面向**家长、老师、学生**的全人群教育辅助 AI 工具：AI 赋能备课、出题、组卷、刷题、搜题、复习、批改、学情报告。内置 K12 课标知识图谱 + 考公/考研真题题库（共 **31033 题**）、免费大模型零配置、扫码接入模型、插件市场。提供**网站嵌入板块**、**DSH 插件**、**Skill 投喂**三种形态，功能等价。开源、免费、非盈利。
 >
-> A full-audience education AI assistant for **parents, teachers and students**: AI-powered lesson prep, question generation, paper assembly, drilling, search, review, grading and learning reports. Built-in K12 curriculum knowledge graph + civil-service/postgraduate question banks (**31,126 questions** total), zero-config free LLM access, QR-code model setup, and a plugin market. Three equivalent forms: **website embed**, **DSH plugin**, **Skill**. Open source, free, non-profit.
+> A full-audience education AI assistant for **parents, teachers and students**: AI-powered lesson prep, question generation, paper assembly, drilling, search, review, grading and learning reports. Built-in K12 curriculum knowledge graph + civil-service/postgraduate question banks (**31,033 questions** total), zero-config free LLM access, QR-code model setup, and a plugin market. Three equivalent forms: **website embed**, **DSH plugin**, **Skill**. Open source, free, non-profit.
 
 **中文 | [English](README.en.md)** · [快速上手](#快速开始) · [原理与流程](#原理与流程) · [更新日志](docs/changelog.md)
 
@@ -25,7 +25,7 @@
 | 你是谁 | 能做什么 |
 |---|---|
 | 🧒 **K12 学生**（小学/初中/高中） | 13 学科 17856 题刷题、知识图谱看先修链、答错自动回溯薄弱根因、拍照搜题、错题变式练习、间隔复习、学情报告 |
-| 🏢 **考公考编** | 行测 7815 题 + 申论 419 题（2000–2026 国考/省考真题），按模块/考点/年份刷题，AI 讲题 |
+| 🏢 **考公考编** | 行测 7724 题 + 申论 417 题（2000–2026 国考/省考真题），按模块/考点/年份刷题，AI 讲题 |
 | 🏛️ **考研** | 英语一/二 1730 题（含完整阅读材料），AI 出题讲题 |
 | 🧑‍🏫 **老师** | 试卷工坊组卷、**识别自己原卷的版式一键出同款新卷**、A4 排版打印、AI 批改作业、知识点复习生成 |
 | 👨‍👩‍👧 **家长** | 家长版学情报告（白话辅导建议）、拍照帮孩子搜题讲解、检查作业 AI 批改 |
@@ -36,7 +36,7 @@
 ## 功能总览
 
 ### 学习闭环
-- **题库 31126 题**：内置 13270（考公行测 7907 + 申论 439 + 考研英语 1730 + 古诗词背诵 2983 + 模拟原创等）+ K12 图谱题库 17856，全部带答案与解析
+- **题库 31033 题**：内置 13177（考公行测 7724 + 申论 417 + 考研英语 1730 + 古诗词背诵 2983 + 模拟原创等 323）+ K12 图谱题库 17856，全部带答案与解析
 - **按条件抽题**：学段 / 科目 / 题型 / 难度 / 知识点 / 关键词任意组合，连续抽取自动去重
 - **全题型**：单选 / 多选 / 填空 / 解答 / 判断（不再强制单选）
 - **错题本**：自动记录、错因归类、重复答错累计、标记已消灭、**变式题举一反三**
@@ -58,7 +58,7 @@
 - **逐题讲解**：刷题页一键让 AI 讲当前题
 
 ### 试卷工坊
-- **题库抽取组卷**：按蓝图（题型/题量/分值）从 31126 题抽题
+- **题库抽取组卷**：按蓝图（题型/题量/分值）从 31033 题抽题
 - **AI 生成整卷**：按蓝图调模型生成，AI 题标 ⚠️ 建议教师审核
 - **模板识别同款出卷**：粘贴/拍照老师原卷 → AI 提取题型结构分值版式 → 存模板 → 一键出同格式新卷
 - **A4 专业排版**：密封线、考生信息栏、大题分节、解答留白、答题卡、参考答案另起页，浏览器直接打印/导出 PDF
@@ -188,7 +188,7 @@ data_k12/*.json         (eqbank/ek12)        │            knowledge.json（掌
 ### 6. 出卷的三种来源
 
 ```
-蓝图（题型/题量/分值）──┬── 题库抽取：从 31126 题按条件抽（保证有标准答案）
+蓝图（题型/题量/分值）──┬── 题库抽取：从 31033 题按条件抽（保证有标准答案）
                       ├── AI 生成：按蓝图调模型，每题标 ⚠️ 建议审核
                       └── 模板同款：识别老师原卷版式存模板 → 按模板抽题/AI 生成
                                          ↓
@@ -215,7 +215,7 @@ data_k12/*.json         (eqbank/ek12)        │            knowledge.json（掌
 | 数据 | 来源 | 许可 | 范围 |
 |---|---|---|---|
 | K12 知识图谱与题库 | [cn-math-taxonomy](https://github.com/xiaoyang111222/cn-math-taxonomy) | CC BY-NC 4.0 | 13 学科 4422 知识点 17856 题 |
-| 考公行测/申论 | [gongkao-zhenti-knowledge](https://github.com/36hxqw/gongkao-zhenti-knowledge) | MIT | 行测 7815 + 申论 419 |
+| 考公行测/申论 | [gongkao-zhenti-knowledge](https://github.com/36hxqw/gongkao-zhenti-knowledge) | MIT | 行测 7724 + 申论 417（已清洗 93 道残缺题） |
 | 考研英语 | [structured-kaoyan-english](https://github.com/LIziak112/structured-kaoyan-english) | 试题自由 / 解析 CC BY-NC | 英语一/二 1730 题 |
 | 古诗词 | [chinese-poetry](https://github.com/chinese-poetry/chinese-poetry) | MIT | 诗句接龙 2983 题（水墨唐诗+诗经） |
 
@@ -244,7 +244,7 @@ dsh-examboost-ai/
 │   ├── core.py               # 画像、溯源资料库、防幻觉提示词
 │   ├── index.html            # 前端界面（PWA）
 │   ├── static/               # app.js / style.css / 图标
-│   ├── data_bank/            # 内置题库（考公/考研/古诗词/模拟原创，13270 题）
+│   ├── data_bank/            # 内置题库（考公/考研/古诗词/模拟原创，13177 题）
 │   ├── data_k12/             # K12 知识图谱与题库（17856 题，CC BY-NC）
 │   ├── open_resources.json   # 开源资源导航
 │   ├── sources.json          # 资源中心信息源

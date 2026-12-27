@@ -9,6 +9,8 @@ sys.path.insert(0, str(ROOT / "app"))
 
 import edata
 import epaper
+import ek12
+import ellm
 import eqbank
 
 
@@ -113,3 +115,32 @@ class FacetFilterTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+def server_grade(question, answer):
+    import server
+    return server._grade_answer(question, answer)
+
+
+class ProviderPriorityTests(unittest.TestCase):
+    def test_custom_provider_precedes_builtin_ofm_channels(self):
+        providers = [
+            {"id": "ofm-forward", "available": True, "weight": 1},
+            {"id": "custom", "available": True, "weight": 0},
+            {"id": "kilo", "available": True, "weight": 3},
+        ]
+        self.assertEqual(ellm.pick_default(providers)["id"], "custom")
+
+    def test_relay_still_precedes_custom_when_present(self):
+        providers = [
+            {"id": "relay", "available": True, "weight": -1},
+            {"id": "custom", "available": True, "weight": 0},
+        ]
+        self.assertEqual(ellm.pick_default(providers)["id"], "relay")
+
+
+class AnswerBatchGradingTests(unittest.TestCase):
+    def test_grade_answer_normalizes_choice_letter_and_fill_punctuation(self):
+        choice = {"options": ["A. 甲", "B. 乙"], "answer": "B"}
+        self.assertEqual(server_grade(choice, "b "), ("B", True))
+        fill = {"options": [], "answer": "2/3"}
+        self.assertEqual(server_grade(fill, " 2/3。 "), ("2/3。", True))

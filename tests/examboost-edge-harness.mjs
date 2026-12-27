@@ -195,7 +195,7 @@ function check(name, condition, detail = "") {
 {
   const health = await call("GET", "/api/health", { token: null, origin: null });
   const data = await readJson(health);
-  check("health 200 + version 4.0.1", health.status === 200 && data.ok === true && data.version === "4.0.1" && data.backend === "supabase", JSON.stringify(data));
+  check("health 200 + version 4.0.2", health.status === 200 && data.ok === true && data.version === "4.0.2" && data.backend === "supabase", JSON.stringify(data));
   const badOrigin = await call("GET", "/api/config", { origin: "https://evil.example" });
   check("disallowed origin 403", badOrigin.status === 403);
   const noAuth = await call("GET", "/api/stats", { token: null });
@@ -203,9 +203,9 @@ function check(name, condition, detail = "") {
   const badKey = await call("GET", "/api/stats", { token: "wrong-key" });
   check("protected route rejects wrong key", badKey.status === 401);
   const cfg = await readJson(await call("GET", "/api/config"));
-  check("config version 4.0.1", cfg.version === "4.0.1" && cfg.backend === "supabase" && cfg.k12 === true, JSON.stringify(cfg));
+  check("config version 4.0.2", cfg.version === "4.0.2" && cfg.backend === "supabase" && cfg.k12 === true, JSON.stringify(cfg));
   const status = await readJson(await call("GET", "/api/status"));
-  check("status initialized with bank", status.initialized === true && status.version === "4.0.1" && status.total_questions > 20 && status.builtin_questions === status.total_questions, JSON.stringify(status));
+  check("status initialized with bank", status.initialized === true && status.version === "4.0.2" && status.total_questions > 20 && status.builtin_questions === status.total_questions, JSON.stringify(status));
   const bankStats = await readJson(await call("GET", "/api/bank/stats"));
   check("bank stats", bankStats.builtin > 20 && bankStats.user === 0 && bankStats.total === bankStats.builtin, JSON.stringify(bankStats));
 }
@@ -273,6 +273,9 @@ let mistakeQid = null, mistakeId = null;
   const batch = await call("POST", "/api/answer-batch", { body: { answers: [{ id: q.id, answer: q.answer }, { id: q.id, answer: wrongAnswer }] } });
   const batchData = await readJson(batch);
   check("answer-batch", batch.status === 200 && batchData.ok === true && batchData.recorded === 2 && batchData.stats, JSON.stringify({ ok: batchData.ok, recorded: batchData.recorded, correct: batchData.correct }));
+  const batchBlank = await call("POST", "/api/answer-batch", { body: { answers: [{ id: q.id, answer: "" }, { id: q.id, answer: q.answer }] } });
+  const batchBlankData = await readJson(batchBlank);
+  check("answer-batch skips blanks & returns graded results", batchBlank.status === 200 && batchBlankData.ok === true && batchBlankData.recorded === 1 && batchBlankData.correct === 1 && Array.isArray(batchBlankData.results) && batchBlankData.results.length === 2 && batchBlankData.results[0].correct === null && batchBlankData.results[1].correct === true, JSON.stringify(batchBlankData).slice(0, 300));
 
   // review queue: wrong answers enqueue FSRS cards
   const review = await readJson(await call("GET", "/api/review"));

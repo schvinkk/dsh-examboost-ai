@@ -468,7 +468,8 @@ async function onFileSelected(e) {
 async function extractFileText(file) {
   const name = file.name.toLowerCase();
   if (name.endsWith(".pdf")) return pdfToText(file);
-  if (/\.(docx|doc)$/.test(name)) return docxToText(file);
+  if (name.endsWith(".docx")) return docxToText(file);
+  if (name.endsWith(".doc")) throw new Error("旧版 .doc 格式暂不支持，请另存为 .docx 或 PDF 后再上传");
   if (name.endsWith(".txt") || name.endsWith(".md")) return file.text();
   if (/\.(png|jpg|jpeg|webp)$/.test(name)) return imageToText(file);
   throw new Error("暂不支持该格式，请用 PDF/Word/TXT/图片，或粘贴文字");
@@ -477,7 +478,11 @@ async function loadScript(src) {
   await new Promise((res, rej) => { const s = document.createElement("script"); s.src = src; s.onload = res; s.onerror = rej; document.head.appendChild(s); });
 }
 async function pdfToText(file) {
-  if (!window.pdfjsLib) await loadScript("https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/build/pdf.min.mjs");
+  if (!window.pdfjsLib) await loadScript("https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.min.js");
+  if (!window.pdfjsLib) throw new Error("PDF 解析组件加载失败，请检查网络或直接粘贴文字");
+  if (window.pdfjsLib.GlobalWorkerOptions && !window.pdfjsLib.GlobalWorkerOptions.workerSrc) {
+    window.pdfjsLib.GlobalWorkerOptions.workerSrc = "https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.worker.min.js";
+  }
   const buf = await file.arrayBuffer();
   const pdf = await window.pdfjsLib.getDocument({ data: buf }).promise;
   let out = "";
@@ -681,19 +686,28 @@ window.loadK12Subject = async (code) => {
 window.openK12Detail = async (tid) => {
   const d = await api("/api/k12/topic/" + tid + "?graph=1");
   if (d.error) { toast(d.error); return; }
+  // 知识点详情里 questions 是题目数量；相关题目单独按 topicId 拉取（兼容返回数组的托管版）。
+  let qList = Array.isArray(d.questions) ? d.questions : [];
+  const qTotal = Array.isArray(d.questions) ? d.questions.length : (Number(d.questions) || 0);
+  if (!Array.isArray(d.questions)) {
+    const rq = await api("/api/k12/questions?topicId=" + encodeURIComponent(tid) + "&limit=8");
+    if (Array.isArray(rq.questions)) qList = rq.questions;
+  }
   let chain = (d.prerequisites||[]).map(t=>esc(t.name)).join(" ◀ ");
   let g = "";
   if (d.graph) {
-    const nodes = d.graph.nodes.map(n=>`<li>${esc(n.name)}(${n.grade||""})</li>`).join("");
-    const edges = d.graph.edges.map(e=>`${esc(e.from)}→${esc(e.to)}`).join("； ");
-    g = `<div class="card tight mt4"><h4>图谱子图（${d.graph.nodes.length} 节点 / ${d.graph.edges.length} 边）</h4>
-      <ul>${nodes}</ul><div class="note">先修边：${edges}</div></div>`;
+    const nameOf = {};
+    (d.graph.nodes || []).forEach((n) => { nameOf[n.id] = n.name; });
+    const nodes = (d.graph.nodes || []).map(n=>`<li>${esc(n.name)}${n.grade ? `（${esc(String(n.grade))}年级）` : ""}${n.id === tid ? " · 当前知识点" : ""}</li>`).join("");
+    const edges = (d.graph.edges || []).map(e=>`${esc(nameOf[e.from] || e.from)} → ${esc(nameOf[e.to] || e.to)}${e.strength ? `（${esc(String(e.strength))}）` : ""}`).join("； ");
+    g = `<div class="card tight mt4"><h4>图谱子图（${(d.graph.nodes||[]).length} 节点 / ${(d.graph.edges||[]).length} 边）</h4>
+      <ul>${nodes}</ul><div class="note">先修边：${edges || "无"}</div></div>`;
   }
   let qs = "";
-  for (const q of (d.questions||[]).slice(0, 8)) {
+  for (const q of qList.slice(0, 8)) {
     qs += `<div class="card tight mt4"><div class="qtext">${esc(q.question)}</div>`;
     if (q.options?.length) qs += `<div class="opts">${q.options.map(o=>`<span class="o">${esc(o)}</span>`).join("")}</div>`;
-    qs += `<div class="qsrc">答案：${esc(q.answer)} · ${esc(q.type)}</div></div>`;
+    qs += `<div class="qsrc">答案：${esc(q.answer)} · ${esc(q.type || "")}</div></div>`;
   }
   const qsHtml = qs || '<div class="note">暂无题目</div>';
   const descHtml = d.description ? `<div class="note">${esc(d.description)}</div>` : "";
@@ -702,12 +716,12 @@ window.openK12Detail = async (tid) => {
     ${descHtml}
     <div class="mt4"><b>先修链：</b>${chainHtml}</div>
     ${g}
-    <h4>相关试题（${d.questions?.length||0}）</h4>${qsHtml}
+    <h4>相关试题（${qTotal || qList.length}）</h4>${qsHtml}
     <div class="row mt8"><button class="btn sm" id="btnGenReview">🤖 生成知识点复习</button>
       <button class="btn sm ghost" onclick="closeSheet()">关闭</button></div>
     <div id="reviewOut" class="mt8"></div></div>`);
   const gb = $("btnGenReview");
-  if (gb) gb.onclick = () => genKnowledgeReview("${tid}", d);
+  if (gb) gb.onclick = () => genKnowledgeReview(tid, d);
 };
 window.genKnowledgeReview = async (tid, d) => {
   const out = $("reviewOut");
@@ -739,11 +753,24 @@ async function loadPaper() {
       <button class="btn ghost" id="btnPaperTpl">📄 识别原卷模板</button>
       <button class="btn ghost" id="btnPaperFromTpl">🧬 模板同款出新卷</button>
     </div>
-    <div id="paperResult" class="mt8"></div></div>`;
+    <div id="paperResult" class="mt8"></div>
+    <div id="paperLibrary" class="mt8"></div></div>`;
   $("btnPaperBank").onclick = async () => { openSheet(paperBankSheet(meta)); bindBankGen(); };
   $("btnPaperAI").onclick = async () => { openSheet(paperAISheet()); bindAIGen(); };
   $("btnPaperTpl").onclick = async () => { openSheet(paperTplSheet()); bindTplRecognize(); };
   $("btnPaperFromTpl").onclick = async () => { openSheet(await paperFromTplSheet()); bindFromTplGen(); };
+  loadPaperLibrary();
+}
+async function loadPaperLibrary() {
+  const box = $("paperLibrary"); if (!box) return;
+  const r = await api("/api/papers");
+  if (r && r.error) { box.innerHTML = `<div class="card err">${esc(r.error)}</div>`; return; }
+  const list = (r && r.papers) || [];
+  box.innerHTML = `<div class="card"><h3>🗂 已保存试卷库<span class="sp"></span><span class="tag plain">${list.length} 份</span></h3>` +
+    (list.length ? list.map((p) => `<div class="kv"><div style="min-width:0"><b>${esc(p.title || "未命名试卷")}</b>
+      <div class="note">${esc(p.subject || "")} · ${esc(p.stage || "")} · ${p.questions || 0} 题 · ${p.score || 0} 分 · ${esc(String(p.created || "").slice(0, 16))}</div></div>
+      <button class="btn xs" onclick="printPaper('${esc(p.id)}')">打开打印</button></div>`).join("")
+      : '<div class="note">还没有保存的试卷。用上面任意方式生成并点「保存到试卷库」即可在这里随时打开打印。</div>') + `</div>`;
 }
 function parseBlueprint(text) {
   return String(text||"").split(/[;；\n]/).map(x=>x.trim()).filter(Boolean).map(seg=>{
@@ -835,6 +862,7 @@ function bindAIGen() {
       blueprint: parseBlueprint($("paBp") ? $("paBp").value : "选择题,10,3;填空题,5,4;解答题,4,10"),
     }));
     if (r.error) { $("paOut").innerHTML = `<div class="card err">${esc(r.error)}</div>`; return; }
+    window.__lastGeneratedPaper = r.paper;
     $("paOut").innerHTML = paperResultHtml(r.paper);
   };
 }
@@ -848,13 +876,15 @@ function bindTplRecognize() {
     if (r.error) { $("tplOut").innerHTML = `<div class="card err">${esc(r.error)}</div>`; return; }
     const t = r.template;
     let secs = (t.sections||[]).map(x=>`<div class="card tight mt4"><b>${esc(x.section)}</b> · ${esc(x.type)} · ${x.count} 题 × ${x.score} 分${x.note?` · ${esc(x.note)}`:""}</div>`).join("");
+    window.__lastRecognizedTemplate = t;
     $("tplOut").innerHTML = `<div class="card"><h4>✅ 识别成功</h4>
       <div class="note">时长 ${t.duration||90} 分钟 · 总分 ${t.total_score||0} · 密封线 ${t.layout?.seal_line?"有":"无"} · 答题卡 ${t.layout?.answer_card?"有":"无"}</div>
       ${secs}
-      <div class="row mt8"><button class="btn sm" id="btnTplSave">💾 保存模板</button></div>
-      <input type="hidden" id="tplSavedJson" value='${esc(JSON.stringify(t))}'/></div>`;
+      <div class="row mt8"><button class="btn sm" id="btnTplSave">💾 保存模板</button></div></div>`;
     $("btnTplSave").onclick = async () => {
-      const rr = await api("/api/templates", POST({ template: JSON.parse($("tplSavedJson").value) }));
+      const tpl = window.__lastRecognizedTemplate;
+      if (!tpl) { toast("模板数据已失效，请重新识别"); return; }
+      const rr = await api("/api/templates", POST({ template: tpl }));
       toast(rr.ok ? "模板已保存，去「模板同款出新卷」使用" : (rr.error||"保存失败"));
     };
   };
@@ -875,6 +905,7 @@ function bindFromTplGen() {
       id: tid, source: $("ftSource").value, subject: $("ftSubject").value, stage: $("ftStage").value,
     }));
     if (r.error && !r.paper) { $("ftOut").innerHTML = `<div class="card err">${esc(r.error)}</div>`; return; }
+    window.__lastGeneratedPaper = r.paper;
     $("ftOut").innerHTML = paperResultHtml(r.paper);
   };
 }
@@ -961,14 +992,34 @@ window.printPaper = async (pid) => {
       return;
     }
   }
-  window.open(API_BASE + "/api/paper/" + encodeURIComponent(pid) + "?render=1", "_blank");
+  const printWindow = window.open("", "_blank");
+  if (!printWindow) { toast("请允许弹出窗口后重试"); return; }
+  printWindow.document.write("<p>正在加载试卷…</p>");
+  try {
+    const response = await fetch(API_BASE + "/api/paper/" + encodeURIComponent(pid) + "?render=1", {
+      cache: "no-store", headers: { "X-EB-Device": EB_DEVICE },
+    });
+    if (!response.ok) {
+      printWindow.close();
+      toast(response.status === 404 ? "试卷不存在或已被删除" : "试卷打开失败：" + response.status);
+      return;
+    }
+    const html = await response.text();
+    printWindow.document.open();
+    printWindow.document.write(html);
+    printWindow.document.close();
+  } catch (error) {
+    printWindow.close();
+    toast("试卷打开失败：" + (error?.message || "网络错误"));
+  }
 };
 
 window.savePaper = async (pid) => {
   const paper = window.__lastGeneratedPaper;
   if (!paper || paper.id !== pid) { toast("当前试卷已失效，请重新生成"); return; }
   const r = await api("/api/papers", POST({ paper }));
-  toast(r.ok ? "试卷已保存" : (r.error || "保存失败"));
+  toast(r.ok ? "试卷已保存，可在试卷库随时打开" : (r.error || "保存失败"));
+  if (r.ok) loadPaperLibrary();
 };
 let metaCache = null;
 api("/api/k12/meta").then(r=>{ metaCache = r; });
@@ -1115,24 +1166,29 @@ window.exportReportCard = () => {
 /* ============ 插件市场 ============ */
 async function loadMarket() {
   const r = await api("/api/market");
+  window.__marketPlugins = r.plugins || [];
   let html = `<div class="card"><h3>🧩 插件市场</h3>
   <p class="note">小白友好：点击「安装」按分步指引把能力投喂到 ExamBoost / DSH / 技能中。</p>
   <div class="grid c2" id="marketList"></div></div>`;
   $("v-market").innerHTML = html;
   const box = $("marketList");
-  for (const pl of r.plugins||[]) {
-    box.innerHTML += `<div class="card tight mt4"><div style="font-weight:600">${esc(pl.name)}</div>
+  for (const pl of window.__marketPlugins) {
+    box.innerHTML += `<div class="card tight mt4"><div style="font-weight:600">${esc(pl.name)}${pl.installed ? ' <span class="tag ok">已安装</span>' : ""}</div>
       <div class="note">${esc(pl.desc)}</div>
-      <div class="row mt4"><button class="btn sm sec" onclick="installMarket('${pl.id}')">安装</button>
-      <button class="btn sm ghost" onclick="viewMarketDetail('${pl.id}')">查看</button></div></div>`;
+      <div class="row mt4"><button class="btn sm sec" onclick="installMarket('${esc(pl.id)}')">安装</button>
+      <button class="btn sm ghost" onclick="viewMarketDetail('${esc(pl.id)}')">查看</button></div></div>`;
   }
 };
-window.installMarket = (id) => { toast("安装指引：查看详情页按步骤操作"); viewMarketDetail(id); };
+window.installMarket = (id) => { toast("安装指引：按步骤操作即可启用"); viewMarketDetail(id); };
 window.viewMarketDetail = (id) => {
-  const r = (metaCache||{});
-  openSheet(`<div class="card"><h3>插件详情：${esc(id)}</h3>
-    <div class="note">免费模型插件：在设置页填入大模型 API Base URL 与 Key 即可启用。</div>
-    <div class="mt4">步骤：1) 获取免费 Key（如 Kilo 网关无需 Key）；2) 设置→模型→填写 Base URL/Key；3) 测试连接；4) 返回首页使用 AI 助手。</div>
+  const pl = (window.__marketPlugins || []).find((x) => x.id === id);
+  if (!pl) { openSheet(`<div class="card"><h3>插件不存在</h3><div class="row mt8"><button class="btn sm" onclick="closeSheet()">关闭</button></div></div>`); return; }
+  const cat = { model: "模型接入", resource: "学习资源", tool: "效率工具", data: "知识数据" }[pl.category] || "插件";
+  const steps = (pl.steps || []).map((st, i) => `<div class="kv"><div>${i + 1}. ${esc(st)}</div></div>`).join("");
+  openSheet(`<div class="card"><h3>${esc(pl.name)}</h3>
+    <div class="row mt4"><span class="tag plain">${esc(cat)}</span>${pl.installed ? '<span class="tag ok">已安装</span>' : '<span class="tag">未安装</span>'}</div>
+    <div class="note mt8">${esc(pl.desc || "")}</div>
+    <h4 class="mt8">启用步骤</h4>${steps || '<div class="note">暂无步骤说明</div>'}
     <div class="row mt8"><button class="btn sm" onclick="closeSheet()">关闭</button></div></div>`);
 };
 
@@ -1595,16 +1651,32 @@ async function submitExam(auto) {
   clearInterval(exam.timer);
   const payload = exam.list.map((q) => ({ id: q.id, answer: exam.answers[q.id] || "" }));
   const d = await api("/api/answer-batch", POST({ answers: payload }));
-  const right = exam.list.filter((q) => exam.answers[q.id] === q.answer).length;
+  if (!d || d.error) {
+    exam.submitted = false;
+    if (exam.remaining !== undefined) { /* timer already stopped; user can still retry submission */ }
+    toast((d && d.error) || "交卷失败，请检查本地服务后重试");
+    return;
+  }
+  const gradedMap = new Map((d.results || []).map((r) => [r.id, r.correct]));
+  const okOf = (q) => {
+    const a = exam.answers[q.id];
+    if (!a) return null;
+    if (gradedMap.has(q.id)) return gradedMap.get(q.id) === true;
+    return String(a).trim().toUpperCase() === String(q.answer || "").trim().toUpperCase();
+  };
+  const right = gradedMap.size ? (Number.isFinite(d.correct) ? d.correct : exam.list.filter((q) => okOf(q) === true).length)
+    : exam.list.filter((q) => okOf(q) === true).length;
   const blank = exam.list.filter((q) => !exam.answers[q.id]).length;
   const detail = exam.list.map((q, i) => {
     const a = exam.answers[q.id];
-    const ok = a === q.answer;
-    return `<div class="item"><div class="row"><span class="tag ${ok ? "ok" : "err"}">${i + 1} ${ok ? "✓" : "✗"}</span>
+    const ok = okOf(q);
+    const tagCls = ok === null ? "plain" : (ok ? "ok" : "err");
+    const tagTxt = ok === null ? "未答" : (ok ? "✓" : "✗");
+    return `<div class="item"><div class="row"><span class="tag ${tagCls}">${i + 1} ${tagTxt}</span>
       <span class="note">${esc(q.subject || "")} ${esc(q.knowledge || "")}</span></div>
       <div class="q" style="margin-top:7px">${esc(q.question)}</div>
-      <div class="meta">你的答案：${a || "未作答"} · 正确：${esc(q.answer)}</div>
-      ${q.explanation ? `<div class="expl ${ok ? "ok" : "err"}" style="margin-top:8px">${esc(q.explanation)}</div>` : ""}</div>`;
+      <div class="meta">你的答案：${esc(a || "未作答")} · 正确：${esc(q.answer)}</div>
+      ${q.explanation ? `<div class="expl ${ok === null ? "" : (ok ? "ok" : "err")}" style="margin-top:8px">${esc(q.explanation)}</div>` : ""}</div>`;
   }).join("");
   $("examArea").innerHTML = `
     <div class="card hero"><h3 style="color:#fff">${auto ? "⏰ 时间到，已自动交卷" : "📝 交卷完成"}</h3>
@@ -1960,8 +2032,8 @@ function renderSources() {
   }).join("");
 }
 window.delSource = async (id) => {
-  await api("/api/sources", POST({ action: "delete", id }));
-  await api("/api/sources/delete", POST({ id }));
+  const d = await api("/api/sources/delete", POST({ id }));
+  toast(d && d.error ? d.error : "已删除信息源");
   loadSources();
 };
 function addSourceSheet() {
@@ -2023,6 +2095,9 @@ window.delFav = async (id) => {
 
 /* ---------------- 设置 ---------------- */
 async function loadSettings() {
+  if ($("providerList") && !$("providerList").children.length) {
+    $("providerList").innerHTML = '<div class="note">正在检测可用模型通道…</div>';
+  }
   const [cfg, prov] = await Promise.all([api("/api/ai/config"), api("/api/ai/providers")]);
   providersCache = prov.providers || [];
   window.__activeId = cfg.active ? cfg.active.id : "";
@@ -2076,7 +2151,12 @@ async function viewMyBank() {
 }
 window.delQuestion = async (id) => {
   const d = await api("/api/question/" + encodeURIComponent(id), { method: "DELETE" });
-  if (d.ok) { toast("已删除"); viewMyBank(); } else toast(d.error || "删除失败");
+  if (d.ok) {
+    toast("已删除");
+    await viewMyBank();
+    const bank = await api("/api/bank/stats");
+    if ($("myBankCount") && bank && !bank.error) $("myBankCount").textContent = bank.user;
+  } else toast(d.error || "删除失败");
 };
 async function clearMyBank() {
   if (!confirm("确定清空自己导入的所有题目？错题与统计不受影响。")) return;
@@ -2088,7 +2168,7 @@ async function clearMyBank() {
 }
 function about() {
   openSheet(`<h3>ℹ️ 关于 ExamBoost</h3>
-    <p class="note">综合备考学习引擎 v4.0.1 · MIT 开源</p>
+    <p class="note">综合备考学习引擎 v4.0.2 · MIT 开源</p>
     <div class="mt8">
       <div class="kv"><span>形态</span><b>独立软件 + Skill + dsh-go 原生插件</b></div>
       <div class="kv"><span>数据</span><b>按主站账号隔离，持久化到 Supabase</b></div>
