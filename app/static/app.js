@@ -2239,6 +2239,8 @@ if (window.parent !== window) {
     embedObserver.observe(document.body, { childList: true, subtree: true, characterData: true });
   }
   scheduleEmbedHeight();
+  // 告诉父页子应用已就绪，父页据此贴平登录态与高度
+  try { window.parent.postMessage({ type: "seam-ready" }, location.origin); } catch (_) {}
 }
 
 /* ---------------- 启动 ---------------- */
