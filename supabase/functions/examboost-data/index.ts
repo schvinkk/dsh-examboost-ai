@@ -469,6 +469,11 @@ const json = (body: unknown, status = 200, origin = "") =>
     "content-type": "application/json; charset=utf-8", "cache-control": "no-store",
     ...(origin ? { "access-control-allow-origin": origin, vary: "Origin" } : {}),
   }});
+function safePathId(route: string): string {
+  const raw = route.split("/").pop() || "";
+  try { return decodeURIComponent(raw); } catch { return raw; }
+}
+
 Deno.serve(async (req: Request) => {
   const requestOrigin = req.headers.get("origin") ?? "";
   if (requestOrigin && !ALLOWED_ORIGINS.has(requestOrigin)) return json({ error: "origin_not_allowed" }, 403);
@@ -489,7 +494,7 @@ Deno.serve(async (req: Request) => {
   // Public, non-sensitive health probe. User data routes still require the main-site account key.
   if (req.method === "GET" && route === "/api/health") {
     const configured = Boolean(supabaseUrl && serviceKey);
-    return json({ ok: configured, app: "ExamBoost", version: "1.0.0", backend: "supabase",
+    return json({ ok: configured, app: "ExamBoost", version: "4.0.1", backend: "supabase",
       time: new Date().toISOString() }, configured ? 200 : 503, origin);
   }
 
@@ -506,7 +511,7 @@ Deno.serve(async (req: Request) => {
   if (req.method === "GET" && route) {
     try {
       if (route === "/api/config") {
-        return json({ api_base: "", version: "1.0.0", backend: "supabase", k12: true, k12_version: "v2026.12.11" }, 200, origin);
+        return json({ api_base: "", version: "4.0.1", backend: "supabase", k12: true, k12_version: "v2026.12.11" }, 200, origin);
       }
       if (route === "/api/export") {
         const names = [...DATASETS].sort();
@@ -538,7 +543,7 @@ Deno.serve(async (req: Request) => {
         ]);
         const mine = await loadUserQuestions(supabaseUrl, serviceKey, accountId);
         return json({
-          initialized: true, version: "1.0.0", backend: "supabase", total_questions: allQuestions.length,
+          initialized: true, version: "4.0.1", backend: "supabase", total_questions: allQuestions.length,
           builtin_questions: Math.max(0, allQuestions.length - mine.length),
           user_questions: mine.length,
           total_mistakes: Array.isArray(mistakes) ? mistakes.length : 0,
@@ -625,7 +630,7 @@ Deno.serve(async (req: Request) => {
         return json({ materials: brief, total: brief.length }, 200, origin);
       }
       if (route.startsWith("/api/material/")) {
-        const id = route.split("/").pop() || "";
+        const id = safePathId(route);
         const materials = await readUserDataset(supabaseUrl, serviceKey, accountId, "materials", []);
         const item = (Array.isArray(materials) ? materials : []).find((material) => material.id === id);
         return item ? json(item, 200, origin) : json({ error: "资料不存在" }, 404, origin);
@@ -683,7 +688,7 @@ Deno.serve(async (req: Request) => {
           stage: stageValue, subject: subjectValue }, 200, origin);
       }
       if (route.startsWith("/api/paper/")) {
-        const id = route.split("/").pop() || "";
+        const id = safePathId(route);
         const papers = await readUserDataset(supabaseUrl, serviceKey, accountId, "papers", []);
         const paper = (Array.isArray(papers) ? papers : []).find((item) => item.id === id);
         if (!paper) return json({ error: "试卷不存在" }, 404, origin);
@@ -711,7 +716,7 @@ Deno.serve(async (req: Request) => {
             }), 200, origin);
           }
           if (route.startsWith("/api/k12/topic/")) {
-            const tid = route.split("/").pop() || "";
+            const tid = safePathId(route);
             const detail: any = k12TopicDetail(tid, context.topicsById, context.deps, context.rdeps, context.qindex);
             if (!detail) return json({ error: "知识点不存在" }, 404, origin);
             if (url.searchParams.get("graph")) {
@@ -722,7 +727,7 @@ Deno.serve(async (req: Request) => {
             return json(detail, 200, origin);
           }
           if (route.startsWith("/api/k12/diagnose/")) {
-            const tid = route.split("/").pop() || "";
+            const tid = safePathId(route);
             const pack = k12DiagnosePack(tid, context.topicsById, context.deps, context.rdeps, context.qindex, context.questionIndex);
             return pack ? json(pack, 200, origin) : json({ error: "知识点不存在" }, 404, origin);
           }
@@ -806,7 +811,7 @@ Deno.serve(async (req: Request) => {
         return json({ questions: picked, total: picked.length, matched: pool.length }, 200, origin);
       }
       if (route.startsWith("/api/question/")) {
-        const qid = route.split("/").pop() || "";
+        const qid = safePathId(route);
         const item = await getQuestionById(qid, supabaseUrl, serviceKey, accountId);
         return item ? json(item, 200, origin) : json({ error: "题目不存在" }, 404, origin);
       }
@@ -864,7 +869,7 @@ Deno.serve(async (req: Request) => {
   if (req.method === "DELETE" && route) {
     try {
       if (route.startsWith("/api/material/")) {
-        const id = route.split("/").pop() || "";
+        const id = safePathId(route);
         const materials = await readUserDataset(supabaseUrl, serviceKey, accountId, "materials", []);
         const list = Array.isArray(materials) ? materials : [];
         const remaining = list.filter((item) => item.id !== id);
@@ -872,7 +877,7 @@ Deno.serve(async (req: Request) => {
         return json({ ok: true, deleted: list.length - remaining.length }, 200, origin);
       }
       if (route.startsWith("/api/question/")) {
-        const id = route.split("/").pop() || "";
+        const id = safePathId(route);
         const [custom, ai] = await Promise.all([
           readUserDataset(supabaseUrl, serviceKey, accountId, "questions_custom", []),
           readUserDataset(supabaseUrl, serviceKey, accountId, "questions_ai", []),
@@ -888,7 +893,7 @@ Deno.serve(async (req: Request) => {
         return json({ ok: true, deleted }, deleted ? 200 : 404, origin);
       }
       if (route.startsWith("/api/notes/")) {
-        const id = route.split("/").pop() || "";
+        const id = safePathId(route);
         const notes = await readUserDataset(supabaseUrl, serviceKey, accountId, "notes", []);
         const list = Array.isArray(notes) ? notes : [];
         const remaining = list.filter((item) => item.id !== id);
@@ -1073,7 +1078,7 @@ Deno.serve(async (req: Request) => {
         return json({ error: "资料 ID 缺失" }, 400, origin);
       }
       if (route.startsWith("/api/material/") && route.endsWith("/generate")) {
-        const materialId = route.slice("/api/material/".length, -"/generate".length);
+        const materialId = safePathId(route.slice("/api/material/".length, -"/generate".length));
         const materials = await readUserDataset(supabaseUrl, serviceKey, accountId, "materials", []);
         const material = (Array.isArray(materials) ? materials : []).find((item) => item.id === materialId);
         if (!material) return json({ error: "资料不存在，请先导入" }, 404, origin);

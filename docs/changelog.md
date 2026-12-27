@@ -1,5 +1,16 @@
 # 更新日志（Changelog）
 
+## v4.0.1 (2026-12-28) — 托管形态对齐与中文题目 ID 修复
+
+**修复**
+- 修复托管版（Supabase Edge Function `examboost-data`）的一个真实 404 问题：当题目/资料 ID 含中文或特殊字符，经 `/examboost-data/data?route=/api/question/<encodeURIComponent(id)>` 等路径参数传入时，Edge Function 未对最后一段做 URL 解码，导致题目详情、资料详情、组卷、K12 诊断、错题/笔记删除等接口返回 404。新增统一 `safePathId()` 解码并容错非法转义，替换全部路径参数解析点。
+- 托管版 `/api/health`、`/api/config`、`/api/status` 版本号从旧的 `1.0.0` 对齐为 `4.0.1`，与本地服务、前端页脚、DSH 插件与 Skill 元数据一致。
+
+**测试**
+- 新增 `tests/examboost-edge-harness.mjs`：Node 22.6+ 直接加载 Edge Function，使用仓库真实内置题库 / K12 / 来源数据切片与内存 PostgREST/RPC/AI 网关 mock，覆盖 65 项托管契约断言（健康检查、题库与 facets、组卷蓝图与组装、中文 ID 题目详情、答题判分与错题、复习、笔记、打卡、学习报告、资料、AI 配置、备份导出/导入与篡改拒绝、离线题库、来源中心等）。
+- 新增 `tests/test_hosted_edge_contract.py`：前端全部字面 API 路径在 Edge 中存在、版本号一致、v4 关键路由与 domain/ai 模块依赖检查、并调度 Node 契约 harness。
+- 全量 Python 23 项、JS domain 30 项测试通过。
+
 ## v4.0.0 (2026-12-27) — 深度优化重做
 
 这次不是小修小补，而是把「从能用到好用」的整条学习链路重做了一遍，对标主流备考 App：
