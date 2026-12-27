@@ -451,3 +451,48 @@ body.embed-mode .hl-card, body.embed-mode .hero-card {
 }
 body.embed-mode .hl-card { border-color: transparent; }
 body.embed-mode .hl-card:active { border-color: var(--p); }
+
+/* ============ v4.0 新组件：进度条 / 答题卡 / 图表 / 成就墙 / 每日一练 ============ */
+.qprog { height: 6px; border-radius: 999px; background: var(--bd); overflow: hidden; margin-bottom: 10px; }
+.qprog > i { display: block; height: 100%; border-radius: 999px; background: linear-gradient(90deg, var(--p), var(--p2)); transition: width .25s ease; }
+
+.qcard-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(38px, 1fr)); gap: 6px; margin-top: 14px; }
+.qcard { border: 1px solid var(--bd); background: var(--card); color: var(--mu); border-radius: 9px; height: 36px; font-size: 13px; font-weight: 700; cursor: pointer; transition: transform .08s ease, border-color .15s; }
+.qcard:active { transform: scale(.95); }
+.qcard.cur { border-color: var(--p); color: var(--p); box-shadow: 0 0 0 2px var(--p-soft); }
+.qcard.ok { background: var(--ok-bg); border-color: var(--ok); color: var(--ok); }
+.qcard.err { background: var(--err-bg); border-color: var(--err); color: var(--err); }
+.qcard.cur.ok { box-shadow: 0 0 0 2px var(--ok-bg); }
+.qcard.cur.err { box-shadow: 0 0 0 2px var(--err-bg); }
+
+.daily-card { border: 1px solid transparent; background: linear-gradient(135deg, rgba(245, 158, 11, .12), var(--card) 60%); }
+.daily-card:hover { border-color: rgba(245, 158, 11, .45); }
+
+.chart-wrap { width: 100%; overflow: hidden; }
+.chart-svg { width: 100%; height: auto; display: block; }
+.hbar { margin: 8px 0; }
+.hbar .row { margin-bottom: 4px; font-size: 13px; }
+.hbar-track { height: 8px; border-radius: 999px; background: var(--bd); overflow: hidden; }
+.hbar-track > i { display: block; height: 100%; border-radius: 999px; background: var(--p); transition: width .3s ease; }
+.hbar-track > i.ok { background: var(--ok); }
+.hbar-track > i.warn { background: var(--warn); }
+.hbar-track > i.err { background: var(--err); }
+
+.ach-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 8px; margin-top: 8px; }
+.ach { border: 1px solid var(--bd); border-radius: var(--r-sm); padding: 10px 10px 8px; background: var(--card); opacity: .55; filter: grayscale(.6); text-align: center; }
+.ach.ok { opacity: 1; filter: none; border-color: var(--ok); background: linear-gradient(160deg, var(--ok-bg), var(--card)); }
+.ach-i { font-size: 24px; line-height: 1.2; }
+.ach-n { font-weight: 700; font-size: 13px; margin-top: 2px; }
+.ach-d { font-size: 11px; color: var(--mu); margin: 2px 0 6px; line-height: 1.4; }
+.ach .qprog { margin-bottom: 0; height: 4px; }
+
+/* 组卷蓝图行 */
+.pb-row .inp { padding: 7px 8px; font-size: 13px; }
+.pb-row-del { flex: 0 0 auto; }
+input[type="number"].inp { text-align: center; }
+
+/* 小屏：图表 / 成就 */
+@media (max-width: 480px) {
+  .ach-grid { grid-template-columns: repeat(2, 1fr); }
+  .qcard-grid { grid-template-columns: repeat(auto-fill, minmax(34px, 1fr)); }
+}

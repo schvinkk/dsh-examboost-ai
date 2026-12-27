@@ -6,7 +6,8 @@ import {
   reviewSummary, SEED_QUESTIONS, STAGES, EXAM_GOALS, updateKnowledge, fsrsReview, findSensitiveDataKeys,
   K12_SUBJECTS, k12Meta, k12Topics, k12TopicDetail, k12PrereqChain, k12Subgraph,
   k12FilterQuestions, k12Search, k12DiagnosePack, k12ConvertQuestion,
-  normalizePaperBlueprint, assemblePaperFromBank, paperBrief, renderPaperHtml,
+  normalizePaperBlueprint, assemblePaperFromBank, suggestPaperBlueprint, paperBrief, renderPaperHtml,
+  updateMistake,
   parsePaperTemplate, blueprintFromTemplate, splitMaterialPassages, makeMaterial,
   buildLearningReport, OFFICIAL_SOURCES, RESOURCE_SEARCH, recommendedOfficialSources,
   makeSource, mutatePanFavorites, marketPayload,
@@ -671,6 +672,16 @@ Deno.serve(async (req: Request) => {
         const list = Array.isArray(templates) ? templates : [];
         return json({ templates: list.slice().reverse(), total: list.length }, 200, origin);
       }
+      if (route === "/api/paper/blueprint") {
+        const stageValue = url.searchParams.get("stage") || "";
+        const subjectValue = url.searchParams.get("subject") || "";
+        const [builtin, userQuestions] = await Promise.all([
+          loadBuiltinQuestions(), loadUserQuestions(supabaseUrl, serviceKey, accountId),
+        ]);
+        const pool = queryQuestions(builtin, userQuestions, { stage: stageValue, subject: subjectValue });
+        return json({ blueprint: suggestPaperBlueprint(pool), pool_size: pool.length,
+          stage: stageValue, subject: subjectValue }, 200, origin);
+      }
       if (route.startsWith("/api/paper/")) {
         const id = route.split("/").pop() || "";
         const papers = await readUserDataset(supabaseUrl, serviceKey, accountId, "papers", []);
@@ -748,7 +759,11 @@ Deno.serve(async (req: Request) => {
         const [builtin, userQuestions] = await Promise.all([
           loadBuiltinQuestions(), loadUserQuestions(supabaseUrl, serviceKey, accountId),
         ]);
-        return json(questionFacets([...builtin, ...userQuestions]), 200, origin);
+        const facets = questionFacets([...builtin, ...userQuestions], {
+          stage: url.searchParams.get("stage") || "",
+          subject: url.searchParams.get("subject") || "",
+        });
+        return json(facets, 200, origin);
       }
       if (route === "/api/questions") {
         const [builtin, userQuestions] = await Promise.all([
@@ -1395,6 +1410,10 @@ Deno.serve(async (req: Request) => {
         let pool = await loadAllExamQuestions(supabaseUrl, serviceKey, accountId);
         if (subject) pool = pool.filter((question) => question.subject === subject);
         if (stage) pool = pool.filter((question) => question.stage === stage);
+        const knowledgeFilter = String(body.knowledge || "").trim();
+        const difficultyFilter = Math.max(0, Math.min(3, Number.parseInt(String(body.difficulty || 0), 10) || 0));
+        if (knowledgeFilter) pool = pool.filter((question) => String(question.knowledge || "").includes(knowledgeFilter));
+        if (difficultyFilter) pool = pool.filter((question) => Number(question.difficulty || 0) === difficultyFilter);
         const seed = typeof body.seed === "string" || typeof body.seed === "number" ? body.seed : null;
         const assembled = assemblePaperFromBank(blueprint, pool, seed as null);
         const meta = {
@@ -1567,6 +1586,18 @@ Deno.serve(async (req: Request) => {
           readUserDataset(supabaseUrl, serviceKey, accountId, "cards", []),
         ]);
         return json({ ok: true, stats: buildStats(stats || {}, knowledge || {}, mistakes, cards || []) }, 200, origin);
+      }
+      if (route === "/api/mistakes/update") {
+        const current = await readUserDataset(supabaseUrl, serviceKey, accountId, "mistakes", []);
+        const result = updateMistake(Array.isArray(current) ? current : [], body);
+        if (result.error) return json({ error: result.error }, result.error === "错题不存在" ? 404 : 400, origin);
+        await writeUserDataset(supabaseUrl, serviceKey, accountId, "mistakes", result.mistakes);
+        const [stats, knowledge, cards] = await Promise.all([
+          readUserDataset(supabaseUrl, serviceKey, accountId, "stats", {}),
+          readUserDataset(supabaseUrl, serviceKey, accountId, "knowledge", {}),
+          readUserDataset(supabaseUrl, serviceKey, accountId, "cards", []),
+        ]);
+        return json({ ok: true, mistake: result.item, stats: buildStats(stats || {}, knowledge || {}, result.mistakes, cards || []) }, 200, origin);
       }
       if (route === "/api/mistakes/delete") {
         const current = await readUserDataset(supabaseUrl, serviceKey, accountId, "mistakes", []);

@@ -1,10 +1,10 @@
 {
   "name": "local-examboost",
-  "version": "3.2.0",
+  "version": "4.0.0",
   "private": true,
   "type": "module",
   "main": "lib/index.js",
-  "description": "ExamBoost 综合备考 v2：画像引导/三级溯源/FSRS-5/资料中枢——读独立软件同一份数据，dsh 原生深度优化",
+  "description": "ExamBoost 综合备考 v4：画像引导/三级溯源/FSRS-5/资料中枢/每日一练/智能组卷——读独立软件同一份数据，dsh 原生深度优化",
   "license": "MIT",
   "dsh": {
     "bundle": {

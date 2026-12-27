@@ -114,7 +114,7 @@ const SUPABASE_DATA_ROUTES = new Set([
   "/api/papers", "/api/templates", "/api/paper/assemble", "/api/paper/render",
   "/api/paper/from-template", "/api/paper/recognize-template", "/api/templates/delete",
   "/api/answer", "/api/answer-batch",
-  "/api/mistakes", "/api/mistakes/clear", "/api/mistakes/delete",
+  "/api/mistakes", "/api/mistakes/clear", "/api/mistakes/delete", "/api/mistakes/update",
   "/api/review", "/api/review/submit", "/api/knowledge", "/api/plan", "/api/stats",
   "/api/checkin", "/api/notes", "/api/notes/delete", "/api/profile", "/api/reset",
   "/api/fsrs/status",
@@ -211,6 +211,8 @@ const VIEWS = {
   home: { label: "🏠 首页" },
   gen: { label: "📥 学" },
   practice: { label: "✏️ 刷题" },
+  daily: { label: "📅 每日一练" },
+  favorites: { label: "⭐ 收藏夹" },
   exam: { label: "📝 模考" },
   mistakes: { label: "📕 错题本" },
   review: { label: "⏰ 复习" },
@@ -227,7 +229,7 @@ const VIEWS = {
 };
 // 一级入口映射：次级视图归属到哪个底部 tab
 const PRIMARY_OF = {
-  home: "home", gen: "gen", practice: "practice", exam: "practice",
+  home: "home", gen: "gen", practice: "practice", daily: "practice", favorites: "practice", exam: "practice",
   mistakes: "practice", review: "practice", plan: "practice", ai: "practice",
   sources: "sources", k12search: "sources", k12graph: "sources", paper: "sources", market: "sources",
   grade: "practice", report: "practice", settings: "settings",
@@ -255,7 +257,8 @@ function go(view) {
   });
   renderTabs();
   const loaders = {
-    home: loadHome, practice: loadPracticeInit, exam: () => {}, mistakes: loadMistakes,
+    home: loadHome, practice: loadPracticeInit, daily: loadDaily, favorites: loadFavorites,
+    exam: () => {}, mistakes: loadMistakes,
     review: loadReview, plan: loadPlan, ai: loadAiInit, gen: loadGen,
     sources: loadHub, k12search: loadK12Search, k12graph: loadK12Graph,
     paper: loadPaper, market: loadMarket, grade: loadGrade, report: loadReport,
@@ -384,6 +387,7 @@ async function loadHome() {
   $("homeStats").innerHTML = st.map((x) =>
     `<div class="stat"><div class="n ${x.c}">${x.n}</div><div class="l">${x.l}</div></div>`).join("");
   window._homeStats = { s, rev };
+  renderHomeDaily();
   loadHomeAdvice();
 }
 function renderHomeRecommend(prof) {
@@ -747,18 +751,78 @@ function parseBlueprint(text) {
     return { type: (p[0]||"选择题").trim(), count: parseInt(p[1])||5, score: parseInt(p[2])||3 };
   });
 }
+async function pbLoadFacets() {
+  const stage = $("pbStage").value, subject = $("pbSubject").value;
+  const qs = new URLSearchParams();
+  if (stage) qs.set("stage", stage);
+  if (subject) qs.set("subject", subject);
+  const suffix = qs.toString() ? "?" + qs.toString() : "";
+  const [f, bp] = await Promise.all([
+    api("/api/facets" + suffix),
+    api("/api/paper/blueprint" + suffix),
+  ]);
+  window.__pbTypes = f.types || {};
+  $("pbPoolNote").textContent = `当前题库 ${f.total || 0} 题，可选题型 ${Object.keys(f.types || {}).length} 类。`;
+  renderPbRows((bp && bp.blueprint) || []);
+}
+function renderPbRows(rows) {
+  const types = window.__pbTypes || {};
+  const typeNames = Object.keys(types).sort((a, b) => (types[b] || 0) - (types[a] || 0));
+  const box = $("pbBpRows");
+  box.innerHTML = rows.map((r, i) => `
+    <div class="row mt4 pb-row" data-i="${i}" style="flex-wrap:wrap;row-gap:4px">
+      <select class="pb-row-type inp" style="flex:2;min-width:130px">${typeNames.map((t) => `<option ${t === r.type ? "selected" : ""} value="${esc(t)}">${esc(t)}（${types[t]}）</option>`).join("")}</select>
+      <input class="pb-row-count inp" type="number" min="1" max="40" value="${r.count || 5}" style="flex:0 0 66px" title="题量">
+      <input class="pb-row-score inp" type="number" min="1" max="60" value="${r.score || 3}" style="flex:0 0 66px" title="每题分值">
+      <button class="btn xs ghost pb-row-del" title="删除这一大题">✕</button>
+    </div>`).join("") + `<div class="note mt4">每行：题型 · 题量 · 每题分值</div>`;
+  box.querySelectorAll(".pb-row-del").forEach((b) => (b.onclick = () => b.closest(".pb-row").remove()));
+}
+function readPbRows() {
+  const rows = [];
+  document.querySelectorAll("#pbBpRows .pb-row").forEach((el) => {
+    rows.push({
+      type: el.querySelector(".pb-row-type").value,
+      count: parseInt(el.querySelector(".pb-row-count").value) || 5,
+      score: parseInt(el.querySelector(".pb-row-score").value) || 3,
+    });
+  });
+  return rows;
+}
 function bindBankGen() {
   const btn = $("btnPbGen"); if (!btn) return;
+  (async () => {
+    const f = await api("/api/facets");
+    const stages = Object.keys(f.stages || {}).sort((a, b) => (f.stages[b] || 0) - (f.stages[a] || 0));
+    $("pbStage").innerHTML = `<option value="">全部</option>` + stages.map((x) => `<option value="${esc(x)}">${esc(x)}（${f.stages[x]}）</option>`).join("");
+    const fillSubs = () => {
+      const st = $("pbStage").value;
+      const subs = Object.keys(f.subjects || {}).filter((k) => !st || k.startsWith(st + "/")).map((k) => k.split("/").slice(1).join("/"));
+      $("pbSubject").innerHTML = `<option value="">全部</option>` + subs.map((x) => `<option value="${esc(x)}">${esc(x)}</option>`).join("");
+    };
+    fillSubs();
+    $("pbStage").onchange = () => { fillSubs(); pbLoadFacets(); };
+    $("pbSubject").onchange = () => pbLoadFacets();
+    $("btnPbSuggest").onclick = () => pbLoadFacets();
+    $("btnPbAddRow").onclick = () => {
+      const types = window.__pbTypes || {};
+      const t = Object.keys(types)[0] || "选择题";
+      const cur = readPbRows(); cur.push({ type: t, count: 5, score: 3 }); renderPbRows(cur);
+    };
+    await pbLoadFacets();
+  })();
   btn.onclick = async () => {
-    const bp = parseBlueprint($("pbBp").value);
-    if (!bp.length) { toast("蓝图格式：题型,数量,分值;…"); return; }
-    $("pbOut").innerHTML = `<div class="card">组卷中…</div>`;
+    const bp = readPbRows();
+    if (!bp.length) { toast("至少保留一个大题"); return; }
+    $("pbOut").innerHTML = `<div class="card"><span class="spin"></span> 组卷中…</div>`;
     const r = await api("/api/paper/assemble", POST({
-      title: "题库抽取试卷", subject: $("pbSubject").value, stage: $("pbStage").value,
-      blueprint: bp,
+      title: $("pbTitle").value.trim() || "题库抽取模拟卷",
+      subject: $("pbSubject").value, stage: $("pbStage").value, blueprint: bp,
     }));
     if (r.error && !r.paper) { $("pbOut").innerHTML = `<div class="card err">${esc(r.error)}</div>`; return; }
-    $("pbOut").innerHTML = paperResultHtml(r.paper) + (r.missing?.length?`<div class="note">题库不足，缺 ${esc(JSON.stringify(r.missing))}，可改用 AI 生成</div>`:"");
+    window.__lastGeneratedPaper = r.paper;
+    $("pbOut").innerHTML = paperResultHtml(r.paper) + (r.missing && r.missing.length
+      ? `<div class="note mt8">题库里这类题不够：${r.missing.map((m) => `${esc(m.type)} 缺 ${m.need} 题`).join("、")}。可减少题量，或改用「AI 生成试卷」补齐。</div>` : "");
   };
 }
 function bindAIGen() {
@@ -814,20 +878,24 @@ function bindFromTplGen() {
     $("ftOut").innerHTML = paperResultHtml(r.paper);
   };
 }
-window.paperBankSheet = (meta) => {
-  const subs = (meta.subjects||[]).map(s=>`<option value="${s.code}">${esc(s.name)}</option>`).join("");
-  return `<div class="card"><h3>题库抽取组卷</h3>
-  <div class="row mt4"><label>学段</label><select id="pbStage"><option value="">全部</option><option value="小学">小学</option><option value="初中">初中</option><option value="高中">高中</option></select></div>
-  <div class="row mt4"><label>科目</label><select id="pbSubject">${subs}</select></div>
-  <div class="row mt4"><label>蓝图（每节：题型,数量,分值，用分号分隔）</label><textarea id="pbBp" class="inp" rows="3">选择题,10,3;填空题,5,4;解答题,4,10</textarea></div>
+window.paperBankSheet = () => `<div class="card"><h3>📚 题库抽取组卷</h3>
+  <p class="note" id="pbPoolNote">选学段/科目后自动列出该题库真实题型，可一键智能推荐蓝图。</p>
+  <div class="grid c3 mt4">
+    <div><label>学段/考试</label><select id="pbStage"><option value="">全部</option></select></div>
+    <div><label>科目</label><select id="pbSubject"><option value="">全部</option></select></div>
+    <div><label>试卷标题</label><input id="pbTitle" class="inp" value="题库抽取模拟卷"></div>
+  </div>
+  <div class="row mt8"><b style="font-size:13px">📋 组卷蓝图</b><span class="sp"></span>
+    <button class="btn xs ghost" id="btnPbSuggest">✨ 智能推荐</button>
+    <button class="btn xs ghost" id="btnPbAddRow">＋ 加大题</button></div>
+  <div id="pbBpRows" class="mt4"></div>
   <div class="row mt8"><button class="btn" id="btnPbGen">生成试卷</button></div>
   <div id="pbOut" class="mt8"></div></div>`;
-};
 window.paperAISheet = () => {
   return `<div class="card"><h3>AI 生成试卷</h3>
   <div class="row mt4"><label>标题</label><input id="paTitle" class="inp" value="月考模拟卷"/></div>
   <div class="row mt4"><label>科目</label><input id="paSubject" class="inp" value="数学"/></div>
-  <div class="row mt4"><label>学段</label><select id="paStage"><option value="小学">小学</option><option value="初中">初中</option><option value="高中">高中</option></select></div>
+  <div class="row mt4"><label>学段</label><select id="paStage"><option value="小学">小学</option><option value="初中">初中</option><option value="高中">高中</option><option value="考公考编">考公考编</option><option value="考研">考研</option><option value="通用">通用</option></select></div>
   <div class="row mt4"><label>考查知识点（可选）</label><input id="paKp" class="inp" placeholder="如：配方法、二次函数"/></div>
   <div class="row mt4"><label>难度</label><select id="paDiff"><option value="中">中</option><option value="易">易</option><option value="难">难</option></select></div>
   <div class="row mt8"><button class="btn sec" id="paGen">AI 生成整卷</button></div>
@@ -852,7 +920,7 @@ window.paperFromTplSheet = async () => {
     <div class="row mt4"><label>选择模板</label><select id="ftTpl">${opts}</select></div>
     <div class="row mt4"><label>出卷方式</label><select id="ftSource"><option value="bank">题库抽取（保证有答案）</option><option value="ai">AI 生成（题型更活）</option></select></div>
     <div class="row mt4"><label>科目（可空）</label><input id="ftSubject" class="inp" placeholder="如：数学"/></div>
-    <div class="row mt4"><label>学段（可空）</label><select id="ftStage"><option value="">不限</option><option value="小学">小学</option><option value="初中">初中</option><option value="高中">高中</option></select></div>
+    <div class="row mt4"><label>学段（可空）</label><select id="ftStage"><option value="">不限</option><option value="小学">小学</option><option value="初中">初中</option><option value="高中">高中</option><option value="考公考编">考公考编</option><option value="考研">考研</option></select></div>
     <div class="row mt8"><button class="btn" id="btnFtGen">按模板出卷</button></div>
     <div id="ftOut" class="mt8"></div></div>`;
 };
@@ -948,39 +1016,101 @@ async function runGrade() {
 /* ============ 学情报告（学生版 / 家长版） ============ */
 let reportRole = "student";
 async function loadReport() {
-  const r = await api("/api/report?role=" + reportRole);
-  let body = "";
-  if (reportRole === "parent") {
-    body = (r.parent_brief||[]).map(t=>`<div class="card tight mt4">👉 ${esc(t)}</div>`).join("");
-  } else {
-    body = (r.student_tips||[]).map(t=>`<div class="card tight mt4">💡 ${esc(t)}</div>`).join("");
-  }
-  let stats = `<div class="grid c4 mt8">
-    <div class="card tight"><div class="note">已答题</div><div style="font-size:20px;font-weight:700">${r.total_answered||0}</div></div>
-    <div class="card tight"><div class="note">正确率</div><div style="font-size:20px;font-weight:700">${r.accuracy||0}%</div></div>
-    <div class="card tight"><div class="note">待消灭错题</div><div style="font-size:20px;font-weight:700">${r.open_mistakes||0}</div></div>
-    <div class="card tight"><div class="note">到期待复习</div><div style="font-size:20px;font-weight:700">${r.due_reviews||0}</div></div>
-  </div>`;
-  let weak = "";
-  if (r.weak_points?.length) {
-    weak = `<div class="card mt8"><h4>⚡ 薄弱知识点</h4>` + r.weak_points.map(w=>`<span class="tag r">${esc(w.name)} · ${w.mastery}%</span> `).join("") + `</div>`;
-  }
-  let subj = "";
-  if (r.subjects?.length) {
-    subj = `<div class="card mt8"><h4>📚 各科目正确率</h4>` + r.subjects.map(x=>`<div class="row"><span style="flex:1">${esc(x.name)}</span><span>${x.accuracy}%（${x.total} 题）</span></div>`).join("") + `</div>`;
-  }
-  $("v-report").innerHTML = `<div class="card"><h3>📊 学情报告</h3>
-    <div class="row mt8">
-      <button class="btn sm ${reportRole==="student"?"":"ghost"}" id="btnRepStu">🧑 学生版</button>
-      <button class="btn sm ${reportRole==="parent"?"":"ghost"}" id="btnRepPar">👨‍👩‍👧 家长版</button>
+  const [r, s, mk] = await Promise.all([
+    api("/api/report?role=" + reportRole),
+    api("/api/stats"),
+    api("/api/mistakes"),
+  ]);
+  const mistakes = (mk && mk.mistakes) || [];
+  const rev = { total_cards: r.total_cards || 0 };
+  const lv = levelInfo(s);
+  const days = last14Days();
+  const byDay = s.by_day || {};
+  const vals = days.map((d) => (byDay[d] && byDay[d].total) || 0);
+  const labels = days.map((d) => d.slice(5));
+  const hasTrend = vals.some((v) => v > 0);
+  const trendSvg = chartSvg(vals, labels, { height: 150 });
+  const subjBars = (r.subjects || []).map((x) => hBar(x.name, x.accuracy, `${x.accuracy}% · ${x.total} 题`)).join("");
+  const reasonMap = {};
+  mistakes.forEach((m) => { const k = m.reason || "未分类"; reasonMap[k] = (reasonMap[k] || 0) + 1; });
+  const reasonRows = Object.entries(reasonMap).sort((a, b) => b[1] - a[1]);
+  const reasonMax = Math.max(1, ...reasonRows.map((x) => x[1]));
+  const reasonBars = reasonRows.length
+    ? reasonRows.map(([k, v]) => hBar(k, v / reasonMax * 100, `${v} 题`)).join("")
+    : '<div class="note">还没有错题记录，做几题就能看到错因分布。</div>';
+  const ach = buildAchievements(s, rev, mistakes);
+  const unlocked = ach.filter((a) => a.ok).length;
+  const body = reportRole === "parent"
+    ? (r.parent_brief || []).map((t) => `<div class="card tight mt4">👉 ${esc(t)}</div>`).join("")
+    : (r.student_tips || []).map((t) => `<div class="card tight mt4">💡 ${esc(t)}</div>`).join("");
+  const weak = r.weak_points && r.weak_points.length
+    ? `<div class="card mt8"><h4>⚡ 薄弱知识点</h4>` + r.weak_points.map((w) => `<span class="tag r">${esc(w.name)} · ${w.mastery}%</span> `).join("") + `</div>` : "";
+  $("v-report").innerHTML = `
+    <div class="card hero-card">
+      <div class="row nowrap">
+        <div class="hero-avatar">Lv.${lv.level}</div>
+        <div style="flex:1">
+          <h3>${esc(lv.title)} · 学情报告</h3>
+          <div class="note">再答 ${Math.max(0, lv.need - lv.cur)} 题升到 Lv.${lv.level + 1}（当前经验 ${lv.cur}/${lv.need}）</div>
+          <div class="qprog mt8"><i style="width:${lv.pct}%"></i></div>
+        </div>
+        <button class="btn xs ghost" onclick="exportReportCard()">导出报告</button>
+      </div>
+      <div class="grid c4 mt8">
+        <div class="stat"><div class="n">${r.total_answered || 0}</div><div class="l">已答题</div></div>
+        <div class="stat"><div class="n">${r.accuracy || 0}%</div><div class="l">正确率</div></div>
+        <div class="stat"><div class="n">${r.open_mistakes || 0}</div><div class="l">待消灭错题</div></div>
+        <div class="stat"><div class="n">${r.due_reviews || 0}</div><div class="l">到期待复习</div></div>
+      </div>
     </div>
-    ${stats}
-    <div class="mt8"><h4>${reportRole==="parent"?"给家长的辅导建议":"给学生的学习建议"}</h4>${body}</div>
-    ${weak}${subj}
-    <div class="note mt8">报告基于当前主站账号的云端学习数据自动生成，生成时间：${esc(r.generated||"")}</div></div>`;
-  $("btnRepStu").onclick = () => { reportRole="student"; loadReport(); };
-  $("btnRepPar").onclick = () => { reportRole="parent"; loadReport(); };
+    <div class="card">
+      <div class="row">
+        <button class="btn sm ${reportRole === "student" ? "" : "ghost"}" id="btnRepStu">🧑 学生版</button>
+        <button class="btn sm ${reportRole === "parent" ? "" : "ghost"}" id="btnRepPar">👨‍👩‍👧 家长版</button>
+        <span class="sp"></span><span class="note">累计打卡 ${r.checkin_days || 0} 天 · 保存试卷 ${r.papers_saved || 0} 份</span>
+      </div>
+      <div class="mt8"><h4>${reportRole === "parent" ? "给家长的辅导建议" : "给学生的学习建议"}</h4>${body}</div>
+    </div>
+    <div class="card"><h3>📈 近 14 天答题量</h3>
+      ${hasTrend ? `<div class="chart-wrap">${trendSvg}</div>` : '<div class="empty"><div class="big">📈</div>还没有答题数据，先去刷几题吧</div>'}
+    </div>
+    <div class="card"><h3>📚 各科目正确率</h3>${subjBars || '<div class="note">还没有分科目数据</div>'}${weak}</div>
+    <div class="card"><h3>🧯 错因分布</h3>${reasonBars}</div>
+    <div class="card"><h3>🏅 成就墙<span class="sp"></span><span class="tag ok">已解锁 ${unlocked} / ${ach.length}</span></h3>
+      <div class="ach-grid">${ach.map((a) => `<div class="ach ${a.ok ? "ok" : ""}">
+        <div class="ach-i">${a.i}</div><div class="ach-n">${esc(a.name)}</div><div class="ach-d">${esc(a.desc)}</div>
+        <div class="qprog"><i style="width:${Math.round((a.p || 0) * 100)}%"></i></div></div>`).join("")}</div>
+    </div>
+    <div class="note mt8">报告基于当前账号学习数据自动生成，生成时间：${esc(r.generated || "")}</div>`;
+  $("btnRepStu").onclick = () => { reportRole = "student"; loadReport(); };
+  $("btnRepPar").onclick = () => { reportRole = "parent"; loadReport(); };
+  window.__lastReport = r;
 }
+window.exportReportCard = () => {
+  const r = window.__lastReport;
+  if (!r) return;
+  const lines = [
+    `# ExamBoost 学情报告（${reportRole === "parent" ? "家长版" : "学生版"}）`,
+    `生成时间：${r.generated || ""}`,
+    ``,
+    `- 已答题：${r.total_answered || 0}`,
+    `- 正确率：${r.accuracy || 0}%`,
+    `- 待消灭错题：${r.open_mistakes || 0}`,
+    `- 到期复习：${r.due_reviews || 0}`,
+    `- 累计打卡：${r.checkin_days || 0} 天`,
+    ``,
+    `## 建议`,
+    ...(reportRole === "parent" ? (r.parent_brief || []) : (r.student_tips || [])).map((t) => `- ${t}`),
+    ``,
+    `## 各科目正确率`,
+    ...(r.subjects || []).map((x) => `- ${x.name}：${x.accuracy}%（${x.total} 题）`),
+  ];
+  const blob = new Blob([lines.join("\n")], { type: "text/markdown;charset=utf-8" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob); a.download = `学情报告-${todayStr()}.md`;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+};
 
 /* ============ 插件市场 ============ */
 async function loadMarket() {
@@ -1256,15 +1386,19 @@ async function drawQuestions(count, extra) {
   renderQuestion();
 }
 
+function quizArea() { return $(quiz.area || "practiceArea"); }
+
 function renderQuestion() {
-  const area = $("practiceArea");
+  const area = quizArea();
+  if (!area) return;
   if (!quiz.list.length) { area.innerHTML = ""; return; }
   const q = quiz.list[quiz.idx];
   const done = Object.keys(quiz.answered).length;
+  const total = quiz.list.length;
+  const chosen = quiz.answered[q.id];
   const opts = (q.options || []).map((op, i) => {
     const letter = /^[A-F][..、)）]/.test(op.trim()) ? op.trim()[0].toUpperCase() : String.fromCharCode(65 + i);
     const text = op.replace(/^\s*[A-F]\s*[..、)）]\s*/, "");
-    const chosen = quiz.answered[q.id];
     let cls = "opt";
     if (chosen) {
       if (letter === q.answer) cls += " right";
@@ -1273,7 +1407,6 @@ function renderQuestion() {
     return `<button class="${cls}" data-l="${letter}" ${chosen ? "disabled" : ""}>
       <span class="lt">${letter}</span><span class="tx">${esc(text)}</span></button>`;
   }).join("");
-  const chosen = quiz.answered[q.id];
   const okFlag = quiz.ok[q.id] !== undefined ? quiz.ok[q.id] : (chosen === q.answer);
   const isFill = !(q.options && q.options.length);
   const fillBox = isFill
@@ -1283,27 +1416,39 @@ function renderQuestion() {
          <button class="btn" id="fillGo" ${chosen ? "disabled" : ""}>提交</button></div></div>`
     : "";
   const expl = chosen ? explHtml(!!okFlag, q) : "";
+  const fav = isFav(q.id);
+  const cards = total > 1 ? `<div class="qcard-grid">${quiz.list.map((x, i) => {
+      const a = quiz.answered[x.id];
+      const cls = ["qcard", i === quiz.idx ? "cur" : "", a ? (quiz.ok[x.id] ? "ok" : "err") : ""].join(" ").trim();
+      return `<button class="${cls}" data-qi="${i}">${i + 1}</button>`;
+    }).join("")}</div>` : "";
+  const wrongCount = quiz.list.reduce((n, x) => n + (quiz.ok[x.id] === false ? 1 : 0), 0);
   area.innerHTML = `
     <div class="card">
-      <div class="row">
-        <span class="tag">${quiz.idx + 1} / ${quiz.list.length}</span>
+      <div class="qprog"><i style="width:${total ? Math.round(done / total * 100) : 0}%"></i></div>
+      <div class="row" style="flex-wrap:wrap;row-gap:6px">
+        <span class="tag">${quiz.idx + 1} / ${total}</span>
         ${q.subject ? `<span class="tag plain">${esc(q.subject)}</span>` : ""}
         ${q.type ? `<span class="tag plain">${esc(q.type)}</span>` : ""}
         ${q.knowledge ? `<span class="tag ok">${esc(q.knowledge)}</span>` : ""}
         <span class="sp"></span>
         <span class="note">${"★".repeat(q.difficulty || 1)}</span>
+        <button class="btn xs ${fav ? "" : "ghost"}" id="qFav">${fav ? "★ 已收藏" : "☆ 收藏"}</button>
       </div>
       <div class="q-text">${esc(q.question)}</div>
-      <div class="opts">${opts}${isFill ? "" : ""}</div>
+      <div class="opts">${opts}</div>
       ${fillBox}
       ${expl}
-      <div class="row mt14">
+      ${cards}
+      <div class="row mt14" style="flex-wrap:wrap;row-gap:6px">
         <button class="btn sm ghost" id="qPrev" ${quiz.idx === 0 ? "disabled" : ""}>← 上一题</button>
         <button class="btn sm ghost" id="qExplain">💡 让 AI 讲解</button>
+        <button class="btn sm ghost" id="qReport">⚠️ 报错</button>
         <span class="sp"></span>
-        <button class="btn sm" id="qNext" ${quiz.idx >= quiz.list.length - 1 ? "disabled" : ""}>下一题 →</button>
+        <button class="btn sm" id="qNext" ${quiz.idx >= total - 1 ? "disabled" : ""}>下一题 →</button>
       </div>
-      ${done === quiz.list.length ? `<div class="alert ok mt8">本组 ${quiz.list.length} 题已完成，正确 ${countRight()} 题。要不要<a href="javascript:go('review')" style="color:inherit">去复习</a>？</div>` : ""}
+      ${done === total ? `<div class="alert ok mt8">本组 ${total} 题已完成，正确 ${countRight()} 题${wrongCount ? `，答错 ${wrongCount} 题` : "，全对！"}。要不要<a href="javascript:go('review')" style="color:inherit">去复习</a>？</div>` : ""}
+      <div class="note mt8">小技巧：键盘 1-4 选答案，← → 切题，答题卡可跳题。</div>
     </div>`;
   area.querySelectorAll(".opt:not([disabled])").forEach((b) => (b.onclick = () => answer(b.dataset.l)));
   const fgo = $("fillGo");
@@ -1313,13 +1458,14 @@ function renderQuestion() {
   $("qPrev").onclick = () => { quiz.idx--; renderQuestion(); };
   $("qNext").onclick = () => { if (quiz.idx < quiz.list.length - 1) { quiz.idx++; renderQuestion(); } };
   $("qExplain").onclick = () => explainQuestion(q);
+  $("qFav").onclick = () => { const on = toggleFav(q); toast(on ? "已加入收藏夹" : "已取消收藏"); renderQuestion(); };
+  $("qReport").onclick = () => reportQuestion(q);
+  area.querySelectorAll(".qcard").forEach((b) => (b.onclick = () => { quiz.idx = +b.dataset.qi; renderQuestion(); }));
 }
 
 function countRight() {
-  return Object.entries(quiz.answered).filter(([id, a]) => {
-    const q = quiz.list.find((x) => x.id === id);
-    return q && a === q.answer;
-  }).length;
+  // 以服务端判分结果为准（填空题经过归一化，不能直接比字符串）
+  return quiz.list.reduce((n, q) => n + (quiz.ok[q.id] ? 1 : 0), 0);
 }
 
 function explHtml(ok, q) {
@@ -1343,6 +1489,7 @@ async function answer(letter) {
   }
   quiz.ok[q.id] = !!d.correct;
   quiz.answered[q.id] = letter;
+  syncDailyAnswer(q.id, letter, !!d.correct);
   renderQuestion();
   if (!d.correct) setTimeout(() => {
     const bad = document.querySelector(".opt.wrong");
@@ -1519,10 +1666,12 @@ async function loadMistakes() {
       <div class="q mt8">${esc(m.question)}</div>
       ${opts ? `<div class="opts mt8">${opts}</div>` : ""}
       ${m.explanation ? `<div class="expl err">${esc(m.explanation)}</div>` : ""}
+      ${m.note ? `<div class="note mt4">📝 ${esc(m.note)}</div>` : ""}
       <div class="meta">你的答案：${esc(m.answer || "—")} · 正确：${esc(m.correct_answer || "—")} · 错因：${esc(m.reason || "未分类")}
         · ${esc((m.created || "").slice(0, 10))}</div>
       <div class="acts">
         <button class="btn xs sec" onclick="relearn('${esc(m.qid || "")}','${esc(m.id)}')">重做这题</button>
+        <button class="btn xs ghost" onclick="editMistake(${mi})">✏️ 错因/笔记</button>
         <button class="btn xs" onclick="genVariant(${mi})">🔁 变式练习（举一反三）</button>
         <button class="btn xs ghost" onclick="clearMistake('${esc(m.id)}')">${m.status === "已消灭" ? "恢复为待消灭" : "标记已掌握"}</button>
       </div></div>`;
@@ -1939,7 +2088,7 @@ async function clearMyBank() {
 }
 function about() {
   openSheet(`<h3>ℹ️ 关于 ExamBoost</h3>
-    <p class="note">综合备考学习引擎 v1.0.0 · MIT 开源</p>
+    <p class="note">综合备考学习引擎 v4.0.0 · MIT 开源</p>
     <div class="mt8">
       <div class="kv"><span>形态</span><b>独立软件 + Skill + dsh-go 原生插件</b></div>
       <div class="kv"><span>数据</span><b>按主站账号隔离，持久化到 Supabase</b></div>
@@ -1956,10 +2105,346 @@ async function resetData() {
   if (d.ok) { toast("已清空，可重新开始"); go("home"); } else toast(d.error || "失败");
 }
 
+
+/* ============ v4.0：每日一练 / 收藏夹 / 搜题 / 成就 / 图表 ============ */
+const DAILY_KEY = "eb_daily_v1";
+const FAV_KEY = "eb_fav_v1";
+const DAILY_STREAK_KEY = "eb_daily_streak_v1";
+
+function todayStr() {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
+function readDaily() { try { return JSON.parse(localStorage.getItem(DAILY_KEY) || "null"); } catch (e) { return null; } }
+function writeDaily(rec) { try { localStorage.setItem(DAILY_KEY, JSON.stringify(rec)); } catch (e) { } }
+function dailyStreakInfo() { try { return JSON.parse(localStorage.getItem(DAILY_STREAK_KEY) || "{}") || {}; } catch (e) { return {}; } }
+function bumpDailyStreak(dateStr) {
+  const info = dailyStreakInfo();
+  if (info.lastDate === dateStr) return info;
+  const prev = new Date(dateStr + "T00:00:00"); prev.setDate(prev.getDate() - 1);
+  const y = `${prev.getFullYear()}-${String(prev.getMonth() + 1).padStart(2, "0")}-${String(prev.getDate()).padStart(2, "0")}`;
+  const next = { lastDate: dateStr, count: info.lastDate === y ? (info.count || 0) + 1 : 1 };
+  try { localStorage.setItem(DAILY_STREAK_KEY, JSON.stringify(next)); } catch (e) { }
+  return next;
+}
+async function ensureDaily() {
+  const today = todayStr();
+  let rec = readDaily();
+  if (rec && rec.date === today && rec.questions && rec.questions.length) return rec;
+  let d = await api("/api/questions?count=10&mode=weak");
+  let qs = (d && d.questions) || [];
+  if (qs.length < 5) { d = await api("/api/questions?count=10"); qs = (d && d.questions) || []; }
+  rec = { date: today, questions: qs, answered: {}, ok: {}, done: false, correct: 0, total: qs.length };
+  writeDaily(rec);
+  return rec;
+}
+function syncDailyAnswer(qid, ans, ok) {
+  if (!quiz || !quiz.daily) return;
+  const rec = quiz.daily;
+  rec.answered[qid] = ans;
+  rec.ok[qid] = !!ok;
+  const total = rec.questions.length;
+  if (Object.keys(rec.answered).length >= total && !rec.done) {
+    rec.done = true;
+    rec.correct = rec.questions.reduce((n, q) => n + (rec.ok[q.id] ? 1 : 0), 0);
+    rec.finishedAt = Date.now();
+    bumpDailyStreak(rec.date);
+    toast(`🎉 今日一练完成，正确 ${rec.correct}/${total}`);
+  }
+  writeDaily(rec);
+  if (currentView === "daily") { renderDailyHeader(rec); renderDailySummary(rec); }
+  if (currentView === "home") renderHomeDaily();
+}
+function renderHomeDaily() {
+  const box = $("homeDaily");
+  if (!box) return;
+  const rec = readDaily(), today = todayStr(), st = dailyStreakInfo();
+  let info = `<span class="tag">今日未开始</span>`;
+  if (rec && rec.date === today && rec.questions && rec.questions.length) {
+    const total = rec.questions.length, done = Object.keys(rec.answered || {}).length;
+    info = rec.done ? `<span class="tag ok">✅ 已完成 ${rec.correct || 0}/${total}</span>`
+      : `<span class="tag warn">进行中 ${done}/${total}</span>`;
+  }
+  box.innerHTML = `<div class="card daily-card">
+    <div class="row nowrap">
+      <div class="hero-avatar" style="background:linear-gradient(135deg,#f59e0b,#ef4444)">📅</div>
+      <div style="flex:1"><h3>每日一练</h3>
+        <div class="note">每天 10 题，优先薄弱科目 · 已连续打卡 <b>${st.count || 0}</b> 天</div></div>
+      <button class="btn sm" id="btnGoDaily">${rec && rec.date === today && rec.done ? "看结果" : "开始"}</button>
+    </div>
+    <div class="mt8">${info}</div>
+  </div>`;
+  $("btnGoDaily").onclick = () => go("daily");
+}
+function renderDailyHeader(rec) {
+  const el = $("dailyHead");
+  if (!el) return;
+  const total = rec.questions.length, done = Object.keys(rec.answered || {}).length;
+  const right = rec.questions.reduce((n, q) => n + ((rec.ok || {})[q.id] ? 1 : 0), 0);
+  const st = dailyStreakInfo();
+  el.innerHTML = `<div class="row nowrap">
+      <div class="hero-avatar" style="background:linear-gradient(135deg,#f59e0b,#ef4444)">📅</div>
+      <div style="flex:1"><h3>每日一练 · ${esc(rec.date)}</h3>
+        <p class="note">10 题小测：优先薄弱科目，答错自动进错题本与复习队列。</p></div>
+      <div style="text-align:right"><div style="font-size:22px;font-weight:800">${done}/${total}</div><div class="note">已答</div></div>
+    </div>
+    <div class="qprog mt8"><i style="width:${Math.round(done / Math.max(1, total) * 100)}%"></i></div>
+    <div class="row mt8" style="flex-wrap:wrap;gap:6px">
+      <span class="tag plain">🔥 连续打卡 ${st.count || 0} 天</span>
+      <span class="tag ok">✅ 正确 ${right}</span>
+      <span class="tag err">❌ 错误 ${done - right}</span>
+      ${rec.done ? '<span class="tag ok">今日已完成</span>' : ""}
+    </div>`;
+}
+function renderDailySummary(rec) {
+  const el = $("dailySummary");
+  if (!el) return;
+  if (!rec.done) {
+    el.innerHTML = `<h3>📌 今日目标</h3><div class="note">完成全部 ${rec.questions.length} 题即算打卡成功，现在完成 ${Object.keys(rec.answered || {}).length} 题。答错的题会自动进入错题本和复习队列。</div>`;
+    return;
+  }
+  const total = rec.questions.length, right = rec.correct || 0;
+  const wrong = rec.questions.filter((q) => rec.answered[q.id] && !rec.ok[q.id]);
+  el.innerHTML = `<h3>🎉 今日一练已完成</h3>
+    <div class="grid c3 mt8">
+      <div class="stat"><div class="n">${right}</div><div class="l">答对</div></div>
+      <div class="stat"><div class="n ${total - right ? "err" : "ok"}">${total - right}</div><div class="l">答错</div></div>
+      <div class="stat"><div class="n">${Math.round(right / Math.max(1, total) * 100)}%</div><div class="l">正确率</div></div>
+    </div>
+    ${wrong.length ? `<div class="note mt8">答错的题：</div>${wrong.map((q) => `<div class="kv"><span>${esc((q.question || "").slice(0, 46))}</span></div>`).join("")}` : '<div class="note mt8">全对，太强了！</div>'}
+    <div class="row mt8"><button class="btn sm" onclick="go('mistakes')">去消灭错题</button>
+      <button class="btn sm ghost" onclick="go('practice')">继续刷题</button></div>`;
+}
+async function loadDaily() {
+  const v = $("v-daily");
+  v.innerHTML = `<div class="card"><div class="empty"><span class="spin"></span> 正在准备今日一练…</div></div>`;
+  let rec = readDaily();
+  if (!rec || rec.date !== todayStr() || !(rec.questions || []).length) rec = await ensureDaily();
+  const total = (rec.questions || []).length;
+  if (!total) { v.innerHTML = `<div class="card"><div class="empty"><div class="big">📅</div>题库暂时没有可用题目</div></div>`; return; }
+  v.innerHTML = `<div class="card hero-card" id="dailyHead"></div><div id="dailyArea"></div><div class="card" id="dailySummary"></div>`;
+  renderDailyHeader(rec);
+  renderDailySummary(rec);
+  if (rec.done) {
+    $("dailyArea").innerHTML = `<div class="card"><div class="empty"><div class="big">🎉</div>今日一练已完成，明天再来！<br><span class="note">答错的题已进入错题本和复习队列</span></div></div>`;
+    return;
+  }
+  let idx = rec.questions.findIndex((q) => !rec.answered[q.id]);
+  if (idx < 0) idx = 0;
+  quiz = { list: rec.questions, idx, answered: { ...rec.answered }, ok: { ...rec.ok }, mode: "daily", daily: rec, area: "dailyArea" };
+  renderQuestion();
+}
+
+/* ---------- 收藏夹（本地持久化，离线/云端部署通用） ---------- */
+function getFavs() { try { const o = JSON.parse(localStorage.getItem(FAV_KEY) || "{}"); return o && typeof o === "object" ? o : {}; } catch (e) { return {}; } }
+function isFav(id) { return !!getFavs()[id]; }
+function toggleFav(q) {
+  const m = getFavs();
+  if (m[q.id]) delete m[q.id];
+  else m[q.id] = { id: q.id, question: q.question, options: q.options || [], answer: q.answer, explanation: q.explanation || "", subject: q.subject || "", stage: q.stage || "", type: q.type || "", knowledge: q.knowledge || "", difficulty: q.difficulty || 1, added: Date.now() };
+  try { localStorage.setItem(FAV_KEY, JSON.stringify(m)); } catch (e) { }
+  return !!m[q.id];
+}
+window.unfav = (id) => { const m = getFavs(); delete m[id]; try { localStorage.setItem(FAV_KEY, JSON.stringify(m)); } catch (e) { } loadFavorites(); };
+window.relearnSnapshot = (id) => {
+  const q = getFavs()[id] || ((readDaily() || {}).questions || []).find((x) => x.id === id);
+  if (!q) { toast("题目快照已失效，请在题库中重新抽取"); return; }
+  quiz = { list: [q], idx: 0, answered: {}, ok: {}, mode: "retry" };
+  go("practice");
+  renderQuestion();
+  toast("已载入，重新作答");
+};
+function loadFavorites() {
+  const v = $("v-favorites");
+  const favs = Object.values(getFavs()).sort((a, b) => (b.added || 0) - (a.added || 0));
+  if (!favs.length) {
+    v.innerHTML = `<div class="card"><div class="empty"><div class="big">⭐</div>收藏夹还是空的<br><span class="note">刷题时点题目右上角「☆ 收藏」把好题存进来</span></div>
+      <div class="row"><button class="btn sm" onclick="go('practice')">去刷题</button></div></div>`;
+    return;
+  }
+  v.innerHTML = `<div class="card"><h3>⭐ 收藏夹<span class="sp"></span><span class="tag plain">${favs.length} 题</span></h3>
+      <p class="note">收藏的题保存在本机，重做时直接调出原题与解析。</p></div>` +
+    favs.map((q) => {
+      const opts = (q.options || []).map((op, i) => {
+        const L = /^[A-F][..、)）]/.test(String(op).trim()) ? String(op).trim()[0].toUpperCase() : String.fromCharCode(65 + i);
+        return `<div class="opt${L === q.answer ? " right" : ""}" style="cursor:default"><span class="lt">${L}</span><span class="tx">${esc(String(op).replace(/^\s*[A-F]\s*[..、)）]\s*/, ""))}</span></div>`;
+      }).join("");
+      const expl = q.options && q.options.length ? "" : `<div class="note mt8">答案：${esc(q.answer || "—")}</div>`;
+      return `<div class="card">
+        <div class="row" style="flex-wrap:wrap;row-gap:6px">
+          ${q.subject ? `<span class="tag plain">${esc(q.subject)}</span>` : ""}
+          ${q.type ? `<span class="tag plain">${esc(q.type)}</span>` : ""}
+          ${q.knowledge ? `<span class="tag ok">${esc(q.knowledge)}</span>` : ""}
+          <span class="sp"></span><span class="note">${"★".repeat(q.difficulty || 1)}</span>
+        </div>
+        <div class="q-text">${esc(q.question)}</div>
+        ${opts ? `<div class="opts mt8">${opts}</div>` : ""}${expl}
+        ${q.explanation ? `<details class="mt8"><summary class="note" style="cursor:pointer">查看解析</summary><div class="expl ok mt8">${esc(q.explanation)}</div></details>` : ""}
+        <div class="row mt8"><button class="btn sm sec" onclick="relearnSnapshot('${esc(q.id)}')">重做这题</button>
+          <button class="btn sm ghost" onclick="unfav('${esc(q.id)}')">移除收藏</button></div>
+      </div>`;
+    }).join("");
+}
+
+/* ---------- 全库搜题 ---------- */
+async function searchQuestionBank() {
+  const kw = ($("qSearchInput") && $("qSearchInput").value || "").trim();
+  if (!kw) { toast("先输入关键词"); if ($("qSearchInput")) $("qSearchInput").focus(); return; }
+  openSheet(`<h3>🔍 搜题：${esc(kw)}</h3><div id="qSearchOut" class="mt8"><div class="card"><span class="spin"></span> 搜索中…</div></div>`);
+  const d = await api("/api/questions?keyword=" + encodeURIComponent(kw) + "&count=30");
+  const out = $("qSearchOut");
+  const list = (d && d.questions) || [];
+  if (!list.length) { out.innerHTML = `<div class="card"><div class="empty"><div class="big">🔍</div>没有找到「${esc(kw)}」相关题目<br><span class="note">换个关键词，或减少筛选条件</span></div></div>`; return; }
+  out.innerHTML = `<div class="note">找到 ${list.length} 道相关题目，点「练这题」直接开刷。</div>` + list.map((q, i) => `
+    <div class="card tight mt8">
+      <div class="row" style="flex-wrap:wrap;row-gap:4px">
+        ${q.subject ? `<span class="tag plain">${esc(q.subject)}</span>` : ""}
+        ${q.type ? `<span class="tag plain">${esc(q.type)}</span>` : ""}
+        ${q.knowledge ? `<span class="tag ok">${esc(q.knowledge)}</span>` : ""}
+      </div>
+      <div class="q mt4">${esc(String(q.question || "").slice(0, 110))}${String(q.question || "").length > 110 ? "…" : ""}</div>
+      <div class="row mt4"><button class="btn xs sec" onclick="practiceOne(${i})">练这题</button></div>
+    </div>`).join("");
+  window.__qSearchList = list;
+}
+window.practiceOne = (i) => {
+  const q = (window.__qSearchList || [])[i];
+  if (!q) return;
+  closeSheet();
+  quiz = { list: [q], idx: 0, answered: {}, ok: {}, mode: "search" };
+  go("practice");
+  renderQuestion();
+  toast("已载入，开始作答");
+};
+
+/* ---------- 题目报错 ---------- */
+function reportQuestion(q) {
+  const reasons = ["题干有误", "答案/解析错误", "选项缺失", "重复题", "其他"];
+  openSheet(`<h3>⚠️ 题目报错</h3>
+    <div class="note">题目 ID：${esc(q.id || "")}。反馈只保存在本机，方便你整理后统一反馈。</div>
+    <div class="row mt8" style="flex-wrap:wrap;gap:6px">${reasons.map((r) => `<button class="btn xs ghost" data-rr="${esc(r)}">${esc(r)}</button>`).join("")}</div>
+    <textarea id="qReportText" class="inp mt8" rows="3" placeholder="补充说明（可选）"></textarea>
+    <div class="row mt8"><button class="btn sm" id="qReportSave">提交报错</button><button class="btn sm ghost" onclick="closeSheet()">取消</button></div>`);
+  let picked = reasons[0];
+  document.querySelectorAll("[data-rr]").forEach((b) => (b.onclick = () => {
+    picked = b.dataset.rr;
+    document.querySelectorAll("[data-rr]").forEach((x) => x.classList.add("ghost"));
+    b.classList.remove("ghost");
+  }));
+  $("qReportSave").onclick = () => {
+    try {
+      const arr = JSON.parse(localStorage.getItem("eb_reports_v1") || "[]");
+      arr.push({ id: q.id, reason: picked, text: ($("qReportText").value || "").trim(), at: Date.now() });
+      localStorage.setItem("eb_reports_v1", JSON.stringify(arr.slice(-200)));
+    } catch (e) { }
+    closeSheet(); toast("已记录报错，感谢反馈");
+  };
+}
+
+/* ---------- 成就 / 等级 ---------- */
+function levelInfo(s) {
+  const total = s.total_answered || 0;
+  const level = Math.floor(total / 50) + 1;
+  const cur = total % 50;
+  const titles = ["初出茅庐", "小试牛刀", "渐入佳境", "刷题达人", "题海蛟龙", "登峰造极"];
+  return { level, cur, need: 50, title: titles[Math.min(titles.length - 1, level - 1)], pct: Math.round(cur / 50 * 100) };
+}
+function buildAchievements(s, rev, mistakes) {
+  const total = s.total_answered || 0, acc = s.accuracy || 0;
+  const days = Object.keys(s.by_day || {}).length;
+  const cleared = (mistakes || []).filter((m) => m.status === "已消灭").length;
+  const list = [
+    { i: "🌱", name: "初次开刷", desc: "完成第 1 道题", ok: total >= 1, p: Math.min(1, total / 1) },
+    { i: "💯", name: "百题斩", desc: "累计答 100 题", ok: total >= 100, p: Math.min(1, total / 100) },
+    { i: "🏆", name: "千题斩", desc: "累计答 1000 题", ok: total >= 1000, p: Math.min(1, total / 1000) },
+    { i: "🎯", name: "神射手", desc: "答满 20 题且正确率 ≥ 80%", ok: total >= 20 && acc >= 80, p: total >= 20 ? Math.min(1, acc / 80) : 0 },
+    { i: "🔥", name: "连续 3 天", desc: "连续 3 天保持练习", ok: (s.streak || 0) >= 3, p: Math.min(1, (s.streak || 0) / 3) },
+    { i: "🗓️", name: "坚持一周", desc: "累计 7 天有学习记录", ok: days >= 7, p: Math.min(1, days / 7) },
+    { i: "🧹", name: "错题清道夫", desc: "消灭 10 道错题", ok: cleared >= 10, p: Math.min(1, cleared / 10) },
+    { i: "📚", name: "复习标兵", desc: "建立 20 张复习卡", ok: (rev.total_cards || 0) >= 20, p: Math.min(1, (rev.total_cards || 0) / 20) },
+  ];
+  return list;
+}
+function chartSvg(values, labels, opts = {}) {
+  const w = 560, h = opts.height || 140, padB = 20, padT = 8, gap = 5;
+  const max = Math.max(1, ...values);
+  const bw = (w - gap * Math.max(0, values.length - 1)) / Math.max(1, values.length);
+  let bars = "";
+  values.forEach((v, i) => {
+    const bh = Math.max(2, Math.round((v / max) * (h - padB - padT)));
+    const x = i * (bw + gap), y = h - padB - bh;
+    const color = (opts.colors && opts.colors[i]) || "var(--p)";
+    bars += `<rect x="${x.toFixed(1)}" y="${y}" width="${bw.toFixed(1)}" height="${bh}" rx="3" fill="${color}"><title>${esc(labels[i])}：${v}</title></rect>`;
+    if (labels[i] && (values.length <= 16 || i % 2 === 0)) bars += `<text x="${(x + bw / 2).toFixed(1)}" y="${h - 5}" font-size="9" text-anchor="middle" fill="var(--mu)">${esc(labels[i])}</text>`;
+  });
+  return `<svg class="chart-svg" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" role="img">${bars}</svg>`;
+}
+function hBar(label, pct, extra) {
+  const v = Math.max(0, Math.min(100, Math.round(pct)));
+  const cls = v >= 80 ? "ok" : v >= 60 ? "warn" : "err";
+  return `<div class="hbar"><div class="row"><span>${esc(label)}</span><span class="note">${extra || (v + "%")}</span></div>
+    <div class="hbar-track"><i class="${cls}" style="width:${v}%"></i></div></div>`;
+}
+function last14Days() {
+  const out = [];
+  const now = new Date();
+  for (let i = 13; i >= 0; i--) {
+    const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() - i);
+    out.push(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`);
+  }
+  return out;
+}
+
+/* ---------- 错题本增强：错因/笔记、导出 ---------- */
+window.editMistake = (mi) => {
+  const m = (window.__mistakes || [])[mi];
+  if (!m) { toast("数据丢失"); return; }
+  const reasons = ["未分类", "概念不清", "粗心审题", "计算失误", "方法不会", "记忆模糊", "时间不够"];
+  openSheet(`<h3>✏️ 错因归类与笔记</h3>
+    <div class="note q">${esc(String(m.question || "").slice(0, 100))}</div>
+    <label class="mt8">错误原因</label>
+    <select id="mkReasonEdit" class="inp">${reasons.map((r) => `<option ${r === (m.reason || "未分类") ? "selected" : ""}>${r}</option>`).join("")}</select>
+    <label class="mt8">我的笔记</label>
+    <textarea id="mkNoteEdit" class="inp" rows="3" placeholder="记录踩坑点、正确思路、下次如何避免…">${esc(m.note || "")}</textarea>
+    <div class="row mt8"><button class="btn sm" id="mkEditSave">保存</button><button class="btn sm ghost" onclick="closeSheet()">取消</button></div>`);
+  $("mkEditSave").onclick = async () => {
+    const d = await api("/api/mistakes/update", POST({
+      id: m.id, qid: m.qid || "", reason: $("mkReasonEdit").value, note: $("mkNoteEdit").value.trim(),
+    }));
+    if (d.error) { toast(d.error); return; }
+    closeSheet(); toast("已保存"); loadMistakes();
+  };
+};
+function exportMistakes() {
+  const items = (window.__mistakes || []).filter((m) => mistakeFilter ? m.status === mistakeFilter : true);
+  if (!items.length) { toast("当前列表没有错题"); return; }
+  let md = `# 错题本（${todayStr()} 导出，共 ${items.length} 题）\n\n`;
+  items.forEach((m, i) => {
+    md += `## ${i + 1}. ${m.subject || m.stage || "未分类"}${m.knowledge ? " · " + m.knowledge : ""}\n\n`;
+    md += `${m.question}\n\n`;
+    (m.options || []).forEach((o) => { md += `- ${o}\n`; });
+    md += `\n**我的答案**：${m.answer || "—"}　**正确答案**：${m.correct_answer || "—"}　**错因**：${m.reason || "未分类"}　**状态**：${m.status || ""}\n\n`;
+    if (m.note) md += `> 笔记：${m.note}\n\n`;
+    if (m.explanation) md += `**解析**：${m.explanation}\n\n`;
+    md += `---\n\n`;
+  });
+  const blob = new Blob([md], { type: "text/markdown;charset=utf-8" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = `错题本-${todayStr()}.md`;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+  toast("已导出 Markdown");
+}
+
 /* ---------------- 绑定 ---------------- */
 function bind() {
   document.querySelectorAll(".botnav button").forEach((b) => (b.onclick = () => go(b.dataset.v)));
   document.querySelectorAll("#practiceSubnav button").forEach((b) => (b.onclick = () => go(b.dataset.v)));
+  $("btnQSearch").onclick = searchQuestionBank;
+  $("qSearchInput").addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); searchQuestionBank(); } });
+  $("btnMkRefresh").onclick = () => loadMistakes();
+  $("btnMkExport").onclick = exportMistakes;
   $("btnPick1").onclick = () => drawQuestions(1);
   $("btnPick5").onclick = () => drawQuestions(5);
   $("btnPick10").onclick = () => drawQuestions(10);

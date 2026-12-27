@@ -118,36 +118,107 @@ def normalize_blueprint(blueprint, stage="通用"):
     return out
 
 
+def _is_choice(q):
+    return len(q.get("options") or []) >= 2
+
+
+def _type_candidates(pool, typ):
+    """按题型语义挑候选：精确题型 → 智能归类（选择/判断/填空/主观）→ 子串 → 整池兜底。
+
+    真实题库的题型叫「言语理解」「数量关系」「单项选择题」「cloze」…… 老师写蓝图时
+    只会写「选择题 / 填空题 / 解答题」。旧实现只做精确匹配，导致考公/考研卷面空白。
+    这里做语义归类，保证默认蓝图一定能组出题。
+    """
+    typ = str(typ or "").strip()
+    if not typ:
+        return list(pool)
+    exact = [q for q in pool if q.get("type", "选择题") == typ]
+    if exact:
+        return exact
+    fuzzy = [q for q in pool if typ in str(q.get("type", "")) or str(q.get("type", "")) in typ]
+    if fuzzy:
+        return fuzzy
+    if "选择" in typ or "单选" in typ or "多选" in typ:
+        cats = [q for q in pool if _is_choice(q)]
+    elif "判断" in typ:
+        cats = [q for q in pool if "判断" in str(q.get("type", ""))
+                or (not _is_choice(q) and str(q.get("answer", "")).strip() in ("对", "错", "T", "F", "√", "×", "正确", "错误"))]
+    elif "填空" in typ:
+        cats = [q for q in pool if "填空" in str(q.get("type", ""))
+                or (not _is_choice(q) and "____" in str(q.get("question", "")))]
+    elif any(k in typ for k in ("解答", "主观", "简答", "计算", "问答", "论述", "写作", "材料", "分析", "应用")):
+        cats = [q for q in pool if not _is_choice(q)]
+    else:
+        cats = []
+    if cats:
+        return cats
+    # 最终兜底：整池都能用，避免「蓝图题型名和题库对不上 → 整卷 0 题」
+    return list(pool)
+
+
 def assemble_from_bank(blueprint, pool, seed=None):
-    """从统一格式题库池抽题组卷。返回 (sections, missing)。"""
+    """从统一格式题库池抽题组卷。返回 (sections, missing)。
+
+    - 题型语义归类（见 _type_candidates），默认蓝图对任意题库都能出题
+    - 跨大题去重，同一道题不会在一张卷子里出现两次
+    - 不修改传入的题目对象（复制后写 score）
+    """
     rng = random.Random(seed)
-    by_type = {}
-    for q in pool:
-        by_type.setdefault(q.get("type", "选择题"), []).append(q)
     sections, missing = [], []
+    taken_ids, taken_stems = set(), set()
     for sec in blueprint:
-        cands = list(by_type.get(sec["type"], []))
-        if sec["type"] == "选择题":
-            cands = [q for q in cands if len(q.get("options") or []) >= 2] + \
-                    [q for q in cands if len(q.get("options") or []) < 2]
+        cands = [q for q in _type_candidates(pool, sec["type"])]
+        if "选择" in str(sec["type"]) or sec["type"] == "选择题":
+            cands = [q for q in cands if _is_choice(q)] + [q for q in cands if not _is_choice(q)]
         rng.shuffle(cands)
-        picked, used = [], set()
+        picked = []
         for q in cands:
-            key = re.sub(r"\s+", "", q.get("question", ""))[:24]
-            if key in used:
+            qid = q.get("id")
+            stem = re.sub(r"\s+", "", q.get("question", ""))[:24]
+            if (qid and qid in taken_ids) or stem in taken_stems:
                 continue
-            used.add(key)
-            picked.append(q)
+            if qid:
+                taken_ids.add(qid)
+            taken_stems.add(stem)
+            item = dict(q)
+            item["score"] = sec["score"]
+            picked.append(item)
             if len(picked) >= sec["count"]:
                 break
-        for q in picked:
-            q["score"] = sec["score"]
         sections.append({"section": sec["section"], "type": sec["type"],
                          "score": sec["score"], "questions": picked})
         if len(picked) < sec["count"]:
             missing.append({"section": sec["section"], "type": sec["type"],
                             "need": sec["count"] - len(picked), "score": sec["score"]})
     return sections, missing
+
+
+def suggest_blueprint(pool, total_score=100):
+    """根据题库真实题型分布，给出一份可直接用的蓝图（数量/分值自动算）。
+
+    返回 [{type, count, score, section}]，覆盖不超过 4 个大题，总分尽量贴近 total_score。
+    """
+    counts, choice_types = {}, set()
+    for q in pool:
+        t = str(q.get("type") or "选择题")
+        counts[t] = counts.get(t, 0) + 1
+        if _is_choice(q):
+            choice_types.add(t)
+    if not counts:
+        return [dict(x) for x in DEFAULT_BLUEPRINTS["通用"]]
+    ranked = sorted(counts.items(), key=lambda kv: (-kv[1], kv[0]))[:4]
+    # 有选项的题型（选择题类）排前面，主观题放最后
+    choice_like = [t for t, _ in ranked if t in choice_types or "选择" in t]
+    other = [t for t, _ in ranked if t not in choice_like]
+    ordered = (choice_like + other)[:4] or [ranked[0][0]]
+    nums = "一二三四"
+    total_n = sum(min(counts[t], 15) for t in ordered) or 1
+    out = []
+    for i, t in enumerate(ordered):
+        cnt = max(1, min(15, counts[t], max(3, round(15 * min(counts[t], 15) / total_n))))
+        score = max(1, round(total_score / max(1, total_n)))
+        out.append({"section": f"{nums[i]}、{t}", "type": t, "count": cnt, "score": score})
+    return out
 
 
 def ai_section_prompt(sec, subject, stage, knowledge="", difficulty=""):

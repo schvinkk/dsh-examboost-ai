@@ -163,9 +163,16 @@ class QuestionBank:
             items = items[:limit]
         return items
 
-    def facets(self):
-        """返回学段/科目/题型/知识点的层级统计，供前端筛选器。"""
+    def facets(self, stage="", subject=""):
+        """返回学段/科目/题型/知识点的层级统计，供前端筛选器。
+
+        可传 stage / subject 只统计某个子池（组卷页选学段/科目后需要该池的真实题型）。
+        """
         items = self.all_questions()
+        if stage:
+            items = [q for q in items if q["stage"] == stage]
+        if subject:
+            items = [q for q in items if q["subject"] == subject]
         out = {"stages": {}, "subjects": {}, "types": {}, "knowledge": {}, "total": len(items)}
         for q in items:
             out["stages"][q["stage"]] = out["stages"].get(q["stage"], 0) + 1

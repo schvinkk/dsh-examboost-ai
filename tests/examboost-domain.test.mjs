@@ -26,6 +26,8 @@ import {
   OFFICIAL_SOURCES,
   normalizePaperBlueprint,
   assemblePaperFromBank,
+  suggestPaperBlueprint,
+  updateMistake,
   paperBrief,
   renderPaperHtml,
   parsePaperTemplate,
@@ -393,4 +395,69 @@ test("study plan preserves Python half-to-even hour rounding", () => {
 test("weekly phase boundaries match Python integer division", () => {
   const weeks = buildWeekly(new Date("2026-12-26T00:00:00Z"), 31, 2, "数学");
   assert.deepEqual(weeks.map((week) => week.phase), ["基础", "基础", "强化", "冲刺", "冲刺"]);
+});
+
+test("bank assembly falls back semantically when blueprint type differs from bank types", () => {
+  const pool = [
+    { id: "a1", type: "言语理解", question: "选词填空 1", options: ["A. 甲", "B. 乙"], answer: "A" },
+    { id: "a2", type: "言语理解", question: "选词填空 2", options: ["A. 丙", "B. 丁"], answer: "B" },
+    { id: "b1", type: "数量关系", question: "计算 1+1", options: ["A. 1", "B. 2"], answer: "B" },
+    { id: "c1", type: "申论", question: "归纳概括材料要点", answer: "要点一；要点二" },
+  ];
+  const blueprint = normalizePaperBlueprint([
+    { type: "选择题", count: 2, score: 3 },
+    { type: "解答题", count: 1, score: 10 },
+  ], "考公考编");
+  const out = assemblePaperFromBank(blueprint, pool, 7);
+  assert.equal(out.sections[0].questions.length, 2);
+  assert.ok(out.sections[0].questions.every((q) => (q.options || []).length >= 2));
+  assert.equal(out.sections[1].questions.length, 1);
+  assert.equal(out.sections[1].questions[0].id, "c1");
+  assert.equal(out.sections[1].questions[0].score, 10);
+  // 跨大题不重复
+  const ids = out.sections.flatMap((s) => s.questions.map((q) => q.id));
+  assert.equal(new Set(ids).size, ids.length);
+});
+
+test("suggestPaperBlueprint uses the pool's real type distribution", () => {
+  const pool = [
+    ...Array.from({ length: 8 }, (_, i) => ({ id: "x" + i, type: "言语理解", options: ["A", "B"], answer: "A" })),
+    ...Array.from({ length: 4 }, (_, i) => ({ id: "y" + i, type: "资料分析", options: ["A", "B"], answer: "A" })),
+    { id: "z1", type: "申论", question: "写一篇议论文", answer: "略" },
+  ];
+  const bp = suggestPaperBlueprint(pool);
+  assert.ok(bp.length >= 2 && bp.length <= 4);
+  assert.equal(bp[0].type, "言语理解");
+  assert.ok(bp.every((s) => s.count >= 1 && s.score >= 1));
+});
+
+test("questionFacets supports stage/subject sub-pool filtering", () => {
+  const items = [
+    { stage: "考公考编", subject: "行测", type: "言语理解", knowledge: "逻辑填空" },
+    { stage: "考公考编", subject: "申论", type: "归纳概括", knowledge: "" },
+    { stage: "高中", subject: "数学", type: "选择题", knowledge: "函数" },
+  ];
+  const all = questionFacets(items);
+  assert.equal(all.total, 3);
+  const sub = questionFacets(items, { stage: "考公考编", subject: "行测" });
+  assert.equal(sub.total, 1);
+  assert.deepEqual(sub.types, { "言语理解": 1 });
+  assert.deepEqual(Object.keys(sub.subjects), ["考公考编/行测"]);
+});
+
+test("updateMistake edits reason/note/status without touching other records", () => {
+  const list = [
+    { id: "m1", qid: "q1", reason: "未分类", status: "待复习" },
+    { id: "m2", qid: "q2", reason: "粗心", status: "待复习" },
+  ];
+  const res = updateMistake(list, { id: "m1", reason: "概念不清", note: "回看第三节" }, "2026-12-27T00:00:00Z");
+  assert.equal(res.item.reason, "概念不清");
+  assert.equal(res.item.note, "回看第三节");
+  assert.equal(res.item.status, "待复习");
+  const done = updateMistake(res.mistakes, { qid: "q1", status: "已消灭" }, "2026-12-27T00:00:01Z");
+  assert.equal(done.item.status, "已消灭");
+  assert.equal(done.item.cleared_at, "2026-12-27T00:00:01Z");
+  assert.equal(done.mistakes.find((x) => x.id === "m2").reason, "粗心");
+  assert.ok(updateMistake(list, {}).error);
+  assert.ok(updateMistake(list, { id: "nope", note: "x" }).error);
 });

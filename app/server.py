@@ -36,7 +36,7 @@ import fsrs
 
 APP_DIR = Path(__file__).resolve().parent
 DATA_DIR = APP_DIR / "data"
-VERSION = "3.5.2"
+VERSION = "4.0.0"
 K12_VERSION = "v2026.12.11 (cn-math-taxonomy)"
 DEFAULT_PORT = 3000
 
@@ -599,7 +599,7 @@ class Handler(SimpleHTTPRequestHandler):
             elif p == "/api/status":
                 self.handle_status()
             elif p == "/api/facets":
-                self.send_json(BANK.facets())
+                self.send_json(BANK.facets(stage=q.get("stage", ""), subject=q.get("subject", "")))
             elif p == "/api/questions":
                 self.handle_questions(q)
             elif p == "/api/question":
@@ -746,6 +746,13 @@ class Handler(SimpleHTTPRequestHandler):
                 self.send_json({"templates": tpls[::-1], "total": len(tpls)})
             elif p == "/api/report":
                 self.handle_report(q)
+            elif p == "/api/paper/blueprint":
+                # 按当前学段/科目池的真实题型分布，给出一份可直接用的组卷蓝图
+                stage = q.get("stage", "")
+                subject = q.get("subject", "")
+                pool = BANK.query(stage=stage, subject=subject) if (stage or subject) else BANK.all_questions()
+                self.send_json({"blueprint": epaper.suggest_blueprint(pool),
+                                "pool_size": len(pool), "stage": stage, "subject": subject})
             elif p == "/api/papers":
                 papers = STORE.load(edata.F_PAPERS, [])
                 self.send_json({"papers": [epaper.paper_brief(x) for x in papers][::-1],
@@ -777,6 +784,8 @@ class Handler(SimpleHTTPRequestHandler):
                 self.handle_add_mistake(body)
             elif p == "/api/mistakes/clear":
                 self.handle_clear_mistake(body)
+            elif p == "/api/mistakes/update":
+                self.handle_update_mistake(body)
             elif p == "/api/mistakes/delete":
                 mid = body.get("id", "")
                 items = [m for m in STORE.load(edata.F_MISTAKES, []) if m.get("id") != mid]
@@ -1048,6 +1057,41 @@ class Handler(SimpleHTTPRequestHandler):
             return items
         STORE.mutate(edata.F_MISTAKES, mutate)
         self.send_json({"ok": True, "stats": build_stats()})
+
+    def handle_update_mistake(self, body):
+        """错题本增强：修改错因/笔记/状态（待复习 ↔ 已消灭），或调整掌握程度。"""
+        mid = str(body.get("id") or "").strip()
+        qid = str(body.get("qid") or "").strip()
+        if not mid and not qid:
+            self.send_json({"error": "id 或 qid 必填"}, 400)
+            return
+        updated = []
+
+        def mutate(items):
+            for m in items:
+                if (mid and m.get("id") == mid) or (qid and m.get("qid") == qid):
+                    if "reason" in body:
+                        m["reason"] = str(body.get("reason") or "未分类")[:40]
+                    if "note" in body:
+                        m["note"] = str(body.get("note") or "")[:1000]
+                    if "status" in body and body["status"] in ("待复习", "已消灭"):
+                        m["status"] = body["status"]
+                        if body["status"] == "已消灭":
+                            m["cleared_at"] = edata.now_iso()
+                        else:
+                            m.pop("cleared_at", None)
+                    if body.get("master") is True:
+                        m["status"] = "已消灭"
+                        m["cleared_at"] = edata.now_iso()
+                    m["updated"] = edata.now_iso()
+                    updated.append(m)
+            return items
+
+        STORE.mutate(edata.F_MISTAKES, mutate)
+        if not updated:
+            self.send_json({"error": "错题不存在"}, 404)
+            return
+        self.send_json({"ok": True, "mistake": updated[-1], "stats": build_stats()})
 
     def handle_submit_review(self, body):
         """复习提交：FSRS-5 调度（旧 quality 0-5 兼容映射到 1-4 评级）。"""
@@ -1361,11 +1405,17 @@ class Handler(SimpleHTTPRequestHandler):
         grade = int(body.get("grade") or 0)
         seed = body.get("seed") or None
         blueprint = epaper.normalize_blueprint(body.get("blueprint"), stage or "通用")
+        knowledge = str(body.get("knowledge") or "").strip()
+        difficulty = _int(body.get("difficulty"), 0, 0, 3)
         pool = BANK.all_questions()
         if subject:
             pool = [q for q in pool if q["subject"] == subject]
         if stage:
             pool = [q for q in pool if q["stage"] == stage]
+        if knowledge:
+            pool = [q for q in pool if knowledge in q.get("knowledge", "")]
+        if difficulty:
+            pool = [q for q in pool if q.get("difficulty") == difficulty]
         sections, missing = epaper.assemble_from_bank(blueprint, pool, seed=seed)
         meta = {"title": title, "subject": subject or "混合科目", "stage": stage or "混合学段",
                 "duration": _int(body.get("duration"), 90, 20, 300),

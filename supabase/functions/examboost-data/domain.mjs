@@ -123,6 +123,30 @@ export function clearMistake(mistakes = [], body = {}, now = new Date().toISOStr
   return updated;
 }
 
+export function updateMistake(mistakes = [], body = {}, now = new Date().toISOString()) {
+  const mid = String(body.id || "").trim();
+  const qid = String(body.qid || "").trim();
+  if (!mid && !qid) return { error: "id 或 qid 必填" };
+  let updated = null;
+  const next = mistakes.map((item) => {
+    if (!((mid && item.id === mid) || (qid && item.qid === qid))) return item;
+    const copy = { ...item };
+    if ("reason" in body) copy.reason = String(body.reason || "未分类").slice(0, 40);
+    if ("note" in body) copy.note = String(body.note || "").slice(0, 1000);
+    if ("status" in body && (body.status === "待复习" || body.status === "已消灭")) {
+      copy.status = body.status;
+      if (body.status === "已消灭") copy.cleared_at = now;
+      else delete copy.cleared_at;
+    }
+    if (body.master === true) { copy.status = "已消灭"; copy.cleared_at = now; }
+    copy.updated = now;
+    updated = copy;
+    return copy;
+  });
+  if (!updated) return { error: "错题不存在" };
+  return { mistakes: next, item: updated };
+}
+
 export function deleteMistake(mistakes = [], id = "") {
   return mistakes.filter((item) => item.id !== id);
 }
@@ -419,9 +443,12 @@ export function queryQuestions(builtin = [], user = [], filters = {}) {
   return filters.limit > 0 ? items.slice(0, filters.limit) : items;
 }
 
-export function questionFacets(items = []) {
-  const out = { stages: {}, subjects: {}, types: {}, knowledge: {}, total: items.length };
-  for (const q of items) {
+export function questionFacets(items = [], filters = {}) {
+  let pool = items;
+  if (filters.stage) pool = pool.filter((q) => q.stage === filters.stage);
+  if (filters.subject) pool = pool.filter((q) => q.subject === filters.subject);
+  const out = { stages: {}, subjects: {}, types: {}, knowledge: {}, total: pool.length };
+  for (const q of pool) {
     out.stages[q.stage] = (out.stages[q.stage] || 0) + 1;
     const subjectKey = `${q.stage}/${q.subject}`;
     out.subjects[subjectKey] = (out.subjects[subjectKey] || 0) + 1;
@@ -981,6 +1008,63 @@ export function normalizePaperBlueprint(blueprint, stage = "通用") {
   }));
 }
 
+function isChoiceQuestion(question) {
+  return (question?.options || []).length >= 2;
+}
+
+function typeCandidates(pool, type) {
+  const typ = String(type || "").trim();
+  if (!typ) return [...pool];
+  const exact = pool.filter((q) => (q.type || "选择题") === typ);
+  if (exact.length) return exact;
+  const fuzzy = pool.filter((q) => String(q.type || "").includes(typ) || typ.includes(String(q.type || "")));
+  if (fuzzy.length) return fuzzy;
+  let cats = [];
+  if (/选择|单选|多选/.test(typ)) {
+    cats = pool.filter((q) => isChoiceQuestion(q));
+  } else if (typ.includes("判断")) {
+    cats = pool.filter((q) => String(q.type || "").includes("判断") ||
+      (!isChoiceQuestion(q) && ["对", "错", "T", "F", "√", "×", "正确", "错误"].includes(String(q.answer || "").trim())));
+  } else if (typ.includes("填空")) {
+    cats = pool.filter((q) => String(q.type || "").includes("填空") ||
+      (!isChoiceQuestion(q) && String(q.question || "").includes("____")));
+  } else if (/解答|主观|简答|计算|问答|论述|写作|材料|分析|应用/.test(typ)) {
+    cats = pool.filter((q) => !isChoiceQuestion(q));
+  }
+  return cats.length ? cats : [...pool];
+}
+
+export function suggestPaperBlueprint(pool = [], totalScore = 100) {
+  const counts = new Map();
+  const choiceTypes = new Set();
+  for (const q of pool) {
+    const t = String(q?.type || "选择题");
+    counts.set(t, (counts.get(t) || 0) + 1);
+    if (isChoiceQuestion(q)) choiceTypes.add(t);
+  }
+  if (!counts.size) {
+    return [
+      { section: "一、选择题", type: "选择题", count: 10, score: 3 },
+      { section: "二、填空题", type: "填空题", count: 5, score: 4 },
+      { section: "三、解答题", type: "解答题", count: 4, score: 10 },
+    ];
+  }
+  const ranked = [...counts.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).slice(0, 4);
+  const choiceLike = ranked.filter(([t]) => choiceTypes.has(t) || t.includes("选择")).map(([t]) => t);
+  const other = ranked.filter(([t]) => !choiceLike.includes(t)).map(([t]) => t);
+  const ordered = [...choiceLike, ...other].slice(0, 4);
+  const nums = "一二三四";
+  const totalN = ordered.reduce((sum, t) => sum + Math.min(counts.get(t), 15), 0) || 1;
+  return ordered.map((t, i) => {
+    const capped = Math.min(counts.get(t), 15);
+    const cnt = Math.max(1, Math.min(15, capped, Math.max(3, Math.round(15 * capped / totalN))));
+    return {
+      section: `${nums[i]}、${t}`, type: t, count: cnt,
+      score: Math.max(1, Math.round(totalScore / Math.max(1, totalN))),
+    };
+  });
+}
+
 export function assemblePaperFromBank(blueprint, pool, seed = null) {
   let state = seed === null || seed === undefined ? Math.floor(Math.random() * 0xffffffff)
     : (typeof seed === "number" ? seed >>> 0 : Number.parseInt(stableTextHash(seed), 36) >>> 0);
@@ -991,17 +1075,13 @@ export function assemblePaperFromBank(blueprint, pool, seed = null) {
     t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   };
-  const byType = new Map();
-  for (const question of pool) {
-    const type = question.type || "选择题";
-    if (!byType.has(type)) byType.set(type, []);
-    byType.get(type).push(question);
-  }
   const sections = [];
   const missing = [];
+  const takenIds = new Set();
+  const takenStems = new Set();
   for (const section of blueprint) {
-    let candidates = [...(byType.get(section.type) || [])];
-    if (section.type === "选择题") {
+    let candidates = [...typeCandidates(pool, section.type)];
+    if (String(section.type || "").includes("选择") || section.type === "选择题") {
       candidates = [
         ...candidates.filter((q) => (q.options || []).length >= 2),
         ...candidates.filter((q) => (q.options || []).length < 2),
@@ -1012,11 +1092,12 @@ export function assemblePaperFromBank(blueprint, pool, seed = null) {
       [candidates[i], candidates[j]] = [candidates[j], candidates[i]];
     }
     const picked = [];
-    const used = new Set();
     for (const question of candidates) {
+      const qid = question?.id;
       const key = String(question.question || "").replace(/\s/g, "").slice(0, 24);
-      if (used.has(key)) continue;
-      used.add(key);
+      if ((qid && takenIds.has(qid)) || takenStems.has(key)) continue;
+      if (qid) takenIds.add(qid);
+      takenStems.add(key);
       picked.push({ ...question, score: section.score });
       if (picked.length >= section.count) break;
     }
