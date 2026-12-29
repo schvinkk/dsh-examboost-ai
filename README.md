@@ -6,6 +6,18 @@
 
 **中文 | [English](README.en.md)** · [快速上手](#快速开始) · [原理与流程](#原理与流程) · [更新日志](docs/changelog.md)
 
+![ExamBoost AI 横幅](docs/assets/banner.png)
+
+## 界面实拍
+
+| 首次打开 · 选择身份 | 主界面 · 学习入口 |
+| --- | --- |
+| ![引导页](docs/assets/onboarding.png) | ![主界面](docs/assets/console.png) |
+| **刷题工作台（31033 题 · 免费网关）** | **核心数据** |
+| ![刷题页](docs/assets/practice.png) | **31,033** 道内置题 · **4,422** 个 K12 知识点 · **7,077** 条先修关系 · **13** 个学科 |
+
+<sub>真实运行界面截图（v4.0.2，Windows 本地服务 + Edge 1440×900 视口）。</sub>
+
 ---
 
 ## 这是什么
