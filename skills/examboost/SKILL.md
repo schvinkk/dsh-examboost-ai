@@ -5,7 +5,7 @@ description: |
 license: MIT
 metadata:
   author: ExamBoost AI
-  version: "4.2.0"
+  version: "4.0.3"
   homepage: github.com/schvinkk/dsh-examboost-ai
   language: zh-CN
 ---
@@ -257,7 +257,7 @@ metadata:
 
 ## DSH 插件可用命令（dsh-go-plugin）
 
-在 DSH 手机 App 输入框上方胶囊与「全部功能」面板中：
+在 兼容 dshGo 扩展点的 DSH 客户端（DSH Go / KK Go 手机版等） 输入框上方胶囊与「全部功能」面板中：
 - `eb-ask` 抽一题练 / `eb-explain` 讲这题 / `eb-log` 记入错题本
 - `eb-k12-search` K12 搜题（输入关键词，返回命中题目+知识点）
 - `eb-k12-pick` K12 抽题（按科目/知识点抽 5 题逐题考）
