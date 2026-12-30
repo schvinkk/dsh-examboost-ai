@@ -5,7 +5,7 @@ description: |
 license: MIT
 metadata:
   author: ExamBoost AI
-  version: "4.4.0"
+  version: "4.4.1"
   homepage: github.com/schvinkk/dsh-examboost-ai
   language: zh-CN
 ---

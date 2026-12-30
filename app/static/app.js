@@ -1296,6 +1296,8 @@ function tplRenderTemplateResult(r) {
     bindFromTplGen();
   };
   $("btnTplDoReconstruct").onclick = () => doReconstruct();
+  const outBox = $("tplOut");
+  if (outBox && outBox.scrollIntoView) requestAnimationFrame(() => outBox.scrollIntoView({ block: "nearest", behavior: "smooth" }));
 }
 async function doReconstruct() {
   const ta = $("tplText"); if (!ta) return;
@@ -1327,6 +1329,8 @@ async function doReconstruct() {
   $("btnTplPreview").onclick = () => openPaperPreview(paper);
   $("btnTplSavePaper").onclick = () => savePaper(paper.id);
   $("btnTplPrintNow").onclick = () => openPrintPreview(paper);
+  const outBox = $("tplOut");
+  if (outBox && outBox.scrollIntoView) requestAnimationFrame(() => outBox.scrollIntoView({ block: "nearest", behavior: "smooth" }));
 }
 function bindTplRecognize() {
   const pick = $("btnTplPick"), docs = $("tplDocs");
@@ -4297,7 +4301,7 @@ async function clearMyBank() {
 }
 function about() {
   openSheet(`<h3>ℹ️ 关于 ExamBoost</h3>
-    <p class="note">综合备考学习引擎 v4.4.0 · MIT 开源</p>
+    <p class="note">综合备考学习引擎 v4.4.1 · MIT 开源</p>
     <div class="mt8">
       <div class="kv"><span>形态</span><b>独立软件 + Skill + DSH 原生插件（dshGo 扩展点）</b></div>
       <div class="kv"><span>数据</span><b>按主站账号隔离，持久化到 Supabase</b></div>

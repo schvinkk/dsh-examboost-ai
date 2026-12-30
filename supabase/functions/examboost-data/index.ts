@@ -503,7 +503,7 @@ Deno.serve(async (req: Request) => {
   // Public, non-sensitive health probe. User data routes still require the main-site account key.
   if (req.method === "GET" && route === "/api/health") {
     const configured = Boolean(supabaseUrl && serviceKey);
-    return json({ ok: configured, app: "ExamBoost", version: "4.4.0", backend: "supabase",
+    return json({ ok: configured, app: "ExamBoost", version: "4.4.1", backend: "supabase",
       time: new Date().toISOString() }, configured ? 200 : 503, origin);
   }
 
@@ -520,7 +520,7 @@ Deno.serve(async (req: Request) => {
   if (req.method === "GET" && route) {
     try {
       if (route === "/api/config") {
-        return json({ api_base: "", version: "4.4.0", backend: "supabase", k12: true, k12_version: "v2026.12.11" }, 200, origin);
+        return json({ api_base: "", version: "4.4.1", backend: "supabase", k12: true, k12_version: "v2026.12.11" }, 200, origin);
       }
       if (route === "/api/export") {
         const names = [...DATASETS].sort();
@@ -552,7 +552,7 @@ Deno.serve(async (req: Request) => {
         ]);
         const mine = await loadUserQuestions(supabaseUrl, serviceKey, accountId);
         return json({
-          initialized: true, version: "4.4.0", backend: "supabase", total_questions: allQuestions.length,
+          initialized: true, version: "4.4.1", backend: "supabase", total_questions: allQuestions.length,
           builtin_questions: Math.max(0, allQuestions.length - mine.length),
           user_questions: mine.length,
           total_mistakes: Array.isArray(mistakes) ? mistakes.length : 0,

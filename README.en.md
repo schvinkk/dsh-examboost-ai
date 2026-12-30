@@ -14,7 +14,7 @@
 | **Grading center 2.0 · offline rules + teacher override** | **Mistake book 2.0 · filter, redo, Word mistake book** |
 | ![Grading](docs/assets/grading.png) | ![Mistakes](docs/assets/mistakes.png) |
 
-<sub>Real running UI (v4.4.0 "Morning Notes" theme, Chromium 1440×900 viewport). 31,033 built-in questions · 4,422 K-12 knowledge points · 7,077 prerequisite edges · 13 subjects.</sub>
+<sub>Real running UI (v4.4.1 "Morning Notes" theme, Chromium 1440×900 viewport). 31,033 built-in questions · 4,422 K-12 knowledge points · 7,077 prerequisite edges · 13 subjects.</sub>
 
 ---
 
@@ -107,7 +107,7 @@ dsh plugin --profile web add /absolute/path/to/dsh-examboost-ai/dsh-go-plugin
 
 `docs/LEARNING-SCIENCE.md` maps every core learning feature to its evidence base (retrieval practice, mastery learning, spacing/FSRS, interleaving, feedback, cognitive load, OER). `app/open_resources.json` lists 53 open education / academic / learning-science sources, and `/api/open-resources/search` provides multi-platform search links plus live OpenAlex results.
 
-`supabase/functions/examboost-data/` contains the Supabase Edge Function mirror (device-scoped local data or account-scoped cloud data). Version `4.4.0`; tests include a Node contract harness with mocked PostgREST/RPC/AI gateway.
+`supabase/functions/examboost-data/` contains the Supabase Edge Function mirror (device-scoped local data or account-scoped cloud data). Version `4.4.1`; tests include a Node contract harness with mocked PostgREST/RPC/AI gateway.
 
 ## Data & privacy
 
