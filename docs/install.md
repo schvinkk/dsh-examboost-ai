@@ -120,9 +120,9 @@ skills/examboost/
 
 ---
 
-## 三、dsh-go 原生插件
+## 三、DSH 原生插件（dshGo 扩展点）
 
-给 DSH 手机 App 的原生界面加学习入口。
+给 兼容 dshGo 扩展点的 DSH 客户端（DSH Go / KK Go 手机版等） 的原生界面加学习入口。
 
 ### 安装
 
