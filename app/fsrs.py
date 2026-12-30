@@ -1,7 +1,7 @@
 """FSRS (Free Spaced Repetition Scheduler) 间隔重复调度 —— ExamBoost 统一内核。
 
 严格移植 open-spaced-repetition/py-fsrs (MIT) 的 FSRS-5 核心公式，零第三方依赖。
-三种形态（独立网页 / dsh-go 插件 / Agent Skill）共用本模块。
+三种形态（独立网页 / DSH 原生插件 / Agent Skill）共用本模块。
 
 评级：1=忘记(Again) 2=吃力(Hard) 3=良好(Good) 4=轻松(Easy)
 """
