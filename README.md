@@ -83,8 +83,7 @@
 ### 资源与生态
 - **资源中心**：官方考试平台（研招网/中国教育考试网/中国人事考试网等，已核验）+ 全网检索入口
 - **网盘检索**：聚合 PanSeek/PanHub/PanSou/盘小子，搜网盘题库资料
-- **开源资源与开放检索**：内置 53 个来源（4 个已内置数据、17 个可一键检索平台、9 项已应用学习科学方法），资料页输入关键词即可同时搜 OpenStax / LibreTexts / PhET / OER Commons / 国家智慧教育平台 / OpenAlex / arXiv 等
-- **学习科学内核**：主动回忆复习（FSRS-5 + 先想再看答案）、交错练习、错因诊断、掌握度地图（BKT）与依据证据的「下一步」建议，详见 [docs/LEARNING-SCIENCE.md](docs/LEARNING-SCIENCE.md)
+- **开源资源导航**：精选 12 个优质开源学习项目，标注许可与集成状态
 - **插件市场**：免费模型/网盘搜索/OCR/K12 图谱，分步指引安装
 - **离线刷题包**：把题目打包成单个 HTML，零依赖双击即用，可发给同学
 
@@ -114,12 +113,13 @@ bash deploy.sh --api-base https://api.yourdomain.com   # 网站嵌入：生成�
 | 形态 | 位置 | 适合 |
 |---|---|---|
 | 🌐 **网站嵌入板块** | `app/` 后端 API + 你的网站前端 | 已有网站，加一个备考板块，用户无需安装 |
-| 📦 **DSH 插件** | `dsh-go-plugin/` | 在 DSH 手机 App 里看进度、抽题、搜题、批改 |
+| 📦 **DSH 原生插件** | `dsh-go-plugin/` | 在兼容 dshGo 扩展点的 DSH 客户端（DSH Go / KK Go 手机版等）里看进度、抽题、搜题、批改 |
 | 📄 **Skill 投喂** | `dist/examboost-full.md` | 复制规则发给任意 AI（豆包/通义/Kimi/Claude 等），AI 按流程辅导 |
 
 **网站嵌入**：部署后端得到 API 地址 → 前端 `index.html` 的 `<script src="/static/app.js" data-api-base="https://你的后端">` 指向它 → 跨域已开放（CORS）。
 
 **DSH 插件**：`dsh plugin --profile web add /绝对路径/dsh-examboost-ai/dsh-go-plugin`，读独立软件同一份 `data/`，7 个命令（抽一题/讲这题/K12搜题/K12抽题/K12先修链/识别试卷模板/AI批改）+ 学习看板/错题本/复习三面板。
+> 面向 DeepSeek Harness（DSH）生态：原生面板走 DSH 的 `dshGo` 扩展点，凡实现该扩展点的 DSH 客户端（DSH Go、KK Go 手机版等）通用；不依赖该扩展点的 DSH 客户端可直接使用 Skill / 网站形态，数据与规则完全一致。目录名 `dsh-go-plugin/` 仅为兼容旧安装命令保留。
 
 **Skill**：把 `dist/examboost-full.md` 全文发给 AI，说「按这些规则辅导我备考」；或 `cp -r skills/examboost ~/.claude/skills/`。
 
@@ -259,7 +259,7 @@ dsh-examboost-ai/
 │   ├── static/               # app.js / style.css / 图标
 │   ├── data_bank/            # 内置题库（考公/考研/古诗词/模拟原创，13177 题）
 │   ├── data_k12/             # K12 知识图谱与题库（17856 题，CC BY-NC）
-│   ├── open_resources.json   # 开源资源与开放检索（53 项）
+│   ├── open_resources.json   # 开源资源导航
 │   ├── sources.json          # 资源中心信息源
 │   ├── pan_search.json       # 网盘搜索服务配置
 │   ├── manifest.json/sw.js   # PWA
@@ -267,7 +267,7 @@ dsh-examboost-ai/
 │   └── data/                 # 学习数据（运行时生成，不入库）
 ├── skills/examboost/         # Skill 形态（SKILL.md + 12 模块参考）
 ├── dist/examboost-full.md    # Skill 单文件合并版
-├── dsh-go-plugin/            # DSH 手机 App 原生插件（7 命令 + 3 面板）
+├── dsh-go-plugin/            # DSH 原生插件（dshGo 扩展点，7 命令 + 3 面板）
 ├── docs/                     # 教程、架构、安装、对比、更新日志
 ├── CREDITS.md                # 开源项目署名
 └── LICENSE                   # MIT
