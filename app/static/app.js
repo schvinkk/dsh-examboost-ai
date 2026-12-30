@@ -372,7 +372,7 @@ function obLabel(stage) {
 async function loadHome() {
   if (!obProfileData) obProfileData = await api("/api/profile");
   const prof = obProfileData.profile || {};
-  $("heroAvatar").textContent = obLabel(prof.stage);
+  $("heroAvatar").textContent = obIcon(prof.stage);
   $("heroTitle").textContent = prof.onboarded
     ? `${obLabel(prof.stage)} · ${prof.goal || "备考中"}` : "先认识一下你";
   $("heroGreeting").textContent = obProfileData.greeting || "先告诉我你的情况。";
@@ -1373,7 +1373,7 @@ function openProviderSheet() {
       <div class="row"><b>${esc(p.label)}</b>
         <span class="tag ${p.available ? "ok" : "plain"}">${p.available ? "可用" : "不可用"}</span>
         ${p.anon ? '<span class="tag">免登录</span>' : ""}</div>
-      <div class="note">${esc(p.desc)}${p.error ? "<br>⚠️ " + esc(p.error) : ""}</div>
+      <div class="note">${esc(p.desc)}${p.error && !p.available ? "<br>⚠️ " + esc(String(p.error).split("\n")[0].slice(0, 120)) : ""}</div>
       <div class="acts">
         <button class="btn xs ${p.id === (window.__activeId || "") ? "" : "sec"}" onclick="chooseProvider('${p.id}')">用这一路</button>
         ${p.switch_hint ? '<span class="note">需先在 DSH 设置里打开「本地转发」</span>' : ""}
@@ -2107,7 +2107,7 @@ async function loadSettings() {
       <span class="tag ${p.available ? "ok" : "plain"}">${p.available ? "可用" : "不可用"}</span>
       ${cfg.active && cfg.active.id === p.id ? '<span class="tag">使用中</span>' : ""}
       ${p.anon ? '<span class="tag plain">免登录</span>' : ""}</div>
-      <div class="note">${esc(p.desc)}${p.error ? "<br>⚠️ " + esc(p.error) : ""}</div>
+      <div class="note">${esc(p.desc)}${p.error && !p.available ? "<br>⚠️ " + esc(String(p.error).split("\n")[0].slice(0, 120)) : ""}</div>
       <div class="acts"><button class="btn xs ${cfg.active && cfg.active.id === p.id ? "" : "sec"}"
         onclick="chooseProvider('${p.id}')">${cfg.active && cfg.active.id === p.id ? "正在使用" : "切换到这里"}</button></div></div>`).join("");
 
@@ -2168,7 +2168,7 @@ async function clearMyBank() {
 }
 function about() {
   openSheet(`<h3>ℹ️ 关于 ExamBoost</h3>
-    <p class="note">综合备考学习引擎 v4.0.2 · MIT 开源</p>
+    <p class="note">综合备考学习引擎 v4.0.3 · MIT 开源</p>
     <div class="mt8">
       <div class="kv"><span>形态</span><b>独立软件 + Skill + dsh-go 原生插件</b></div>
       <div class="kv"><span>数据</span><b>按主站账号隔离，持久化到 Supabase</b></div>
@@ -2818,6 +2818,7 @@ function viewFromHash() {
   bind();
   bindOnboard();
   renderTabs();
+  refreshAiChip();   // 并行探测，不阻塞首屏/引导；首启跳过引导后也能得到真实状态
   // 先加载画像，决定是否弹引导
   obProfileData = await api("/api/profile");
   const prof = obProfileData.profile || {};

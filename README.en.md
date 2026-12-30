@@ -89,7 +89,7 @@ dsh plugin --profile web add /absolute/path/to/dsh-examboost-ai/dsh-go-plugin
 
 ### Hosted / Edge mode
 
-`supabase/functions/examboost-data/` contains the Supabase Edge Function mirror (device-scoped local data or account-scoped cloud data). Version `4.0.2`; tests include a Node contract harness with mocked PostgREST/RPC/AI gateway.
+`supabase/functions/examboost-data/` contains the Supabase Edge Function mirror (device-scoped local data or account-scoped cloud data). Version `4.0.3`; tests include a Node contract harness with mocked PostgREST/RPC/AI gateway.
 
 ## Data & privacy
 

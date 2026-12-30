@@ -36,7 +36,7 @@ import fsrs
 
 APP_DIR = Path(__file__).resolve().parent
 DATA_DIR = APP_DIR / "data"
-VERSION = "4.0.2"
+VERSION = "4.0.3"
 K12_VERSION = "v2026.12.11 (cn-math-taxonomy)"
 DEFAULT_PORT = 3000
 
@@ -194,17 +194,24 @@ def _provider_chain_base():
                                  args=(key, gen, cfg), daemon=True).start()
             return cached["providers"]
         if _prov_refreshing.get(key):
-            deadline = now + 10
-            while (_prov_refreshing.get(key) and _prov_cache.get(key) is None
-                   and datetime.now().timestamp() < deadline):
-                _prov_condition.wait(timeout=max(0.05, deadline - datetime.now().timestamp()))
-            cached = _prov_cache.get(key)
-            if cached:
-                return cached["providers"]
-            # 等待期间配置可能已变更（保存设置会 invalidate），必须重新读取当前配置。
-            cfg = llm_config()
+            # 已有后台探测在跑：先用乐观候选链，绝不阻塞界面请求
+            custom = None
+            if cfg.get("base_url"):
+                custom = {"base_url": cfg["base_url"], "api_key": cfg.get("api_key", ""),
+                          "model": cfg.get("model", ""),
+                          "ofm_standalone_key": cfg.get("ofm_standalone_key", "")}
+            return ellm.quick_providers(custom)
         _prov_refreshing[key] = True
         gen = _prov_gen.get(key, 0)
+        # 冷启动也直接返回乐观候选链，真实探测在后台进行（最长 6 秒不再阻塞首屏）
+        threading.Thread(target=_refresh_provider_cache_bg,
+                         args=(key, gen, cfg), daemon=True).start()
+        custom = None
+        if cfg.get("base_url"):
+            custom = {"base_url": cfg["base_url"], "api_key": cfg.get("api_key", ""),
+                      "model": cfg.get("model", ""),
+                      "ofm_standalone_key": cfg.get("ofm_standalone_key", "")}
+        return ellm.quick_providers(custom)
     providers = None
     try:
         providers = _discover_providers(cfg)

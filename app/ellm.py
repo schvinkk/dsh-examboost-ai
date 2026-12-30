@@ -261,6 +261,49 @@ def discover(custom=None):
     })
     return out
 
+def quick_providers(custom=None):
+    """不联网的乐观候选链：让界面与首次对话零等待，后台探测完成后替换。"""
+    ofm = read_ofm_settings()
+    standalone_key = (custom or {}).get("ofm_standalone_key", "")
+    out = []
+    if custom and custom.get("base_url"):
+        out.append({
+            "id": "custom", "label": "自定义服务", "desc": custom["base_url"],
+            "base_url": custom["base_url"].rstrip("/"), "key": custom.get("api_key", ""),
+            "model": custom.get("model", ""), "available": True, "models": [],
+            "error": "", "anon": False, "headers": {}, "weight": 0,
+        })
+    if ofm:
+        out.append({
+            "id": "ofm-forward", "label": "本机免费模型（本地转发）",
+            "desc": f"dsh-our-free-model 端口 {ofm['port']}" + ("" if ofm["enabled"] else "（转发开关未开）"),
+            "base_url": ofm["base_url"], "key": ofm["key"], "model": "",
+            "available": False, "models": [], "error": "正在后台检测…",
+            "anon": False, "headers": {}, "weight": 1, "switch_hint": not ofm["enabled"],
+        })
+    out.append({
+        "id": "ofm-standalone", "label": "本机免费模型（独立服务）", "desc": "端口 18900",
+        "base_url": "http://127.0.0.1:18900/v1", "key": standalone_key, "model": "",
+        "available": False, "models": [], "error": "正在后台检测…",
+        "anon": False, "headers": {}, "weight": 2,
+    })
+    out.append({
+        "id": "kilo", "label": "Kilo 免费网关（推荐）",
+        "desc": "无需登录、无需 Key，29 个免费模型，响应快",
+        "base_url": KILO_BASE, "key": "", "model": KILO_MODELS[0],
+        "available": True, "models": list(KILO_MODELS), "error": "",
+        "anon": True, "headers": dict(KILO_HEADERS), "weight": 3,
+    })
+    out.append({
+        "id": "anon", "label": "Pollinations 匿名池（备用）",
+        "desc": "无需登录；同一网络约 45 秒 1 次，限流时会自动改用 Kilo",
+        "base_url": ANON_BASE, "key": "", "model": "openai",
+        "available": True, "models": list(ANON_MODELS), "error": "",
+        "anon": True, "headers": {}, "weight": 4,
+    })
+    return out
+
+
 def pick_default(providers):
     # 与 discover()/chat_chain() 的优先级保持一致：用户自定义配置优先。
     for pid in ("relay", "custom", "ofm-forward", "ofm-standalone"):
