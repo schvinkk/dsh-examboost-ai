@@ -1,4 +1,4 @@
-"""ExamBoost 模型接入层：零配置优先，逐级回落，限流自动重试。
+"""kk-Ai ExamBoost 模型接入层：零配置优先，逐级回落，限流自动重试。
 
 通道优先级（先能用的先用，用户什么都不用填）：
   1. 用户自定义配置（设置页手动填写）
@@ -27,8 +27,8 @@ MAX_RETRY_WAIT = 50
 KILO_BASE = "https://ai-gateway.kilo.ai/api/v1"
 KILO_HEADERS = {
     "http-referer": "https://kilo.ai/",
-    "x-title": "ExamBoost",
-    "user-agent": "ExamBoost/1.0",
+    "x-title": "kk-Ai ExamBoost",
+    "user-agent": "kk-Ai-ExamBoost/4.5",
 }
 KILO_MODELS = ["kilo-auto/free", "openrouter/free", "nvidia/nemotron-3.5-lightning:free"]
 
@@ -222,7 +222,7 @@ def discover(custom=None):
             "desc": f"dsh-our-free-model 端口 {ofm['port']}" + ("" if ofm["enabled"] else "（转发开关未开）"),
             "base_url": ofm["base_url"], "key": ofm["key"], "model": "",
             "available": ok, "models": models,
-            "error": "" if ok else ("请在 DSH 设置 → Our Free Model → 本地转发 打开开关"
+            "error": "" if ok else ("请在本地转发客户端（如 dsh-our-free-model）设置里打开「本地转发」开关"
                                     if not ofm["enabled"] else err),
             "anon": False, "headers": {}, "weight": 1,
             "switch_hint": not ofm["enabled"],

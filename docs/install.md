@@ -1,6 +1,6 @@
-# 安装指南
+# kk-Ai ExamBoost 安装指南
 
-三种形态互不依赖，按需选一种即可。核心引擎相同。
+三种形态互不依赖，按需选一种即可：**独立软件 / 网站嵌入 / Skill 投喂**。核心引擎相同。
 
 ---
 
@@ -20,8 +20,8 @@ python3 --version
 ### 安装并启动
 
 ```bash
-git clone https://github.com/schvinkk/dsh-examboost-ai.git
-cd dsh-examboost-ai/app
+git clone https://github.com/schvinkk/kk-ai-examboost.git
+cd kk-ai-examboost/app
 bash deploy.sh
 ```
 
@@ -44,7 +44,7 @@ cd app && python3 server.py --port 3000
 启动时会打印：
 
 ```
-ExamBoost AI v1.0.0 已启动
+kk-Ai ExamBoost v4.5.0 已启动
   本机访问   : http://localhost:3000
   手机/平板  : http://192.168.x.x:3000  （需同一 WiFi）
   内置题库   : 323 题，用户题库 0 题
@@ -56,9 +56,9 @@ ExamBoost AI v1.0.0 已启动
 ### 停止 / 重启 / 看日志
 
 ```bash
-kill $(cat ~/ExamBoost/server.pid)     # 停止
+kill $(cat ~/kk-Ai ExamBoost/server.pid)     # 停止
 bash deploy.sh                          # 重启（会自动先停旧实例）
-tail -f ~/ExamBoost/server.log          # 日志
+tail -f ~/kk-Ai ExamBoost/server.log          # 日志
 ```
 
 ### 手机端
@@ -89,7 +89,7 @@ python server.py
 ### 手机 / 网页聊天
 
 1. 打开 [dist/examboost-full.md](../dist/examboost-full.md)
-2. 全选复制，发给你的 AI（DSH、Kimi、豆包、通义千问、Claude Code 等）
+2. 全选复制，发给你的 AI（豆包、Kimi、通义千问、Claude、ChatGPT、Claude Code 等）
 3. 后面加一句：`请按这些规则辅导我备考`
 
 单文件版已经把 12 个模块参考合并进去了，不用另外找 references 文件。
@@ -97,9 +97,9 @@ python server.py
 ### Claude Code / Codex
 
 ```bash
-git clone https://github.com/schvinkk/dsh-examboost-ai.git
-cp -r dsh-examboost-ai/skills/examboost ~/.claude/skills/    # Claude Code
-cp -r dsh-examboost-ai/skills/examboost ~/.agents/skills/    # Codex
+git clone https://github.com/schvinkk/kk-ai-examboost.git
+cp -r kk-ai-examboost/skills/examboost ~/.claude/skills/    # Claude Code
+cp -r kk-ai-examboost/skills/examboost ~/.agents/skills/    # Codex
 ```
 
 目录结构：
@@ -120,60 +120,19 @@ skills/examboost/
 
 ---
 
-## 三、DSH 原生插件（dshGo 扩展点）
+## 三、网站嵌入板块
 
-给 兼容 dshGo 扩展点的 DSH 客户端（DSH Go / KK Go 手机版等） 的原生界面加学习入口。
+已有网站时，可以只部署后端，把前端页面/脚本嵌进你的网站：
 
-### 安装
+1. 部署 `app/` 后端（`python3 server.py --host 127.0.0.1 --port 3000`，生产环境加 HTTPS 反向代理）。
+2. 在你的网站页面引入 `app/index.html` 的结构与 `app/static/` 资源，并把脚本改为指向后端：
 
-```bash
-dsh plugin --profile web add /绝对路径/dsh-examboost-ai/dsh-go-plugin
-```
+   ```html
+   <script src="/static/app.js" data-api-base="https://api.yourdomain.com"></script>
+   ```
 
-装上即生效，不用重启引擎。
-
-### 会出现什么
-
-| 位置 | 内容 |
-|------|------|
-| 输入框上方胶囊 | 「抽一题」「讲这题」 |
-| 长按 AI 回复的菜单 | 「记入错题本」 |
-| 输入框上方状态条 | 今日待复习数、错题数、正确率 |
-| 对话详情页 / 全部功能 | 学习看板、错题本、今日复习三个面板 |
-
-面板里的按钮可以直接把题目塞进输入框，让当前对话的 AI 带你做。
-
-### 数据来源
-
-插件不另存一份数据，直接读独立软件写在 `app/data/` 的 JSON 文件。它会按顺序探测这些位置，取第一个存在的：
-
-```
-$EXAMBOOST_DATA                       环境变量，优先级最高
-~/ExamBoost/data                      deploy.sh 的默认落点
-~/.examboost/data
-~/dsh-examboost-ai/app/data
-~/AI空间/ExamBoost-AI/app/data         手机上常见的存放位置
-<当前工作目录>/data
-<当前工作目录>/app/data
-```
-
-独立软件装在别的地方时，设一下环境变量再重启引擎：
-
-```bash
-export EXAMBOOST_DATA=/你的路径/data
-```
-
-没找到数据目录时，面板会显示一句提示让你先部署独立软件，不会假装自己有数据。
-
-### 校验与卸载
-
-```bash
-# 校验（需要 DSH 自带的 dsh-go-plugin 技能）
-node ~/.dsh/skills/dsh-go-plugin/kit/bin/check.mjs ./dsh-go-plugin --load
-
-# 卸载
-dsh plugin --profile web remove local-examboost
-```
+3. API 默认已配置 CORS；账号、权限与付费由你的网站负责，学习数据落在后端 `app/data/`（或 `--data-dir` 指定目录），请定期备份。
+4. 打开 `/api/health` 应返回 `"name": "kk-Ai ExamBoost"` 与 `"version": "4.5.0"`。
 
 ---
 
@@ -187,7 +146,6 @@ dsh plugin --profile web remove local-examboost
 | 顶栏显示「AI 未就绪」 | 检查网络；或设置 → 模型接入 → 填自己的 OpenAI 兼容 Base URL |
 | AI 出题等很久 | 匿名免费池高峰期会排队，正常 10-60 秒；换自己的模型最快 |
 | 刷新页面还是旧版 | 已修（Service Worker 走网络优先）；仍异常就浏览器强制刷新 Ctrl+Shift+R |
-| 改了 `lib/index.js` 插件没反应 | 原生插件的 JS 改动需要在 App「引擎」页重启引擎 |
 | 想清空学习数据 | 设置 → 数据 → 清空学习数据（会二次确认），或直接备份后删 `app/data/` |
 | 题库文件报错 | `python3 tools/validate_bank.py` 自检 |
 

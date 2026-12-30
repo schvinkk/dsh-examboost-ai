@@ -1,4 +1,4 @@
-/* ExamBoost AI — 纯前端 Word(.docx) 导出器（零依赖，离线可用）
+/* kk-Ai ExamBoost — 纯前端 Word(.docx) 导出器（零依赖，离线可用）
  * 生成的 .docx 为 OOXML 标准包，可用 Microsoft Word / WPS / LibreOffice 打开并自由修改。
  */
 (function (root, factory) {
@@ -208,8 +208,8 @@
     const docRels = XML_HEAD + '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' +
       '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>';
     const core = XML_HEAD + '<cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:dcterms="http://purl.org/dc/terms/" xmlns:dcmitype="http://purl.org/dc/dcmitype/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">' +
-      `<dc:title>${title}</dc:title><dc:creator>ExamBoost AI</dc:creator><cp:lastModifiedBy>ExamBoost AI</cp:lastModifiedBy><dcterms:created xsi:type="dcterms:W3CDTF">${iso}</dcterms:created><dcterms:modified xsi:type="dcterms:W3CDTF">${iso}</dcterms:modified></cp:coreProperties>`;
-    const app = XML_HEAD + '<Properties xmlns="http://schemas.openxmlformats.org/officeDocument/2006/extended-properties" xmlns:vt="http://schemas.openxmlformats.org/officeDocument/2006/docPropsVTypes"><Application>ExamBoost AI</Application></Properties>';
+      `<dc:title>${title}</dc:title><dc:creator>kk-Ai ExamBoost</dc:creator><cp:lastModifiedBy>kk-Ai ExamBoost</cp:lastModifiedBy><dcterms:created xsi:type="dcterms:W3CDTF">${iso}</dcterms:created><dcterms:modified xsi:type="dcterms:W3CDTF">${iso}</dcterms:modified></cp:coreProperties>`;
+    const app = XML_HEAD + '<Properties xmlns="http://schemas.openxmlformats.org/officeDocument/2006/extended-properties" xmlns:vt="http://schemas.openxmlformats.org/officeDocument/2006/docPropsVTypes"><Application>kk-Ai ExamBoost</Application></Properties>';
     return zipStore([
       { name: "[Content_Types].xml", content: contentTypes },
       { name: "_rels/.rels", content: rootRels },

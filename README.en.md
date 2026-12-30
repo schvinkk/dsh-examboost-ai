@@ -1,6 +1,6 @@
-# ExamBoost AI
+# kk-Ai ExamBoost
 
-> A full-audience study and exam-prep engine for **students, parents and teachers**: AI-assisted lesson prep, question generation, paper assembly, drilling, question search, spaced review, grading and learning reports. Built-in K-12 curriculum knowledge graph + civil-service / postgraduate question banks (**31,033 questions**), zero-config free LLM access, QR-code model setup and a plugin market. v4.4 adds **pro mock exams 2.0, grading center 2.0 with offline rule fallback, mistake book 2.0, study plans 2.0** and **editable Word (.docx) export** for papers, workbooks and mistake books. Three interoperable forms — **standalone web app**, **DSH native plugin** and **Skill** — share the same engine and data. Open source, free, non-profit.
+> A full-audience study and exam-prep engine for **students, parents and teachers**: AI-assisted lesson prep, question generation, paper assembly, drilling, question search, spaced review, grading and learning reports. Built-in K-12 curriculum knowledge graph + civil-service / postgraduate question banks (**31,033 questions**), zero-config free LLM access, QR-code model setup and a plugin market. v4.4 adds **pro mock exams 2.0, grading center 2.0 with offline rule fallback, mistake book 2.0, study plans 2.0** and **editable Word (.docx) export** for papers, workbooks and mistake books. Three interoperable forms — **standalone web app (PWA)**, **website embed** and **Skill for any AI assistant** — share the same engine and data, without tying users to any specific AI client. Open source, free, non-profit.
 
 **English | [中文](README.md)**
 
@@ -14,13 +14,13 @@
 | **Grading center 2.0 · offline rules + teacher override** | **Mistake book 2.0 · filter, redo, Word mistake book** |
 | ![Grading](docs/assets/grading.png) | ![Mistakes](docs/assets/mistakes.png) |
 
-<sub>Real running UI (v4.4.1 "Morning Notes" theme, Chromium 1440×900 viewport). 31,033 built-in questions · 4,422 K-12 knowledge points · 7,077 prerequisite edges · 13 subjects.</sub>
+<sub>Real running UI (v4.5.0 "Morning Notes" theme, Chromium 1440×900 viewport). 31,033 built-in questions · 4,422 K-12 knowledge points · 7,077 prerequisite edges · 13 subjects.</sub>
 
 ---
 
 ## What it is
 
-One local-first study engine covering primary school through graduate and civil-service exams. The same core powers the standalone app, the DSH plugin and the Skill:
+One local-first study engine covering primary school through graduate and civil-service exams. The same core powers the standalone app, the website embed and the Skill:
 
 - **Local-first**: study data lives in your own device's JSON files; no account required.
 - **Zero dependencies**: backend uses only the Python standard library.
@@ -72,17 +72,17 @@ One local-first study engine covering primary school through graduate and civil-
 
 | Form | Location | Use case |
 |---|---|---|
-| 🖥️ Standalone app | `app/` | Local web app on desktop/phone, PWA installable |
+| 🖥️ Standalone web app (PWA) | `app/` | Local web app on desktop/phone, installable to home screen, deployable on your own server |
+| 🌐 Website embed | `app/` API + your site frontend | Add an exam-prep module to an existing website with `data-api-base` |
 | 📄 Skill | `skills/examboost/` + `dist/examboost-full.md` | Paste into any AI assistant or install as a skill directory |
-| 📦 DSH native plugin | `dsh-go-plugin/` | Native capsules/panels on any DSH client implementing the `dshGo` extension point (DSH Go, KK Go Mobile, ...), reading the same data files |
 
 ### Standalone app
 
 Requires Python 3.8+ (no pip installs):
 
 ```bash
-git clone https://github.com/schvinkk/dsh-examboost-ai.git
-cd dsh-examboost-ai/app
+git clone https://github.com/schvinkk/kk-ai-examboost.git
+cd kk-ai-examboost/app
 bash deploy.sh
 ```
 
@@ -97,17 +97,23 @@ cp -r skills/examboost ~/.claude/skills/     # Claude Code
 cp -r skills/examboost ~/.agents/skills/     # Codex
 ```
 
-### DSH plugin
+### Website embed
 
-```bash
-dsh plugin --profile web add /absolute/path/to/dsh-examboost-ai/dsh-go-plugin
+Deploy the backend and point the frontend at it:
+
+```html
+<script src="/static/app.js" data-api-base="https://api.yourdomain.com"></script>
 ```
+
+CORS is enabled for API routes; the website keeps the shell/accounts while kk-Ai ExamBoost handles generation, papers, grading, mistakes and reports.
+
+> **v4.5.0 rebrand:** the GitHub repository was renamed from `dsh-examboost-ai` to [`kk-ai-examboost`](https://github.com/schvinkk/kk-ai-examboost) (old links redirect). The DSH-specific plugin (`dsh-go-plugin/`) was removed; the app is no longer distributed as a DSH plugin, while optional local model-forward detection remains as one AI provider option.
 
 ### Hosted / Edge mode
 
 `docs/LEARNING-SCIENCE.md` maps every core learning feature to its evidence base (retrieval practice, mastery learning, spacing/FSRS, interleaving, feedback, cognitive load, OER). `app/open_resources.json` lists 53 open education / academic / learning-science sources, and `/api/open-resources/search` provides multi-platform search links plus live OpenAlex results.
 
-`supabase/functions/examboost-data/` contains the Supabase Edge Function mirror (device-scoped local data or account-scoped cloud data). Version `4.4.1`; tests include a Node contract harness with mocked PostgREST/RPC/AI gateway.
+`supabase/functions/examboost-data/` contains the Supabase Edge Function mirror (device-scoped local data or account-scoped cloud data). Version `4.5.0`; tests include a Node contract harness with mocked PostgREST/RPC/AI gateway.
 
 ## Data & privacy
 
@@ -118,7 +124,7 @@ dsh plugin --profile web add /absolute/path/to/dsh-examboost-ai/dsh-go-plugin
 ## Testing
 
 ```bash
-cd repos/dsh-examboost-ai
+cd repos/kk-ai-examboost
 python3 -m unittest discover -s tests        # 80 tests
 node tests/examboost-edge-harness.mjs         # 74 hosted Edge contract checks
 node --test tests/*.test.mjs                  # 49 Node tests (domain, papers, DOCX, v4.4 learning loop)
@@ -130,7 +136,7 @@ python3 scripts/validate_backup.py <backup.json>
 ## Project layout
 
 ```
-dsh-examboost-ai/
+kk-ai-examboost/
 ├── app/                      # standalone app (server, bank, K12 graph, PWA)
 │   ├── server.py             # stdlib HTTP API server
 │   ├── edata.py              # storage + SM-2 / FSRS / BKT
@@ -143,7 +149,6 @@ dsh-examboost-ai/
 │   └── deploy.sh / start.bat
 ├── skills/examboost/         # Skill form
 ├── dist/examboost-full.md    # single-file Skill bundle
-├── dsh-go-plugin/            # DSH native plugin
 ├── supabase/functions/examboost-data/  # Edge Function hosted form
 ├── tools/validate_bank.py    # bank quality gate
 ├── tests/                    # Python / Node / Edge contract tests

@@ -1,12 +1,12 @@
-# ExamBoost AI
+# kk-Ai ExamBoost
 
-> 面向**家长、老师、学生**的全人群教育辅助 AI 工具：AI 赋能备课、出题、组卷、刷题、搜题、复习、批改、学情报告。内置 K12 课标知识图谱 + 考公/考研真题题库（共 **31033 题**）、免费大模型零配置、扫码接入模型、插件市场。**专业模考 2.0、批改中心 2.0、错题本 2.0、学习计划 2.0** 全部到位；试卷、练习卷、错题册支持一键导出**可编辑 Word（.docx）**。提供**网站嵌入板块**、**DSH 插件**、**Skill 投喂**三种形态，功能等价。开源、免费、非盈利。
+> 面向**家长、老师、学生**的全人群教育辅助 AI 工具：AI 赋能备课、出题、组卷、刷题、搜题、复习、批改、学情报告。内置 K12 课标知识图谱 + 考公/考研真题题库（共 **31033 题**）、免费大模型零配置、扫码接入模型、插件市场。**专业模考 2.0、批改中心 2.0、错题本 2.0、学习计划 2.0** 全部到位；试卷、练习卷、错题册支持一键导出**可编辑 Word（.docx）**。提供**独立 Web 软件（PWA）**、**网站嵌入板块**、**Skill 投喂给任意 AI** 三种形态，功能等价、不绑定特定 AI 客户端。开源、免费、非盈利。
 >
-> A full-audience education AI assistant for **parents, teachers and students**: AI-powered lesson prep, question generation, paper assembly, drilling, search, review, grading and learning reports. Built-in K12 curriculum knowledge graph + civil-service/postgraduate question banks (**31,033 questions** total), zero-config free LLM access, QR-code model setup, and a plugin market. v4.4 adds pro mock exams 2.0, a grading center 2.0 with offline rule fallback, a mistake book 2.0, study plans 2.0, and **editable Word (.docx) export** for papers, workbooks and mistake books. Three equivalent forms: **website embed**, **DSH plugin**, **Skill**. Open source, free, non-profit.
+> A full-audience education AI assistant for **parents, teachers and students**: AI-powered lesson prep, question generation, paper assembly, drilling, search, review, grading and learning reports. Built-in K12 curriculum knowledge graph + civil-service/postgraduate question banks (**31,033 questions** total), zero-config free LLM access, QR-code model setup, and a plugin market. v4.4 adds pro mock exams 2.0, a grading center 2.0 with offline rule fallback, a mistake book 2.0, study plans 2.0, and **editable Word (.docx) export** for papers, workbooks and mistake books. Three equivalent forms: **standalone web app (PWA)**, **website embed** and **Skill for any AI assistant**. Open source, free, non-profit.
 
 **中文 | [English](README.en.md)** · [快速上手](#快速开始) · [原理与流程](#原理与流程) · [更新日志](docs/changelog.md)
 
-![ExamBoost AI 横幅](docs/assets/banner.png)
+![kk-Ai ExamBoost 横幅](docs/assets/banner.png)
 
 ## 界面实拍
 
@@ -18,7 +18,7 @@
 | **批改中心 2.0 · 本地规则 + 教师改判** | **错题本 2.0 · 筛选重做 / Word 错题册** |
 | ![批改中心](docs/assets/grading.png) | ![错题本](docs/assets/mistakes.png) |
 
-<sub>真实运行界面截图（v4.4.1「晨光笔记」主题，Chromium 1440×900 视口）· 核心数据：**31,033** 道内置题 · **4,422** 个 K12 知识点 · **7,077** 条先修关系 · **13** 个学科。</sub>
+<sub>真实运行界面截图（v4.5.0「晨光笔记」主题，Chromium 1440×900 视口）· 核心数据：**31,033** 道内置题 · **4,422** 个 K12 知识点 · **7,077** 条先修关系 · **13** 个学科。</sub>
 
 ---
 
@@ -96,13 +96,22 @@
 
 ---
 
+## v4.5.0 更新：品牌升级为 kk-Ai ExamBoost，移除 DSH 插件形态
+
+- **项目正式更名为 kk-Ai ExamBoost**：GitHub 仓库由 `dsh-examboost-ai` 更名为 [`kk-ai-examboost`](https://github.com/schvinkk/kk-ai-examboost)（旧链接自动跳转）；界面标题、PWA 名称、关于页、导出文件名、学情报告、托管 Edge 版本与文档同步更新。
+- **不再作为 DSH 插件分发**：删除 `dsh-go-plugin/` 目录与相关安装说明；保留三种对普通用户和 AI 客户端都更通用的配合方式：**独立 Web 软件（PWA）**、**网站嵌入板块（API + 前端 `data-api-base`）**、**Universal Skill 投喂给任意 AI（豆包 / 通义 / Kimi / Claude / ChatGPT 等）**。
+- **面向 AI 使用者的能力全部保留**：零配置免费模型通道、扫码接入模型、任意 OpenAI 兼容接口、DSH/本地模型转发通道自动探测（可选模型来源，不需要安装任何 DSH 插件）均可继续使用。
+- **数据与接口向后兼容**：备份档案内部标识仍为 `ExamBoost` / `format_version: 2`，既有 `app/data/` 数据可直接升级使用；`/api/health` 与 `/api/config` 新增 `name: "kk-Ai ExamBoost"` 字段并保持原有字段不变。
+
+---
+
 ## 快速开始
 
 需要 Python 3.8+，**不需要 pip 装任何依赖**。
 
 ```bash
-git clone https://github.com/schvinkk/dsh-examboost-ai.git
-cd dsh-examboost-ai/app
+git clone https://github.com/schvinkk/kk-ai-examboost.git
+cd kk-ai-examboost/app
 bash deploy.sh          # Linux / macOS / Android(proot) / WSL
 # Windows：双击 start.bat
 ```
@@ -119,16 +128,15 @@ bash deploy.sh --api-base https://api.yourdomain.com   # 网站嵌入：生成�
 
 | 形态 | 位置 | 适合 |
 |---|---|---|
-| 🌐 **网站嵌入板块** | `app/` 后端 API + 你的网站前端 | 已有网站，加一个备考板块，用户无需安装 |
-| 📦 **DSH 原生插件** | `dsh-go-plugin/` | 在兼容 dshGo 扩展点的 DSH 客户端（DSH Go / KK Go 手机版等）里看进度、抽题、搜题、批改 |
-| 📄 **Skill 投喂** | `dist/examboost-full.md` | 复制规则发给任意 AI（豆包/通义/Kimi/Claude 等），AI 按流程辅导 |
+| 🖥️ **独立 Web 软件（PWA）** | `app/` | 电脑 / 手机本地直接使用，可添加到主屏离线打开壳；也可部署到自己的服务器 |
+| 🌐 **网站嵌入板块** | `app/` 后端 API + 你的网站前端 | 已有网站，加一个备考板块，用户无需安装、无需了解部署 |
+| 📄 **Skill 投喂** | `dist/examboost-full.md` | 复制规则发给任意 AI（豆包 / 通义 / Kimi / Claude / ChatGPT 等），AI 按流程辅导 |
 
-**网站嵌入**：部署后端得到 API 地址 → 前端 `index.html` 的 `<script src="/static/app.js" data-api-base="https://你的后端">` 指向它 → 跨域已开放（CORS）。
+**独立软件**：`cd app && bash deploy.sh`（Windows 双击 `start.bat`），本机打开 `http://localhost:3000`；手机连同一 WiFi 访问局域网地址，浏览器「添加到主屏」即可像 App 一样使用。
 
-**DSH 插件**：`dsh plugin --profile web add /绝对路径/dsh-examboost-ai/dsh-go-plugin`，读独立软件同一份 `data/`，7 个命令（抽一题/讲这题/K12搜题/K12抽题/K12先修链/识别试卷模板/AI批改）+ 学习看板/错题本/复习三面板。
-> 面向 DeepSeek Harness（DSH）生态：原生面板走 DSH 的 `dshGo` 扩展点，凡实现该扩展点的 DSH 客户端（DSH Go、KK Go 手机版等）通用；不依赖该扩展点的 DSH 客户端可直接使用 Skill / 网站形态，数据与规则完全一致。目录名 `dsh-go-plugin/` 仅为兼容旧安装命令保留。
+**网站嵌入**：部署后端得到 API 地址 → 前端 `index.html` 的 `<script src="/static/app.js" data-api-base="https://你的后端">` 指向它 → 跨域已开放（CORS）。网站只负责外壳与账号，出题、组卷、批改、错题与学情数据全部走 kk-Ai ExamBoost API。
 
-**Skill**：把 `dist/examboost-full.md` 全文发给 AI，说「按这些规则辅导我备考」；或 `cp -r skills/examboost ~/.claude/skills/`。
+**Skill**：把 `dist/examboost-full.md` 全文发给 AI，说「按这些规则辅导我备考」；或 `cp -r skills/examboost ~/.claude/skills/`（Claude Code / Codex 等支持 Skill 目录的客户端同样可用）。
 
 ---
 
@@ -146,12 +154,11 @@ bash deploy.sh --api-base https://api.yourdomain.com   # 网站嵌入：生成�
                  REST API           │           直接读 data/ 文件
         ┌───────────────────────────┼───────────────────────────┐
         ▼                           ▼                           ▼
-  🌐 网站/PWA 前端            📦 DSH 插件               📄 Skill 规则文本
-  index.html + app.js       dsh-go-plugin/            SKILL.md 投喂给
-  （可嵌入你的网站）          （7 命令 + 3 面板）        任意 AI 执行
+  🌐 独立网站 / PWA 前端      🌐 嵌进你的网站板块         📄 Skill 规则文本
+  app/index.html + app.js   同一前端 + data-api-base     SKILL.md 投喂给任意 AI
 ```
 
-三种形态**共用同一套数据和算法**，不存在同步问题：插件和 Skill 读/遵循的就是后端写的 `data/` 与规则。
+三种形态**共用同一套数据和算法**，不存在同步问题：独立软件、网站板块与 Skill 遵循的就是后端写的 `data/` 与规则。
 
 ### 2. 后端模块划分
 
@@ -252,7 +259,7 @@ data_k12/*.json         (eqbank/ek12)        │            knowledge.json（掌
 ## 项目结构
 
 ```
-dsh-examboost-ai/
+kk-ai-examboost/
 ├── app/                      # 独立软件 / 后端 API
 │   ├── server.py             # HTTP 服务与 API 路由（标准库）
 │   ├── edata.py              # 存储层 + SM-2 / BKT 算法
@@ -274,7 +281,6 @@ dsh-examboost-ai/
 │   └── data/                 # 学习数据（运行时生成，不入库）
 ├── skills/examboost/         # Skill 形态（SKILL.md + 12 模块参考）
 ├── dist/examboost-full.md    # Skill 单文件合并版
-├── dsh-go-plugin/            # DSH 原生插件（dshGo 扩展点，7 命令 + 3 面板）
 ├── docs/                     # 教程、架构、安装、对比、更新日志
 ├── CREDITS.md                # 开源项目署名
 └── LICENSE                   # MIT

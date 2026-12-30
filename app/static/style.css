@@ -1,4 +1,4 @@
-/* ExamBoost AI — 移动端优先样式
+/* kk-Ai ExamBoost — 移动端优先样式
    设计目标：手机竖屏单手操作、导航不重叠、暗色自适应、卡片层次清晰 */
 
 :root {
@@ -893,9 +893,10 @@ input:focus, select:focus, textarea:focus { border-color: var(--p); box-shadow: 
 .card.hero .grid.c3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 @media (max-width: 520px) {
   .grid.c4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .topbar h1 { font-size: 15.5px; }
+  .topbar h1 { font-size: 14.5px; white-space: nowrap; gap: 0; }
+  .topbar h1 small { display: none; }
   .topbar .sub { display: none; }
-  .ai-chip { padding: 4px 9px; max-width: 132px; font-size: 11px; }
+  .ai-chip { padding: 4px 8px; max-width: 112px; font-size: 10.5px; }
   .card.hero .grid.c3 { gap: 6px; }
   .card.hero .grid.c3 .stat { padding: 8px 4px; }
   .card.hero .grid.c3 .stat .n { font-size: 20px; }

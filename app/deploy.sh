@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# ExamBoost AI 一键部署（Linux / macOS / Android proot / WSL）
+# kk-Ai ExamBoost 一键部署（Linux / macOS / Android proot / WSL）
 # 用法：bash deploy.sh [--port 3000] [--data-dir 路径] [--no-open]
 set -u
 
@@ -22,7 +22,7 @@ while [ $# -gt 0 ]; do
 done
 
 echo "======================================"
-echo "  ExamBoost AI 部署"
+echo "  kk-Ai ExamBoost 部署"
 echo "======================================"
 
 # [1/5] 环境检查

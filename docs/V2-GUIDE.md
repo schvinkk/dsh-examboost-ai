@@ -1,6 +1,6 @@
-# ExamBoost v2 保姆级使用指南
+# kk-Ai ExamBoost 保姆级使用指南
 
-> 一句话：**同一套备考内核，四种用法**。你是谁、考什么、有没有资料，工具先问清楚再给内容；你给的每一份资料、AI 出的每一道题，都能追到出处。
+> 一句话：**同一套备考内核，三种用法**（独立软件 / 网站嵌入 / Skill 投喂）。你是谁、考什么、有没有资料，工具先问清楚再给内容；你给的每一份资料、AI 出的每一道题，都能追到出处。
 
 ---
 
@@ -9,11 +9,11 @@
 | 你的情况 | 用哪个 | 一句话 |
 |---|---|---|
 | 就想自己部署一个网页/软件，手机上或电脑上打开就用 | **独立软件（app/）** | 最完整，所有功能都在这 |
-| 用 DSH 客户端（DSH Go / KK Go 手机版等），想直接在原生界面里抽题、看复习 | **DSH 原生插件** | 针对 dsh 深度优化，和网页共用数据 |
+| 已有自己的网站，想加一个备考板块 | **网站嵌入** | 网站负责外壳与账号，功能全部走 kk-Ai ExamBoost API |
 | 用 Claude Code / Cursor / Codex / 任何支持 Skill 的 AI 工具 | **Skill** | 把"备考教练"装进你现有的 AI 里 |
 | 要把 Skill 发给别人、或离线 Single-file 分发 | **dist/examboost-full.md** | 一个文件就是完整 Skill |
 
-**重要：独立软件和 DSH 原生插件、Skill 共用同一套"行为规范"**（首启画像、三级溯源、FSRS-5 复习）。独立软件和插件还共用同一份学习数据（`data/` 目录），不重复存。
+**重要：独立软件、网站嵌入和 Skill 共用同一套"行为规范"**（首启画像、三级溯源、FSRS-5 复习）。独立软件与网站嵌入共用同一份后端 API 与 `data/` 数据目录，不重复存。
 
 ---
 
@@ -23,7 +23,7 @@
 
 ```bash
 # 1. 进入 app 目录
-cd /sdcard/AI空间/ExamBoost-AI/app
+cd /sdcard/AI空间/kk-Ai ExamBoost-AI/app
 
 # 2. 启动（默认 3000 端口）
 bash deploy.sh
@@ -46,7 +46,7 @@ bash deploy.sh
 ### 1.2 电脑上部署（Windows / macOS / Linux）
 
 ```bash
-cd ExamBoost-AI/app
+cd kk-Ai ExamBoost-AI/app
 python3 server.py            # 或 Windows: python server.py
 # 浏览器打开 http://127.0.0.1:3000
 ```
@@ -94,44 +94,15 @@ python3 server.py            # 或 Windows: python server.py
 
 ---
 
-## 四、DSH 原生插件（针对 dsh 深度优化）
+
+## 四、Skill（装进任何支持 Skill 的 AI）
 
 ### 4.1 装哪
-
-`dsh-go-plugin/` 目录。
-
-### 4.2 怎么装
-
-```bash
-# 用官方检查器验证（可选）
-node /root/.dsh/skills/dsh-go-plugin/kit/bin/check.mjs dsh-go-plugin --load
-
-# 装进当前主机
-dsh plugin --profile web add /sdcard/AI空间/ExamBoost-AI/dsh-go-plugin
-```
-
-### 4.3 在哪用、能干什么
-
-装好后，在 DSH 原生界面里：
-- **输入框上方胶囊**：「抽一题」「讲这题」
-- **长按 AI 回复**：「记入错题本」
-- **底部状态条**：今日复习数 / 错题数 / 正确率
-- **3 个面板**：学习看板、错题本、今日复习
-
-插件**直接读独立软件的 `data/` 目录**，两边数据完全一致。所以要先部署独立软件并答过题，插件才有内容显示。
-
-dsh 专属优化：面板用的是 DSH 原生卡片/图表组件（不是网页嵌壳），响应快、跟系统主题走。
-
----
-
-## 五、Skill（装进任何支持 Skill 的 AI）
-
-### 5.1 装哪
 
 - 多文件版：`skills/examboost/`（含 13 个 references 参考文档）
 - 单文件版：`dist/examboost-full.md`（一个文件就是完整内容，方便分发）
 
-### 5.2 怎么装（以 Claude Code 为例，其他工具类似）
+### 4.2 怎么装（以 Claude Code 为例，其他工具类似）
 
 ```bash
 # 方式 A：把整个 skills/examboost 目录放到 AI 工具的 skills 目录
@@ -141,7 +112,7 @@ cp -r skills/examboost ~/.claude/skills/
 cat dist/examboost-full.md
 ```
 
-### 5.3 在哪用、能干什么
+### 4.3 在哪用、能干什么
 
 装好后，直接对你现有的 AI 说考试相关的话，比如"我要考行测""帮我分析这份笔记出题"，它会：
 1. 先确认你的身份和目标（如果还没说）
@@ -152,10 +123,24 @@ Skill 是**通用形态**：Claude Code、Cursor、Codex、Gemini CLI 等能装 
 
 ---
 
+## 五、网站嵌入（接入你的网站）
+
+1. 部署 `app/` 后端并记下 API 地址（如 `https://api.yourdomain.com`）。
+2. 在你的网站前端引入 `app/index.html` 的页面结构，并让 `app.js` 指向后端：
+
+   ```html
+   <script src="/static/app.js" data-api-base="https://api.yourdomain.com"></script>
+   ```
+
+3. API 默认已开放 CORS 供网站调用；账号、支付与权限由你的网站负责，kk-Ai ExamBoost 聚焦备考功能本身。
+4. 打开首页确认 `/api/health` 返回 `"version": "4.5.0"`，再走一遍「刷题 → 试卷工坊 → Word 导出」即可验证闭环。
+
+---
+
 ## 六、文件清单：每个文件是干什么的
 
 ```
-ExamBoost-AI/
+kk-ai-examboost/
 ├── app/                          ← 独立软件（完整功能）
 │   ├── server.py                 ← 本地服务 + REST API（启动入口）
 │   ├── core.py                   ← 统一内核：画像/溯源/资料中枢（v2 新增）
@@ -168,9 +153,6 @@ ExamBoost-AI/
 │   ├── data_bank/                ← 内置题库（考公160+其他160）
 │   ├── data/                     ← 你的学习数据（运行时生成，不上传）
 │   └── deploy.sh                 ← 一键部署脚本
-├── dsh-go-plugin/                ← DSH 原生插件（dshGo 扩展点）（手机 App 用）
-│   ├── package.json              ← dshGo 清单（v2.0.0）
-│   └── lib/index.js              ← 插件逻辑
 ├── skills/examboost/             ← Skill 多文件版（通用 AI 工具）
 │   ├── SKILL.md                  ← 主指令
 │   └── references/               ← 各科备考参考文档
@@ -199,9 +181,6 @@ ExamBoost-AI/
 
 **Q：AI 出的题标了 ⚠️ 是什么意思？**
 表示资料里没有、AI 自己编的，请务必自己核对。🟢 才是能追到你资料的。
-
-**Q：插件里看不到数据？**
-插件读独立软件的 data 目录。先在网页版部署并答几题，插件就有内容了。数据目录路径可在看板底部看到。
 
 **Q：换设备数据怎么迁移？**
 "我的 → 备份下载"导出，到新设备导入。
