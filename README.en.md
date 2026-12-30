@@ -89,7 +89,9 @@ dsh plugin --profile web add /absolute/path/to/dsh-examboost-ai/dsh-go-plugin
 
 ### Hosted / Edge mode
 
-`supabase/functions/examboost-data/` contains the Supabase Edge Function mirror (device-scoped local data or account-scoped cloud data). Version `4.1.0`; tests include a Node contract harness with mocked PostgREST/RPC/AI gateway.
+`docs/LEARNING-SCIENCE.md` maps every core learning feature to its evidence base (retrieval practice, mastery learning, spacing/FSRS, interleaving, feedback, cognitive load, OER). `app/open_resources.json` lists 53 open education / academic / learning-science sources, and `/api/open-resources/search` provides multi-platform search links plus live OpenAlex results.
+
+`supabase/functions/examboost-data/` contains the Supabase Edge Function mirror (device-scoped local data or account-scoped cloud data). Version `4.2.0`; tests include a Node contract harness with mocked PostgREST/RPC/AI gateway.
 
 ## Data & privacy
 

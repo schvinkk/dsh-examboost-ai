@@ -185,6 +185,7 @@
             <label>练习方式</label>
             <div class="pw-chips" id="pfModeChips">
               <button type="button" data-m="random" class="on">📖 逐题精练（答完看解析）</button>
+              <button type="button" data-m="interleave">🔀 交错练习（混合章节，推荐）</button>
               <button type="button" data-m="weak">🔥 薄弱点强化</button>
               <button type="button" data-m="mistakes">📕 错题重刷</button>
             </div>
@@ -267,8 +268,8 @@
   <!-- ============ 复习 ============ -->
   <section class="view" id="v-review">
     <div class="card tight">
-      <h3>⏰ 间隔复习（SM-2）</h3>
-      <p>答错的题自动进入复习队列，按记忆曲线到期提醒。自评记忆效果，间隔随之调整。</p>
+      <h3>⏰ 间隔复习 · FSRS-5（主动回忆版）</h3>
+      <p>答错的题自动进入复习队列，按 FSRS 记忆模型预测到期时间。每张卡先只给题目，请在心里/草稿纸回忆后再点「看答案」，最后按真实情况自评——先回忆再看答案，长期记得更牢。</p>
       <div class="row mt8">
         <span class="tag plain">队列 <b id="rvTotal">0</b></span>
         <span class="tag warn">今日到期 <b id="rvDue">0</b></span>

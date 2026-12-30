@@ -1,5 +1,33 @@
 # 更新日志（Changelog）
 
+## v4.2.0 (2026-12-30) — 学习科学内核 + 开放教育资源融合
+
+> 回应「去找更多开源教育资料来源并结合进来，学习全球优秀教育产品与学术文献中的理论/方法框架」。
+> 这一版没有堆花哨功能，而是把每一个学习环节都对标学习科学证据，并把开放教材/课程/学术检索真正接到产品里。
+
+**学习科学落地（可解释、可验证）**
+- **主动回忆复习**：复习页默认只给题目，新增「给点提示 → 看答案 → 自评」三步；显示 FSRS-5 记忆稳定度与当前可回忆概率；排程依据 FSRS（Difficulty/Stability/Retrievability）。
+- **交错练习模式**：四步选题器新增「🔀 交错练习」；后端 `/api/questions?mode=interleave` 在同学段/年级/科目内跨章节轮流混合抽题，返回混合章节数。
+- **错因诊断**：答错后即时出现 6 类错因芯片（概念不清 / 审题偏差 / 计算失误 / 记忆遗忘 / 方法不当 / 粗心大意），一键写入错题本并进入学情报告错因分布。
+- **掌握度地图**：学情报告新增四阶掌握度（掌握 / 巩固 / 初识 / 未开始），由 BKT 概率驱动，展示每科掌握度进度条与汇总。
+- **依据学习科学的「下一步」**：学情报告新增「🧭 下一步先做什么？」卡片，按 到期复习 → 待消灭错题 → 最薄弱点强化 → 交错练习 自动排序，一键直达。
+- **学习科学文档**：[docs/LEARNING-SCIENCE.md](docs/LEARNING-SCIENCE.md) 逐条记录 9 条理论依据、产品落点、代码位置与引用来源（Roediger & Karpicke 2006、Bloom 1984、Cepeda 2006、Rohrer & Taylor 2007、Hattie & Timperley 2007、Sweller 1988、Khan Academy、Duolingo、FSRS、OER 指南）。
+
+**开放教育资源与学术检索**
+- `app/open_resources.json` 由 22 项扩展到 **53 项**：新增 OpenStax、LibreTexts、MIT OCW、可汗学院、PhET、CK-12、OER Commons、Open Textbook Library、国家中小学/高等教育智慧教育平台、中国大学MOOC、学堂在线、国家哲学社会科学文献中心、人教社电子教材；OpenAlex、Semantic Scholar、arXiv、DOAJ、Europe PMC、Crossref、CORE、OpenCitations；FSRS4Anki 及 9 条学习科学文献/博客。
+- 新增 `/api/open-resources/search?q=`：输入关键词即生成 17 个开放平台的一键检索入口，并实时调用 **OpenAlex**（免费无需 Key）返回开放论文结果；断网时自动降级。
+- 资料页「🌍 开源学习资源与开放检索」重构：**已内置数据置顶**（4 个已内置数据 + 9 项已应用方法），其余按教材/官方平台/学术检索/方法分组并标注许可。
+- 新增 `docs/LEARNING-SCIENCE.md`；`CREDITS.md` 补充开放资源与理论引用署名。
+
+**修复与打磨**
+- 复习页标题由「SM-2」更正为实际的「FSRS-5」并说明主动回忆法。
+- 学情报告数据请求补齐 `/api/knowledge`；下一步操作可直接跳转复习/错题本/薄弱强化/交错练习。
+- 版本号统一 4.2.0；Service Worker 缓存 v9→v10。
+
+**测试与验证**
+- Python 新增 `tests/test_learning_science_v42.py`：开放资源结构/数量/许可、搜索链接生成、OpenAlex 降级、交错练习、报告掌握度地图与下一步建议、复习卡 FSRS 字段与隐藏答案标记。
+- Node 语法检查、domain 测试、Edge harness、Playwright 桌面 + 手机端全流程走查（主动回忆 → 自评 → 错因诊断 → 交错练习 → 学情报告下一步 → 开放资源搜索）。
+
 ## v4.1.0 (2026-12-30) — 学习范围全链路重构（年级 / 章节 / 知识点 / 题型 / 难度 / 题量）
 
 > 回应真实使用反馈：「引导里能选身份，但刷题、出题时不能选几年级，步骤不清楚，普通人不知道怎么用」。

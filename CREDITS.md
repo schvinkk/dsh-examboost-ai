@@ -129,3 +129,56 @@ K12 知识图谱与题库数据（`app/data_k12/`）来自 **[cn-math-taxonomy](
 - 本项目采用 MIT 许可证发布；如与上游项目许可证冲突，以相应上游项目的许可证要求为准，并保留原作者署名。
 
 **向所有开源作者致敬，感谢你们让 AI 学习工具生态如此繁荣。**
+
+
+---
+
+## 五、开放教育资源与学习科学理论（v4.2 新增）
+
+以下来源均为公开可访问的开放教育平台、学术论文或方法论资料，本项目的使用方式为**链接导航、方法借鉴与学术引用**，不复制、不随仓库分发其受限内容；各资源的许可与版权归原作者/机构所有，使用前请遵守原站条款。
+
+### 开放教材与课程
+| 来源 | 许可 | 说明 |
+|---|---|---|
+| [OpenStax](https://openstax.org/subjects) | 各书 CC BY / CC BY-NC-SA | 莱斯大学非营利开放教材 |
+| [LibreTexts](https://libretexts.org/) | 各库 CC BY-NC-SA 等 | 开放教材与可重混课程 |
+| [MIT OpenCourseWare](https://ocw.mit.edu/) | CC BY-NC-SA 4.0 | 麻省理工开放课程资料 |
+| [Khan Academy](https://zh.khanacademy.org/) | 非营利免费使用 | 掌握学习 + 即时反馈的全球标杆 |
+| [PhET Interactive Simulations](https://phet.colorado.edu/zh_CN/) | CC BY-NC 4.0 | 互动科学/数学仿真实验 |
+| [CK-12](https://www.ck12.org/student/) | CK-12 许可 / CC BY-NC | K12 自适应教材 |
+| [OER Commons](https://oercommons.org/) | 按资源 CC 许可 | 开放教育资源公共库 |
+| [Open Textbook Library](https://open.umn.edu/opentextbooks) | 按书开放许可 | 同行评审开放教材目录 |
+| [国家中小学智慧教育平台](https://basic.smartedu.cn/) | 官方免费 | 教育部官方中小学资源 |
+| [国家高等教育智慧教育平台](https://higher.smartedu.cn/) | 官方免费 | 国家级高校课程与教材 |
+| [中国大学MOOC](https://www.icourse163.org/) | 免费学习 / 部分认证收费 | 高校名师慕课 |
+| [学堂在线](https://www.xuetangx.com/) | 免费 / 部分收费 | 清华大学发起的中文慕课平台 |
+| [国家哲学社会科学文献中心](https://www.ncpssd.org/) | 免费公益使用 | 社科期刊、图书与古籍 |
+| [人民教育出版社](https://www.pep.com.cn/) | 版权归人教社，免费在线阅读 | 人教版电子教材 |
+
+### 开放学术检索
+| 来源 | 许可 | 说明 |
+|---|---|---|
+| [OpenAlex](https://openalex.org/) | CC0 元数据 / API 免费可起步 | 已接入实时检索（无 Key） |
+| [Semantic Scholar](https://www.semanticscholar.org/) | 免费检索 / API 可选 Key | 学术搜索与引文 |
+| [arXiv](https://arxiv.org/) | 开放预印本 | 物理/数学/计算机等预印本 |
+| [DOAJ](https://doaj.org/) | 开放获取期刊目录 | 经审核 OA 期刊与文章 |
+| [Europe PMC](https://europepmc.org/) | 开放获取 | 生命科学文献 |
+| [Crossref](https://www.crossref.org/) | 开放元数据 | DOI 学术元数据 |
+| [CORE](https://core.ac.uk/) | 开放获取聚合 | 机构库与期刊论文 |
+| [OpenCitations](https://opencitations.net/) | CC0 引文数据 | 开放引文关系 |
+
+### 学习科学理论与算法方法（仅引用/借鉴，不复制原文）
+| 来源 | 作者/年份 | 本工具中的应用 |
+|---|---|---|
+| [Test-Enhanced Learning](https://journals.sagepub.com/stoken/default+domain/QKpMfrgJR7nVje9Ry7wg/full) | Roediger & Karpicke (2006) | 主动回忆复习（先回忆→看答案→自评） |
+| [The 2 Sigma Problem](https://web.mit.edu/5.95/readings/bloom-two-sigma.pdf) | Bloom (1984) | 掌握度地图 + 形成性反馈 + 薄弱强化 |
+| [Distributed Practice in Verbal Recall Tasks](https://digitalcommons.usf.edu/psy_facpub/1771/) | Cepeda et al. (2006) | 间隔重复与 FSRS 调度 |
+| [The shuffling of mathematics problems improves learning](https://digitalcommons.usf.edu/psy_facpub/1767/) | Rohrer & Taylor (2007) | 交错练习模式 |
+| [The Power of Feedback](https://journals.sagepub.com/doi/abs/10.3102/003465430298487) | Hattie & Timperley (2007) | 即时解析 + 错因诊断 + 下一步建议 |
+| [Cognitive Load During Problem Solving](https://www.waddesdonschool.com/wp-content/uploads/2021/02/Cognitive-Load-Theory-Sweller-J-1988.pdf) | Sweller (1988) | 分步选题器与清晰解析 |
+| [FSRS4Anki](https://github.com/open-spaced-repetition/fsrs4anki) | open-spaced-repetition（MIT） | `app/fsrs.py` 零依赖 FSRS-5 内核 |
+| [Khan Academy Learning Science](http://blog.khanacademy.org/an-introduction-to-learning-science-at-khan-academy/) | Khan Academy | 掌握学习、带反馈练习、即时解释 |
+| [Measuring Lesson Recall](https://blog.duolingo.com/review-exercises-help-measure-learner-recall/) | Duolingo | 分层练习、复习测回忆、动机设计 |
+| [Creative Commons OER](https://creativecommons.org/about/program-areas/education-oer) | Creative Commons | OER 许可合规指引 |
+
+详细的理论 → 产品 → 代码映射见 [docs/LEARNING-SCIENCE.md](docs/LEARNING-SCIENCE.md)。

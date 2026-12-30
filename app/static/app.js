@@ -1259,6 +1259,7 @@ async function loadReport() {
     api("/api/report?role=" + reportRole),
     api("/api/stats"),
     api("/api/mistakes"),
+    api("/api/knowledge"),
   ]);
   const mistakes = (mk && mk.mistakes) || [];
   const rev = { total_cards: r.total_cards || 0 };
@@ -1284,6 +1285,17 @@ async function loadReport() {
     : (r.student_tips || []).map((t) => `<div class="card tight mt4">💡 ${esc(t)}</div>`).join("");
   const weak = r.weak_points && r.weak_points.length
     ? `<div class="card mt8"><h4>⚡ 薄弱知识点</h4>` + r.weak_points.map((w) => `<span class="tag r">${esc(w.name)} · ${w.mastery}%</span> `).join("") + `</div>` : "";
+  const nextSteps = r.next_steps || [];
+  const nextHtml = nextSteps.length ? `<div class="card"><h3>🧭 下一步先做什么？<span class="sp"></span><span class="note">按学习科学排好优先级</span></h3>
+    ${nextSteps.map((n) => `<div class="card tight mt4"><div class="row nowrap">
+      <div style="flex:1"><b>${esc(n.icon || "👉")} ${esc(n.title)}</b><div class="note">${esc(n.detail)}</div></div>
+      <button class="btn sm" type="button" onclick="runReportAction('${esc(n.action)}')">${esc(n.cta || "去做")}</button></div></div>`).join("")}</div>` : "";
+  const mastery = r.mastery_map || [];
+  const mSum = r.mastery_summary || {};
+  const masteryHtml = mastery.length ? `<div class="card"><h3>🗺 掌握度地图<span class="sp"></span><span class="note">贝叶斯知识追踪（BKT）动态估算</span></h3>
+    <div class="row mt4"><span class="tag ok">掌握 ${mSum["掌握"] || 0}</span><span class="tag plain">巩固 ${mSum["巩固"] || 0}</span><span class="tag warn">初识 ${mSum["初识"] || 0}</span><span class="tag plain">未开始 ${mSum["未开始"] || 0}</span></div>
+    ${mastery.slice(0, 20).map((m) => `<div class="mt8"><div class="row"><b>${esc(m.name)}</b><span class="sp"></span><span class="tag ${m.level === "掌握" ? "ok" : m.level === "初识" ? "warn" : "plain"}">${esc(m.level)} · ${m.mastery}%</span></div><div class="qprog mt4"><i style="width:${m.mastery}%"></i></div></div>`).join("")}
+    <div class="note mt8">规则：≥80% 记为「掌握」，60–79% 为「巩固」，低于 60% 为「初识」。优先补「初识」里的科目，再巩固 60–79% 的科目。</div></div>` : "";
   $("v-report").innerHTML = `
     <div class="card hero-card">
       <div class="row nowrap">
@@ -1302,6 +1314,8 @@ async function loadReport() {
         <div class="stat"><div class="n">${r.due_reviews || 0}</div><div class="l">到期待复习</div></div>
       </div>
     </div>
+    ${nextHtml}
+    ${masteryHtml}
     <div class="card">
       <div class="row">
         <button class="btn sm ${reportRole === "student" ? "" : "ghost"}" id="btnRepStu">🧑 学生版</button>
@@ -1325,6 +1339,14 @@ async function loadReport() {
   $("btnRepPar").onclick = () => { reportRole = "parent"; loadReport(); };
   window.__lastReport = r;
 }
+window.runReportAction = async (action) => {
+  if (action === "review") { go("review"); return; }
+  if (action === "mistakes") { go("mistakes"); return; }
+  go("practice");
+  pf.mode = action === "practice_weak" ? "weak" : action === "practice_interleave" ? "interleave" : "random";
+  if (typeof renderPfControls === "function") renderPfControls();
+  await startPracticeFromWizard();
+};
 window.exportReportCard = () => {
   const r = window.__lastReport;
   if (!r) return;
@@ -1396,27 +1418,71 @@ async function loadOpenResources() {
     const host = $("v-sources");
     const card = document.createElement("div");
     card.className = "card";
-    card.innerHTML = `<h3>🌍 开源学习资源导航（全人群·免费）</h3>
-      <p class="note">精选优质开源项目，覆盖 K12 / 考公 / 考研 / 自学。标「已集成」的可直接在本工具刷；其余点链接自行克隆个人使用。尊重各自许可，非商业。</p>
-      <div id="openResBox"></div>`;
+    card.innerHTML = `<h3>🌍 开源学习资源与开放检索（全人群·免费）</h3>
+      <p class="note">精选全球与国内优质开放资源，覆盖 K12 / 考公 / 考研 / 自学。标「已内置数据」的可直接在本工具刷；标「已应用」的是本工具功能背后的学习科学方法；其余点链接自行学习。所有内容均遵守各自许可，仅非商业学习使用。</p>
+      <div class="row mt8"><input id="resSearchInput" placeholder="输入知识点 / 书名 / 论文关键词，如：分数、光合作用、间隔重复" style="flex:1"><button class="btn sm" id="resSearchBtn" type="button">🔎 找开放资源</button></div>
+      <div class="note mt4">一次同时生成 OpenStax、LibreTexts、PhET、OER Commons、国家智慧教育平台、OpenAlex、Semantic Scholar、arXiv 等平台的一键搜索入口，并显示 OpenAlex 开放学术实时结果。</div>
+      <div id="resSearchOut" class="mt8"></div>
+      <div id="openResBox" class="mt8"></div>`;
     host.appendChild(card);
     box = $("openResBox");
+    $("resSearchBtn").onclick = runResourceSearch;
+    $("resSearchInput").addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); runResourceSearch(); } });
   }
   const r = await api("/api/open-resources");
+  const all = r.resources || [];
+  const integrated = all.filter((x) => x.integrated);
+  const rest = all.filter((x) => !x.integrated);
   const groups = {};
-  for (const x of (r.resources || [])) { (groups[x.group] = groups[x.group] || []).push(x); }
-  let html = "";
+  for (const x of rest) { (groups[x.group || "其他"] = groups[x.group || "其他"] || []).push(x); }
+  const countLine = `<div class="row mt8"><span class="tag plain">共 ${all.length} 个来源</span><span class="tag ok">已内置数据 ${integrated.length} 个</span><span class="tag plain">已应用方法 ${all.filter((x) => x.applied).length} 项</span><span class="tag plain">可一键检索 ${all.filter((x) => x.search_url).length} 个平台</span></div>`;
+  const resCard = (x) => {
+    const badge = x.integrated ? '<span class="tag g">已内置数据</span>'
+      : x.applied ? '<span class="tag warn">已应用</span>' : '<span class="tag plain">入口</span>';
+    return `<div class="kv"><div><b>${esc(x.name)}</b> ${badge}
+      <div class="note">${esc(x.desc || "")}</div>
+      <div class="note">许可：${esc(x.license || "见原站")}</div></div>
+      <a class="btn xs" href="${esc(x.url)}" target="_blank" rel="noopener">打开</a></div>`;
+  };
+  let html = countLine;
+  if (integrated.length) {
+    html += `<h4 style="margin:12px 0 4px">✅ 已内置数据（无需联网，直接在「练」页刷）</h4>` + integrated.map(resCard).join("");
+  }
   for (const g of Object.keys(groups)) {
-    html += `<h4 style="margin:10px 0 4px">${esc(g)}</h4>`;
-    for (const x of groups[g]) {
-      const badge = x.integrated ? '<span class="tag g">已集成</span>' : '<span class="tag plain">入口</span>';
-      html += `<div class="kv"><div><b>${esc(x.name)}</b> ${badge}
-        <div class="note">${esc(x.desc)}</div>
-        <div class="note">许可：${esc(x.license)}</div></div>
-        <a class="btn xs" href="${esc(x.url)}" target="_blank" rel="noopener">打开</a></div>`;
-    }
+    html += `<h4 style="margin:12px 0 4px">${esc(g)}<span class="note"> · ${groups[g].length} 个</span></h4>` + groups[g].map(resCard).join("");
   }
   box.innerHTML = html || '<div class="note">暂无资源</div>';
+}
+
+async function runResourceSearch() {
+  const q = ($("resSearchInput") && $("resSearchInput").value || "").trim();
+  const out = $("resSearchOut");
+  if (!out) return;
+  if (!q) { toast("先输入关键词，如：分数、光合作用、间隔重复"); return; }
+  out.innerHTML = `<div class="note">正在检索开放资源…</div>`;
+  const d = await api("/api/open-resources/search?q=" + encodeURIComponent(q));
+  if (!d || d.error) { out.innerHTML = `<div class="note">检索失败：${esc((d && d.error) || "网络错误")}</div>`; return; }
+  let h = `<div class="card tight"><b>🔎 正在为「${esc(q)}」找开放资源</b>`;
+  const byGroup = {};
+  for (const l of (d.links || [])) { (byGroup[l.group || "其他"] = byGroup[l.group || "其他"] || []).push(l); }
+  for (const g of Object.keys(byGroup)) {
+    h += `<div class="note mt8"><b>${esc(g)}</b></div><div class="row" style="gap:6px;flex-wrap:wrap">` +
+      byGroup[g].map((l) => `<a class="btn xs sec" href="${esc(l.url)}" target="_blank" rel="noopener">${esc(l.name)} ↗</a>`).join("") + `</div>`;
+  }
+  h += `</div>`;
+  if (d.live && d.live.length) {
+    h += `<div class="card tight mt8"><b>📑 OpenAlex 实时学术结果</b><span class="note"> · 免费开放图谱</span>`;
+    for (const it of d.live) {
+      const meta = [(it.authors || []).join("、"), it.year, it.source, it.cited_by ? `被引 ${it.cited_by}` : ""].filter(Boolean).join(" · ");
+      h += `<div class="kv"><div><b>${esc(it.title || "未命名")}</b> ${it.is_oa ? '<span class="tag ok">开放获取</span>' : '<span class="tag plain">可能有付费墙</span>'}
+        <div class="note">${esc(meta)}</div></div>
+        ${it.url ? `<a class="btn xs" href="${esc(it.url)}" target="_blank" rel="noopener">打开</a>` : ""}</div>`;
+    }
+    h += `</div>`;
+  } else {
+    h += `<div class="note mt4">暂未获取到 OpenAlex 实时结果（网络不可用时会自动降级）；可以点上面的学术平台入口继续搜索。</div>`;
+  }
+  out.innerHTML = h;
 }
 function sourceCard(s) {
   const verified = s.verified === true ? '<span class="tag ok">实测可达</span>'
@@ -1666,7 +1732,7 @@ function tryApplyGoalSubject(prof) {
 }
 
 function pfModeLabel() {
-  return { random: "逐题精练", weak: "薄弱点强化", mistakes: "错题重刷" }[pf.mode] || "逐题精练";
+  return { random: "逐题精练", interleave: "交错练习", weak: "薄弱点强化", mistakes: "错题重刷" }[pf.mode] || "逐题精练";
 }
 
 function scopeSummary() {
@@ -1914,15 +1980,18 @@ function renderPfControls() {
   const total = Number(f.total) || 0;
   const modeText = pf.mode === "mistakes" ? "📕 错题重刷（不限制范围，刷全部未消灭错题）"
     : pf.mode === "weak" ? "🔥 薄弱点强化（优先从你薄弱的知识点抽题）"
-      : `📖 逐题精练 · ${pf.count} 题`;
+      : pf.mode === "interleave" ? `🔀 交错练习（同范围不同章节混着练）· ${pf.count} 题`
+        : `📖 逐题精练 · ${pf.count} 题`;
   const text = `${scopeSummary()} · ${modeText}`;
   const summaryEl = $("pfSummaryText"); if (summaryEl) summaryEl.textContent = text;
   const collapsed = $("pfCollapsedText"); if (collapsed) collapsed.textContent = text;
-  const poolEl = $("poolCount"); if (poolEl) poolEl.textContent = pf.mode === "random" ? total : "按记录匹配";
+  const poolEl = $("poolCount");
+  if (poolEl) poolEl.textContent = pf.mode === "interleave" ? "跨章节混合" : (pf.mode === "random" ? total : "按记录匹配");
   const poolHint = $("pfPoolHint");
   if (poolHint) {
     if (pf.mode === "mistakes") poolHint.textContent = "来自错题本里还没消灭的题";
     else if (pf.mode === "weak") poolHint.textContent = "需要先做过一些题，系统才有薄弱点记录";
+    else if (pf.mode === "interleave") poolHint.textContent = "会忽略「章节 / 单一知识点」限制，从同范围不同章节轮流抽题；做起来更难，但长期记得更牢";
     else if (!total) poolHint.textContent = "当前条件没有题，试着把年级、章节或难度放宽一点";
     else if (pf.count > total) poolHint.textContent = `符合条件的只有 ${total} 题，本次会练这 ${total} 题`;
     else poolHint.textContent = "系统会尽量避开最近做过的题";
@@ -1931,6 +2000,7 @@ function renderPfControls() {
   if (btn) {
     if (pf.mode === "mistakes") { btn.disabled = false; btn.textContent = "📕 开始重刷错题"; }
     else if (pf.mode === "weak") { btn.disabled = false; btn.textContent = `🔥 开始薄弱强化（${pf.count} 题）`; }
+    else if (pf.mode === "interleave") { btn.disabled = false; btn.textContent = `🔀 开始交错练习（${pf.count} 题）`; }
     else { btn.disabled = total <= 0; btn.textContent = total > 0 ? `开始练习（${Math.min(pf.count, total)} 题）` : "当前条件没有题，请放宽条件"; }
   }
   // 步骤提示
@@ -1955,6 +2025,7 @@ async function startPracticeFromWizard() {
   const n = Math.max(1, Math.min(100, Number(pf.count) || 10));
   if (pf.mode === "mistakes") return drawQuestions(Math.max(n, 20), { mode: "mistakes" });
   if (pf.mode === "weak") return drawQuestions(n, { mode: "weak" });
+  if (pf.mode === "interleave") return drawQuestions(n, { mode: "interleave" });
   if (pfFacets && !(Number(pfFacets.total) > 0)) { toast("当前条件下没有题，试试把年级、章节或难度放宽一点"); return; }
   return drawQuestions(n);
 }
@@ -1970,7 +2041,8 @@ async function drawQuestions(count, extra) {
     const mx = (extra || {}).mode;
     toast(mx === "mistakes" ? "错题本里还没有待复习的错题，先去练几组吧"
       : mx === "weak" ? "还没有薄弱点记录，先正常练几组题再来强化"
-        : (d.hint || "没有符合条件的题目，试试放宽条件"));
+        : mx === "interleave" ? (d.hint || "当前范围没有可交错的题，先选一个学段或科目")
+          : (d.hint || "没有符合条件的题目，试试放宽条件"));
     return false;
   }
   quiz = {
@@ -2025,6 +2097,9 @@ function renderQuestion() {
          <button class="btn" id="fillGo" ${chosen ? "disabled" : ""}>提交</button></div></div>`
     : "";
   const expl = chosen ? explHtml(!!okFlag, q) : "";
+  const diagHtml = (chosen && !okFlag) ? `<div class="pw-diag" id="qDiag">
+      <div class="note" style="margin-bottom:4px">🧯 这道题错在哪？点一个最接近的错因，会记入错题本和学情报告：</div>
+      <div class="pw-chips" id="qDiagChips">${["概念不清", "审题偏差", "计算失误", "记忆遗忘", "方法不当", "粗心大意"].map((r) => `<button type="button" data-r="${r}" onclick="markReason('${esc(q.id)}','${r}',this)">${r}</button>`).join("")}</div></div>` : "";
   const fav = isFav(q.id);
   const cards = total > 1 ? `<div class="qcard-grid">${quiz.list.map((x, i) => {
       const a = quiz.answered[x.id];
@@ -2077,6 +2152,7 @@ function renderQuestion() {
       <div class="opts">${opts}</div>
       ${fillBox}
       ${expl}
+      ${diagHtml}
       ${cards}
       <div class="row mt14" style="flex-wrap:wrap;row-gap:6px">
         <button class="btn sm ghost" id="qPrev" ${quiz.idx === 0 ? "disabled" : ""}>← 上一题</button>
@@ -2130,6 +2206,14 @@ function explHtml(ok, q) {
     <div class="h">${ok ? "✅ 回答正确" : "❌ 回答错误 · 正确答案 " + esc(q.answer)}</div>
     ${esc(q.explanation || "这题没有解析。可以让 AI 讲解一下。")}</div>`;
 }
+
+window.markReason = async (qid, reason, btn) => {
+  const box = btn && btn.parentElement;
+  if (box) box.querySelectorAll("button").forEach((b) => b.classList.remove("on"));
+  if (btn) btn.classList.add("on");
+  const d = await api("/api/mistakes/update", POST({ qid, reason }));
+  toast(d && d.ok ? "已记录错因：" + reason : ((d && d.error) || "记录失败"));
+};
 
 async function answer(letter) {
   const q = quiz.list[quiz.idx];
@@ -2509,32 +2593,68 @@ async function loadReview() {
   const d = await api("/api/review");
   $("rvTotal").textContent = d.total_cards;
   $("rvDue").textContent = d.total_due;
+  window.__reviewMap = Object.fromEntries((d.due || []).map((c) => [c.id, c]));
   const list = $("reviewList");
   if (!d.due.length) {
     list.innerHTML = `<div class="card"><div class="empty"><div class="big">${d.total_cards ? "✅" : "🗓"}</div>
-      ${d.total_cards ? "今日复习已完成，队列里还有 " + d.total_cards + " 题" : "复习队列为空<br><span class='note'>答错的题会自动进入队列</span>"}</div></div>`;
+      ${d.total_cards ? "今日复习已完成，队列里还有 " + d.total_cards + " 题" : "复习队列为空<br><span class='note'>答错的题会自动进入队列</span>"}
+      ${d.total_cards ? '<div class="note mt8">明天到期时会自动提醒；想多练可以去「练」页选「交错练习」。</div>' : ""}</div></div>`;
     return;
   }
-  list.innerHTML = d.due.map((c) => `
-    <div class="card">
-      <div class="row"><span class="tag plain">${esc(c.subject || "")}</span>
-        ${c.knowledge ? `<span class="tag ok">${esc(c.knowledge)}</span>` : ""}
-        <span class="sp"></span><span class="note">已复习 ${c.repetitions || 0} 次</span></div>
-      <div class="q-text">${esc(c.question)}</div>
-      <div class="opts">${(c.options || []).map((op, i) => {
+  list.innerHTML = `<div class="card tight"><div class="note">🧠 <b>主动回忆法</b>：先只看题目在心里作答，再揭晓答案并自评。研究显示「先回忆再看答案」的长期记忆效果显著优于直接看解析（Roediger &amp; Karpicke, 2006）。${d.algorithm ? ` 排程算法：${esc(d.algorithm)}。` : ""}</div></div>` +
+    d.due.map((c) => {
+      const opts = (c.options || []).map((op, i) => {
         const L = /^[A-F][..、)）]/.test(String(op).trim()) ? String(op).trim()[0].toUpperCase() : String.fromCharCode(65 + i);
         return `<div class="opt${L === c.answer ? " right" : ""}" style="cursor:default">
           <span class="lt">${L}</span><span class="tx">${esc(String(op).replace(/^\s*[A-F]\s*[..、)）]\s*/, ""))}</span></div>`;
-      }).join("")}</div>
-      ${c.explanation ? `<div class="expl ok">${esc(c.explanation)}</div>` : ""}
-      <label class="mt8">回忆得怎么样？</label>
-      <div class="row">
-        <button class="btn sm err" onclick="gradeCard('${esc(c.id)}',1)">😵 忘了</button>
-        <button class="btn sm" style="background:var(--warn)" onclick="gradeCard('${esc(c.id)}',3)">🤔 模糊</button>
-        <button class="btn sm ok" onclick="gradeCard('${esc(c.id)}',5)">😄 记得</button>
+      }).join("");
+      const stability = c.stability_days != null ? `<span class="tag plain">记忆稳定度 ${esc(String(c.stability_days))} 天</span>` : "";
+      const recall = c.retrievability != null ? `<span class="tag warn">当前可回忆约 ${esc(String(c.retrievability))}%</span>` : "";
+      return `<div class="card">
+      <div class="row"><span class="tag plain">${esc(c.subject || "")}</span>
+        ${c.knowledge ? `<span class="tag ok">${esc(c.knowledge)}</span>` : ""}
+        ${stability}${recall}
+        <span class="sp"></span><span class="note">已复习 ${c.repetitions || c.reps || 0} 次</span></div>
+      <div class="q-text">${esc(c.question)}</div>
+      <div id="rvCover-${esc(c.id)}" class="mt8">
+        <div class="card tight" style="background:var(--bg2,#f7f9fc)">
+          <div class="note">📝 先别看答案：在心里或草稿纸上完整回想一遍（公式 / 步骤 / 关键词）。想好或实在想不起，再揭晓。</div>
+          <div class="row mt8">
+            <button class="btn sm sec" type="button" onclick="revealReview('${esc(c.id)}')">👀 看答案</button>
+            <button class="btn sm ghost" type="button" onclick="hintReview('${esc(c.id)}')">💡 给点提示</button>
+          </div>
+          <div class="note mt8" id="rvHint-${esc(c.id)}" hidden></div>
+        </div>
       </div>
-    </div>`).join("");
+      <div id="rvAns-${esc(c.id)}" hidden>
+        <div class="opts">${opts}</div>
+        ${opts ? "" : `<div class="expl ok">参考答案：${esc(c.answer || "")}</div>`}
+        ${c.explanation ? `<div class="expl ok">${esc(c.explanation)}</div>` : ""}
+        <label class="mt8">回忆得怎么样？（按真实情况选，会决定下次复习间隔）</label>
+        <div class="row">
+          <button class="btn sm err" type="button" onclick="gradeCard('${esc(c.id)}',1)">😵 忘了（尽快再复习）</button>
+          <button class="btn sm" style="background:var(--warn)" type="button" onclick="gradeCard('${esc(c.id)}',3)">🤔 模糊（较快再复习）</button>
+          <button class="btn sm ok" type="button" onclick="gradeCard('${esc(c.id)}',5)">😄 记得（拉长间隔）</button>
+        </div>
+      </div>
+    </div>`;
+    }).join("");
 }
+window.hintReview = (id) => {
+  const el = $("rvHint-" + id);
+  if (!el) return;
+  const c = (window.__reviewMap || {})[id] || {};
+  const bits = [c.subject, c.knowledge].filter(Boolean).join(" · ");
+  el.hidden = false;
+  el.textContent = `提示：这题属于「${bits || "当前复习范围"}」。先想它的定义、公式或解题第一步，再试着完整作答。`;
+};
+window.revealReview = (id) => {
+  const ans = $("rvAns-" + id);
+  if (ans) ans.hidden = false;
+  const cover = $("rvCover-" + id);
+  if (cover) cover.remove();
+  if (ans) setTimeout(() => ans.scrollIntoView({ behavior: "smooth", block: "nearest" }), 60);
+};
 window.gradeCard = async (id, quality) => {
   const d = await api("/api/review/submit", POST({ id, quality }));
   if (d.error) { toast(d.error); return; }
@@ -2883,7 +3003,7 @@ async function clearMyBank() {
 }
 function about() {
   openSheet(`<h3>ℹ️ 关于 ExamBoost</h3>
-    <p class="note">综合备考学习引擎 v4.1.0 · MIT 开源</p>
+    <p class="note">综合备考学习引擎 v4.2.0 · MIT 开源</p>
     <div class="mt8">
       <div class="kv"><span>形态</span><b>独立软件 + Skill + dsh-go 原生插件</b></div>
       <div class="kv"><span>数据</span><b>按主站账号隔离，持久化到 Supabase</b></div>

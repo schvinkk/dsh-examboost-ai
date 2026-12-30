@@ -20,6 +20,8 @@ import sys
 import threading
 import time
 import urllib.parse
+import urllib.request
+import urllib.error
 from datetime import datetime, timedelta
 from html import escape
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
@@ -36,7 +38,7 @@ import fsrs
 
 APP_DIR = Path(__file__).resolve().parent
 DATA_DIR = APP_DIR / "data"
-VERSION = "4.1.0"
+VERSION = "4.2.0"
 K12_VERSION = "v2026.12.11 (cn-math-taxonomy)"
 DEFAULT_PORT = 3000
 
@@ -405,6 +407,108 @@ def due_cards():
     return [c for c in cards if c.get("due", today) <= today]
 
 
+def enrich_review_cards(cards):
+    """为到期复习卡补充 FSRS 可解释信息：记忆稳定度与当前可回忆概率。
+
+    主动回忆 + FSRS 间隔重复（open-spaced-repetition FSRS 算法，MIT）：
+    复习页只展示题目，先回忆再揭晓答案，自评后由 FSRS 计算下一次间隔。
+    """
+    today = datetime.now().date()
+    out = []
+    for c in cards:
+        item = dict(c)
+        stability = float(item.get("stability") or 0)
+        if stability > 0:
+            last = item.get("last_review")
+            try:
+                elapsed = max(0, (today - datetime.fromisoformat(str(last)[:10]).date()).days) if last else 0
+            except (ValueError, TypeError):
+                elapsed = 0
+            item["retrievability"] = round(fsrs.retrievability(elapsed, stability) * 100)
+            item["stability_days"] = round(stability, 1)
+        else:
+            item["retrievability"] = None
+            item["stability_days"] = None
+        out.append(item)
+    return out
+
+
+def _openalex_search(query, limit=6, timeout=3.5):
+    """OpenAlex 开放学术检索（免费、无需 Key）。失败时静默返回空列表。"""
+    q = str(query or "").strip()[:80]
+    if not q:
+        return []
+    url = ("https://api.openalex.org/works?search=" + urllib.parse.quote(q)
+           + f"&per-page={int(limit)}"
+           + "&select=id,display_name,publication_year,doi,open_access,primary_location,authorships,cited_by_count")
+    req = urllib.request.Request(url, headers={
+        "User-Agent": "ExamBoost/4.2 (open-education resource search)",
+        "Accept": "application/json",
+    })
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            data = json.loads(resp.read().decode("utf-8", "ignore"))
+    except Exception:
+        return []
+    out = []
+    for w in data.get("results") or []:
+        authors = [a.get("author", {}).get("display_name", "") for a in (w.get("authorships") or [])][:3]
+        oa = w.get("open_access") or {}
+        loc = w.get("primary_location") or {}
+        source = (loc.get("source") or {}).get("display_name", "")
+        out.append({
+            "title": w.get("display_name", ""),
+            "year": w.get("publication_year"),
+            "doi": w.get("doi", ""),
+            "url": oa.get("oa_url") or loc.get("landing_page_url") or w.get("doi") or w.get("id", ""),
+            "is_oa": bool(oa.get("is_oa")),
+            "cited_by": w.get("cited_by_count", 0),
+            "authors": authors,
+            "source": source,
+        })
+    return out
+
+
+def pick_interleaved(pool, count):
+    """交错抽取：按章节/知识点分桶，轮流从各桶取题（Rohrer & Taylor, 2007）。"""
+    buckets = {}
+    for item in pool or []:
+        key = item.get("chapter") or item.get("knowledge") or item.get("subject") or "综合"
+        buckets.setdefault(key, []).append(item)
+    order = list(buckets.keys())
+    random.shuffle(order)
+    for k in order:
+        random.shuffle(buckets[k])
+    picked = []
+    while len(picked) < count and any(buckets[k] for k in order):
+        for k in order:
+            if buckets[k] and len(picked) < count:
+                picked.append(buckets[k].pop())
+    return picked, len(buckets)
+
+
+def open_resources_search(query, live=True, resources=None):
+    """开放教育资源检索：返回各开放平台的一键检索链接 + OpenAlex 实时学术结果。"""
+    q = str(query or "").strip()[:80]
+    if resources is None:
+        resources = _read_json(APP_DIR / "open_resources.json", [])
+    links = []
+    if q:
+        for r in resources:
+            tpl = r.get("search_url")
+            if not tpl:
+                continue
+            links.append({
+                "id": r.get("id", ""), "name": r.get("name", ""),
+                "group": r.get("group", ""), "kind": r.get("kind", "oer"),
+                "license": r.get("license", ""),
+                "url": tpl.replace("{q}", urllib.parse.quote(q)),
+            })
+    live_items = _openalex_search(q) if (q and live) else []
+    return {"query": q, "links": links, "live": live_items,
+            "live_source": "OpenAlex", "live_count": len(live_items)}
+
+
 def generate_plan(payload):
     exam_date = str(payload.get("exam_date") or "").strip()
     try:
@@ -691,9 +795,11 @@ class Handler(SimpleHTTPRequestHandler):
                     items = [m for m in items if m.get("status") == status]
                 self.send_json({"mistakes": items, "total": len(items)})
             elif p == "/api/review":
-                due = due_cards()
+                due = enrich_review_cards(due_cards())
                 self.send_json({"due": due, "total_due": len(due),
-                                "total_cards": len(STORE.load(edata.F_CARDS, []))})
+                                "total_cards": len(STORE.load(edata.F_CARDS, [])),
+                                "algorithm": "FSRS-5",
+                                "recall_first": True})
             elif p == "/api/knowledge":
                 k = STORE.load(edata.F_KNOWLEDGE, {})
                 self.send_json({"knowledge": k, "total": len(k)})
@@ -816,7 +922,14 @@ class Handler(SimpleHTTPRequestHandler):
                 group = q.get("group", "")
                 if group:
                     res = [r for r in res if r.get("group") == group]
-                self.send_json({"resources": res, "total": len(res)})
+                self.send_json({"resources": res, "total": len(res),
+                                "integrated": sum(1 for r in res if r.get("integrated")),
+                                "applied": sum(1 for r in res if r.get("applied"))})
+            elif p == "/api/open-resources/search":
+                query = q.get("q", "")
+                live = q.get("live", "1") not in ("0", "false", "no")
+                payload = open_resources_search(query, live=live)
+                self.send_json(payload)
             elif p == "/api/templates":
                 tpls = STORE.load(edata.F_TEMPLATES, [])
                 self.send_json({"templates": tpls[::-1], "total": len(tpls)})
@@ -1038,6 +1151,24 @@ class Handler(SimpleHTTPRequestHandler):
             random.shuffle(pool)
             self.send_json({"questions": pool[:count], "total": len(pool), "mode": "weak",
                             "weak_subjects": weak})
+            return
+
+        if mode == "interleave":
+            # 交错练习（Rohrer & Taylor, 2007）：保留学段/年级/科目/难度，忽略章节与单一知识点，
+            # 把不同章节/知识点的题轮流混合抽取，训练「先判断考什么，再解题」的能力。
+            broad = {k: v for k, v in filters.items() if k not in ("chapter", "knowledge")}
+            pool = BANK.query(**broad)
+            if not pool:
+                pool = BANK.query(stage=filters.get("stage", ""), grade=filters.get("grade", ""),
+                                  subject=filters.get("subject", ""), qtype=filters.get("qtype", ""),
+                                  difficulty=filters.get("difficulty", 0))
+            if not pool:
+                self.send_json({"questions": [], "total": 0, "matched": 0, "mode": "interleave",
+                                "hint": "当前范围没有可交错的题，试试换一个学段或科目"})
+                return
+            picked, mixed = pick_interleaved(pool, count)
+            self.send_json({"questions": picked, "total": len(picked), "matched": len(pool),
+                            "mode": "interleave", "chapters_mixed": mixed})
             return
 
         pool = BANK.query(**filters)
@@ -1885,6 +2016,41 @@ class Handler(SimpleHTTPRequestHandler):
                           "accuracy": round(v.get("correct", 0) / max(1, v.get("total", 1)) * 100, 1)}
                          for k, v in subj_rows[:10]],
         }
+        # 掌握度地图（BKT 掌握概率 → 未开始/初识/巩固/掌握 四阶）
+        mastery_map = []
+        for name, val in knowledge.items():
+            if not isinstance(val, dict):
+                continue
+            prob = max(0.0, min(1.0, float(val.get("prob", 0) or 0)))
+            level = "掌握" if prob >= 0.8 else "巩固" if prob >= 0.6 else "初识" if prob > 0 else "未开始"
+            mastery_map.append({"name": name, "mastery": round(prob * 100), "level": level,
+                                "last": val.get("last", "")})
+        mastery_map.sort(key=lambda x: (x["mastery"], x["name"]))
+        report["mastery_map"] = mastery_map
+        report["mastery_summary"] = {lv: sum(1 for x in mastery_map if x["level"] == lv)
+                                     for lv in ("掌握", "巩固", "初识", "未开始")}
+
+        # 依据学习科学给出「下一步先做什么」：到期复习 > 待消灭错题 > 薄弱点 > 新题/交错练习
+        next_steps = []
+        if len(due) > 0:
+            next_steps.append({"icon": "🔁", "action": "review", "cta": "去复习",
+                               "title": f"先清掉 {len(due)} 张到期复习卡",
+                               "detail": "间隔重复（FSRS）告诉我们：到期复习的收益最高，先复习再刷新题。"})
+        if len(pending) > 0:
+            next_steps.append({"icon": "🧯", "action": "mistakes", "cta": "去错题本",
+                               "title": f"消灭 {len(pending)} 道待复习错题",
+                               "detail": "错题重做 + 写明错因（概念/审题/计算）是最直接的提分动作。"})
+        if weak:
+            wname, wval = weak[0]
+            next_steps.append({"icon": "🎯", "action": "practice_weak", "cta": "开始强化",
+                               "title": f"强化最薄弱的知识点：{wname}",
+                               "detail": f"当前掌握度约 {round(wval.get('prob', 0) * 100)}%，建议先看解析再做 5–10 道基础题（掌握学习）。"})
+        if not next_steps:
+            next_steps.append({"icon": "🔀", "action": "practice_interleave", "cta": "来一组交错练习",
+                               "title": "来一组交错练习，检验真实掌握度",
+                               "detail": "把不同章节的题混在一起练，虽然做的时候更难，但长期测试表现显著更好（Rohrer & Taylor, 2007）。"})
+        report["next_steps"] = next_steps[:3]
+
         if for_role == "parent":
             report["parent_brief"] = self._parent_brief(report)
         else:

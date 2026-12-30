@@ -1,191 +1,558 @@
 [
- {
-  "id": "gongkao-zhenti",
-  "name": "公考真题知识库",
-  "group": "考公考编",
-  "url": "https://github.com/36hxqw/gongkao-zhenti-knowledge",
-  "license": "MIT",
-  "integrated": true,
-  "desc": "国考/广东省考/湖北省考 2000–2026 行测 11393 题 + 申论 419 题，含答案解析考点难度。已集成 7815 道纯文本行测 + 419 申论。"
- },
- {
-  "id": "kaoyan-english",
-  "name": "考研英语结构化数据集",
-  "group": "考研",
-  "url": "https://github.com/LIziak112/structured-kaoyan-english",
-  "license": "试题自由使用 / 解析 CC BY-NC 4.0",
-  "integrated": true,
-  "desc": "1998–2025 英语一/二 44 套 2152 题结构化 JSON。已集成 1730 道含阅读材料的选择题。解析限非商业。"
- },
- {
-  "id": "cn-math-taxonomy",
-  "name": "中小学知识图谱",
-  "group": "K12",
-  "url": "https://github.com/xiaoyang111222/cn-math-taxonomy",
-  "license": "CC BY-NC 4.0",
-  "integrated": true,
-  "desc": "13 学科 4422 知识点 7077 先修关系 17856 题，按课标核对。已全量集成。"
- },
- {
-  "id": "daan",
-  "name": "答岸 · 公考全端题库",
-  "group": "考公考编",
-  "url": "https://github.com/wookat/daan",
-  "license": "MIT（代码）/ 题目数据仅供个人学习",
-  "integrated": false,
-  "desc": "16.5 万行测题 + 609 套真题 + 49 套申论 + AI 批改 + 花生十三六步法。数据版权归原作者，未随本仓库分发，可自行克隆个人使用。"
- },
- {
-  "id": "xingcezhenti",
-  "name": "行测真题原题副本",
-  "group": "考公考编",
-  "url": "https://github.com/ERRRC/xingcezhenti",
-  "license": "仅个人学习，禁商用/二次分发",
-  "integrated": false,
-  "desc": "2016–2026 国考+省考行测真题，图片本地化。许可限制二次分发，故仅提供入口链接。"
- },
- {
-  "id": "gongkao-naoku",
-  "name": "考公脑库 · SM-2 复习",
-  "group": "考公考编",
-  "url": "https://github.com/jangviktor-web/GongkaoNaoku",
-  "license": "Apache-2.0（代码）",
-  "integrated": false,
-  "desc": "27506 道行测真题 + SM-2 间隔重复，零依赖可自托管。数据源自 xingcezhenti，自行克隆个人使用。"
- },
- {
-  "id": "kaoyan-politics",
-  "name": "知政 · 考研政治专题",
-  "group": "考研",
-  "url": "https://github.com/Nishino0525Nanase/kaoyan-politics",
-  "license": "见仓库",
-  "integrated": false,
-  "desc": "2007–2026 考研政治 760 题 53 专题，单选/多选/分析，本地进度。"
- },
- {
-  "id": "kaoyan-anki",
-  "name": "考研真题 Anki  pipeline",
-  "group": "考研",
-  "url": "https://github.com/CHNragdoll/anki-pipeline",
-  "license": "MIT",
-  "integrated": false,
-  "desc": "考研数学/政治/英语/408/管综历年真题 PDF + Anki 卡包，1987–2026。"
- },
- {
-  "id": "408-exam",
-  "name": "计算机 408 真题重构",
-  "group": "考研",
-  "url": "https://github.com/neville-studio/408-exam-paper",
-  "license": "MIT",
-  "integrated": false,
-  "desc": "2009–2026 计算机 408 真题重构版 + 答案。"
- },
- {
-  "id": "kaoyan-math2",
-  "name": "考研数学二真题",
-  "group": "考研",
-  "url": "https://github.com/wangziyu1234/Mathematics-II-",
-  "license": "见仓库",
-  "integrated": false,
-  "desc": "1987–2026 考研数学二真题 Markdown + 习题册 + 答案解析，按题型分类。"
- },
- {
-  "id": "kaoyan-hub",
-  "name": "考研资料总库",
-  "group": "考研",
-  "url": "https://github.com/3456038583-gif/kaoyan-hub",
-  "license": "个人学习，勿商用",
-  "integrated": false,
-  "desc": "考研数学/英语/政治真题 + 61 套模拟卷 + 红宝书词汇 + 知识库，纯静态站点。"
- },
- {
-  "id": "gwy-zhenti",
-  "name": "公务员真题 Markdown 库",
-  "group": "考公考编",
-  "url": "https://github.com/ProfessorZhi/gwy-zhenti",
-  "license": "见仓库",
-  "integrated": false,
-  "desc": "国考+省考行测 735 份 / 申论 934 份，Markdown 图文，人和 AI 均可读。"
- },
- {
-  "id": "chinese-poetry",
-  "name": "中华古典文集数据库",
-  "group": "语文/文化",
-  "url": "https://github.com/chinese-poetry/chinese-poetry",
-  "license": "MIT",
-  "integrated": true,
-  "desc": "5.5万首唐诗、26万首宋诗、2.1万首宋词、诗经、论语、蒙学等。已集成水墨唐诗+诗经生成 2983 道诗句接龙背诵题。"
- },
- {
-  "id": "cet4-exam-quiz",
-  "name": "四级真题刷题系统",
-  "group": "四六级",
-  "url": "https://github.com/123xzw999/cet4-exam-quiz",
-  "license": "无开源许可（版权归原出版方，仅个人学习）",
-  "integrated": false,
-  "desc": "CET-4 2020–2026 共 46 套 2530 题，带逐题解析与听力。数据不可二次分发，仅提供入口，个人可克隆使用。"
- },
- {
-  "id": "cet46-resources",
-  "name": "四六级历年真题整理",
-  "group": "四六级",
-  "url": "https://github.com/0609x/CET46-Resources",
-  "license": "见仓库",
-  "integrated": false,
-  "desc": "四级 28 个考次 + 六级 27 个考次的真题 PDF/答案/听力，2013–2026。"
- },
- {
-  "id": "cet6-corpus",
-  "name": "六级翻译写作语料库",
-  "group": "四六级",
-  "url": "https://github.com/xzyj50609/cet6-translation-writing-corpus",
-  "license": "MIT",
-  "integrated": false,
-  "desc": "2015–2025 全部 73 套翻译真题 + 30 套作文真题，纯净 Markdown，MIT。"
- },
- {
-  "id": "fadao",
-  "name": "法渡·法考刷题",
-  "group": "职业资格",
-  "url": "https://github.com/andesiwangzhiyi-alt/fadao",
-  "license": "MIT（代码）/题库版权归众合教育，仅个人学习",
-  "integrated": false,
-  "desc": "18 部门法 1532 道客观题（单选/多选/不定项），逐选项解析，艾宾浩斯错题本。题库不可二次分发。"
- },
- {
-  "id": "408-exam-paper",
-  "name": "计算机 408 真题重构版",
-  "group": "考研",
-  "url": "https://github.com/neville-studio/408-exam-paper",
-  "license": "MIT",
-  "integrated": false,
-  "desc": "2009–2026 计算机 408 真题重构版 + 答案。"
- },
- {
-  "id": "chiji-accounting",
-  "name": "初级会计练习自测",
-  "group": "职业资格",
-  "url": "https://github.com/longsuyaun/primary-accounting-quiz",
-  "license": "见仓库",
-  "integrated": false,
-  "desc": "初级会计实务+经济法 300 题，JSON 题库，章节分类难度分级。"
- },
- {
-  "id": "jiaozi-summary",
-  "name": "教资主观题归纳",
-  "group": "职业资格",
-  "url": "https://github.com/Chen-Jialin/Teacher-Certification-Exam-Summary",
-  "license": "MIT",
-  "integrated": false,
-  "desc": "教师资格证考试主观题记忆内容归纳（MIT），配合本工具知识点复习功能使用。"
- },
- {
-  "id": "cicpa",
-  "name": "CPA 注册会计师学习手册",
-  "group": "职业资格",
-  "url": "https://github.com/CacinieP/CICPA-Learning",
-  "license": "MIT（代码）/文档 CC BY-NC-SA",
-  "integrated": false,
-  "desc": "注册会计师六科考试时间/题型分值/资料索引。"
- }
+  {
+    "id": "gongkao-zhenti",
+    "name": "公考真题知识库",
+    "group": "考公考编",
+    "url": "https://github.com/36hxqw/gongkao-zhenti-knowledge",
+    "license": "MIT",
+    "integrated": true,
+    "desc": "国考/广东省考/湖北省考 2000–2026 行测 11393 题 + 申论 419 题，含答案解析考点难度。已集成 7815 道纯文本行测 + 419 申论。",
+    "kind": "project"
+  },
+  {
+    "id": "kaoyan-english",
+    "name": "考研英语结构化数据集",
+    "group": "考研",
+    "url": "https://github.com/LIziak112/structured-kaoyan-english",
+    "license": "试题自由使用 / 解析 CC BY-NC 4.0",
+    "integrated": true,
+    "desc": "1998–2025 英语一/二 44 套 2152 题结构化 JSON。已集成 1730 道含阅读材料的选择题。解析限非商业。",
+    "kind": "project"
+  },
+  {
+    "id": "cn-math-taxonomy",
+    "name": "中小学知识图谱",
+    "group": "K12",
+    "url": "https://github.com/xiaoyang111222/cn-math-taxonomy",
+    "license": "CC BY-NC 4.0",
+    "integrated": true,
+    "desc": "13 学科 4422 知识点 7077 先修关系 17856 题，按课标核对。已全量集成。",
+    "kind": "project"
+  },
+  {
+    "id": "daan",
+    "name": "答岸 · 公考全端题库",
+    "group": "考公考编",
+    "url": "https://github.com/wookat/daan",
+    "license": "MIT（代码）/ 题目数据仅供个人学习",
+    "integrated": false,
+    "desc": "16.5 万行测题 + 609 套真题 + 49 套申论 + AI 批改 + 花生十三六步法。数据版权归原作者，未随本仓库分发，可自行克隆个人使用。",
+    "kind": "project"
+  },
+  {
+    "id": "xingcezhenti",
+    "name": "行测真题原题副本",
+    "group": "考公考编",
+    "url": "https://github.com/ERRRC/xingcezhenti",
+    "license": "仅个人学习，禁商用/二次分发",
+    "integrated": false,
+    "desc": "2016–2026 国考+省考行测真题，图片本地化。许可限制二次分发，故仅提供入口链接。",
+    "kind": "project"
+  },
+  {
+    "id": "gongkao-naoku",
+    "name": "考公脑库 · SM-2 复习",
+    "group": "考公考编",
+    "url": "https://github.com/jangviktor-web/GongkaoNaoku",
+    "license": "Apache-2.0（代码）",
+    "integrated": false,
+    "desc": "27506 道行测真题 + SM-2 间隔重复，零依赖可自托管。数据源自 xingcezhenti，自行克隆个人使用。",
+    "kind": "project"
+  },
+  {
+    "id": "kaoyan-politics",
+    "name": "知政 · 考研政治专题",
+    "group": "考研",
+    "url": "https://github.com/Nishino0525Nanase/kaoyan-politics",
+    "license": "见仓库",
+    "integrated": false,
+    "desc": "2007–2026 考研政治 760 题 53 专题，单选/多选/分析，本地进度。",
+    "kind": "project"
+  },
+  {
+    "id": "kaoyan-anki",
+    "name": "考研真题 Anki  pipeline",
+    "group": "考研",
+    "url": "https://github.com/CHNragdoll/anki-pipeline",
+    "license": "MIT",
+    "integrated": false,
+    "desc": "考研数学/政治/英语/408/管综历年真题 PDF + Anki 卡包，1987–2026。",
+    "kind": "project"
+  },
+  {
+    "id": "408-exam",
+    "name": "计算机 408 真题重构",
+    "group": "考研",
+    "url": "https://github.com/neville-studio/408-exam-paper",
+    "license": "MIT",
+    "integrated": false,
+    "desc": "2009–2026 计算机 408 真题重构版 + 答案。",
+    "kind": "project"
+  },
+  {
+    "id": "kaoyan-math2",
+    "name": "考研数学二真题",
+    "group": "考研",
+    "url": "https://github.com/wangziyu1234/Mathematics-II-",
+    "license": "见仓库",
+    "integrated": false,
+    "desc": "1987–2026 考研数学二真题 Markdown + 习题册 + 答案解析，按题型分类。",
+    "kind": "project"
+  },
+  {
+    "id": "kaoyan-hub",
+    "name": "考研资料总库",
+    "group": "考研",
+    "url": "https://github.com/3456038583-gif/kaoyan-hub",
+    "license": "个人学习，勿商用",
+    "integrated": false,
+    "desc": "考研数学/英语/政治真题 + 61 套模拟卷 + 红宝书词汇 + 知识库，纯静态站点。",
+    "kind": "project"
+  },
+  {
+    "id": "gwy-zhenti",
+    "name": "公务员真题 Markdown 库",
+    "group": "考公考编",
+    "url": "https://github.com/ProfessorZhi/gwy-zhenti",
+    "license": "见仓库",
+    "integrated": false,
+    "desc": "国考+省考行测 735 份 / 申论 934 份，Markdown 图文，人和 AI 均可读。",
+    "kind": "project"
+  },
+  {
+    "id": "chinese-poetry",
+    "name": "中华古典文集数据库",
+    "group": "语文/文化",
+    "url": "https://github.com/chinese-poetry/chinese-poetry",
+    "license": "MIT",
+    "integrated": true,
+    "desc": "5.5万首唐诗、26万首宋诗、2.1万首宋词、诗经、论语、蒙学等。已集成水墨唐诗+诗经生成 2983 道诗句接龙背诵题。",
+    "kind": "project"
+  },
+  {
+    "id": "cet4-exam-quiz",
+    "name": "四级真题刷题系统",
+    "group": "四六级",
+    "url": "https://github.com/123xzw999/cet4-exam-quiz",
+    "license": "无开源许可（版权归原出版方，仅个人学习）",
+    "integrated": false,
+    "desc": "CET-4 2020–2026 共 46 套 2530 题，带逐题解析与听力。数据不可二次分发，仅提供入口，个人可克隆使用。",
+    "kind": "project"
+  },
+  {
+    "id": "cet46-resources",
+    "name": "四六级历年真题整理",
+    "group": "四六级",
+    "url": "https://github.com/0609x/CET46-Resources",
+    "license": "见仓库",
+    "integrated": false,
+    "desc": "四级 28 个考次 + 六级 27 个考次的真题 PDF/答案/听力，2013–2026。",
+    "kind": "project"
+  },
+  {
+    "id": "cet6-corpus",
+    "name": "六级翻译写作语料库",
+    "group": "四六级",
+    "url": "https://github.com/xzyj50609/cet6-translation-writing-corpus",
+    "license": "MIT",
+    "integrated": false,
+    "desc": "2015–2025 全部 73 套翻译真题 + 30 套作文真题，纯净 Markdown，MIT。",
+    "kind": "project"
+  },
+  {
+    "id": "fadao",
+    "name": "法渡·法考刷题",
+    "group": "职业资格",
+    "url": "https://github.com/andesiwangzhiyi-alt/fadao",
+    "license": "MIT（代码）/题库版权归众合教育，仅个人学习",
+    "integrated": false,
+    "desc": "18 部门法 1532 道客观题（单选/多选/不定项），逐选项解析，艾宾浩斯错题本。题库不可二次分发。",
+    "kind": "project"
+  },
+  {
+    "id": "408-exam-paper",
+    "name": "计算机 408 真题重构版",
+    "group": "考研",
+    "url": "https://github.com/neville-studio/408-exam-paper",
+    "license": "MIT",
+    "integrated": false,
+    "desc": "2009–2026 计算机 408 真题重构版 + 答案。",
+    "kind": "project"
+  },
+  {
+    "id": "chiji-accounting",
+    "name": "初级会计练习自测",
+    "group": "职业资格",
+    "url": "https://github.com/longsuyaun/primary-accounting-quiz",
+    "license": "见仓库",
+    "integrated": false,
+    "desc": "初级会计实务+经济法 300 题，JSON 题库，章节分类难度分级。",
+    "kind": "project"
+  },
+  {
+    "id": "jiaozi-summary",
+    "name": "教资主观题归纳",
+    "group": "职业资格",
+    "url": "https://github.com/Chen-Jialin/Teacher-Certification-Exam-Summary",
+    "license": "MIT",
+    "integrated": false,
+    "desc": "教师资格证考试主观题记忆内容归纳（MIT），配合本工具知识点复习功能使用。",
+    "kind": "project"
+  },
+  {
+    "id": "cicpa",
+    "name": "CPA 注册会计师学习手册",
+    "group": "职业资格",
+    "url": "https://github.com/CacinieP/CICPA-Learning",
+    "license": "MIT（代码）/文档 CC BY-NC-SA",
+    "integrated": false,
+    "desc": "注册会计师六科考试时间/题型分值/资料索引。",
+    "kind": "project"
+  },
+  {
+    "id": "openstax",
+    "name": "OpenStax 开放教材",
+    "group": "开放教材与课程",
+    "kind": "oer",
+    "url": "https://openstax.org/subjects",
+    "license": "各书 CC BY / CC BY-NC-SA（以书内声明为准）",
+    "integrated": false,
+    "desc": "莱斯大学非营利项目，经同行评审的大学/AP 开放教材，覆盖数学、物理、生物、经济、计算机等。",
+    "search_url": "https://openstax.org/search?q={q}"
+  },
+  {
+    "id": "libretexts",
+    "name": "LibreTexts 开放教材库",
+    "group": "开放教材与课程",
+    "kind": "oer",
+    "url": "https://libretexts.org/",
+    "license": "各库 CC BY-NC-SA 等（以页面声明为准）",
+    "integrated": false,
+    "desc": "覆盖 K12 到大学的开放教材与可重混课程，数学、化学、生物、社科资源丰富。",
+    "search_url": "https://libretexts.org/search?q={q}"
+  },
+  {
+    "id": "mit-ocw",
+    "name": "MIT OpenCourseWare",
+    "group": "开放教材与课程",
+    "kind": "oer",
+    "url": "https://ocw.mit.edu/",
+    "license": "CC BY-NC-SA 4.0（部分第三方素材除外）",
+    "integrated": false,
+    "desc": "麻省理工学院开放课程，含讲义、作业、考试与视频。",
+    "search_url": "https://ocw.mit.edu/search/?q={q}"
+  },
+  {
+    "id": "khan-academy",
+    "name": "可汗学院 Khan Academy",
+    "group": "开放教材与课程",
+    "kind": "oer",
+    "url": "https://zh.khanacademy.org/",
+    "license": "非营利免费使用，版权归 Khan Academy（内容不可商用）",
+    "integrated": false,
+    "desc": "全球标杆免费学习平台，以「掌握学习 + 及时反馈」设计，数学/科学/计算机课程齐全。",
+    "search_url": "https://www.khanacademy.org/search?page_search_query={q}"
+  },
+  {
+    "id": "phet",
+    "name": "PhET 互动仿真实验",
+    "group": "开放教材与课程",
+    "kind": "oer",
+    "url": "https://phet.colorado.edu/zh_CN/",
+    "license": "CC BY-NC 4.0（非商业使用需署名）",
+    "integrated": false,
+    "desc": "科罗拉多大学互动科学/数学仿真实验，适合物理、化学、生物、数学直观理解。",
+    "search_url": "https://phet.colorado.edu/zh_CN/search?q={q}"
+  },
+  {
+    "id": "ck12",
+    "name": "CK-12 自适应教材",
+    "group": "开放教材与课程",
+    "kind": "oer",
+    "url": "https://www.ck12.org/student/",
+    "license": "CK-12 许可 / CC BY-NC（按资源）",
+    "integrated": false,
+    "desc": "K12 数学、科学、社科互动教材与自适应练习。",
+    "search_url": "https://www.ck12.org/search/?q={q}"
+  },
+  {
+    "id": "oercommons",
+    "name": "OER Commons 开放资源库",
+    "group": "开放教材与课程",
+    "kind": "oer",
+    "url": "https://oercommons.org/",
+    "license": "按资源 CC 许可",
+    "integrated": false,
+    "desc": "ISKME 运营的开放教育资源公共库，可按学段、学科、资源类型筛选。",
+    "search_url": "https://oercommons.org/search?search={q}"
+  },
+  {
+    "id": "open-textbook-library",
+    "name": "Open Textbook Library",
+    "group": "开放教材与课程",
+    "kind": "oer",
+    "url": "https://open.umn.edu/opentextbooks",
+    "license": "按书开放许可（多为 CC BY / CC BY-NC-SA）",
+    "integrated": false,
+    "desc": "明尼苏达大学维护的同行评审开放教材目录，含 1700+ 本教材。",
+    "search_url": "https://open.umn.edu/opentextbooks/search?term={q}"
+  },
+  {
+    "id": "smartedu-basic",
+    "name": "国家中小学智慧教育平台",
+    "group": "国内官方免费平台",
+    "kind": "oer",
+    "url": "https://basic.smartedu.cn/",
+    "license": "官方免费，版权归原权利人",
+    "integrated": false,
+    "desc": "教育部官方平台：中小学课程、电子教材、家庭教育与课后服务资源。"
+  },
+  {
+    "id": "smartedu-higher",
+    "name": "国家高等教育智慧教育平台",
+    "group": "国内官方免费平台",
+    "kind": "oer",
+    "url": "https://higher.smartedu.cn/",
+    "license": "官方免费，版权归原权利人",
+    "integrated": false,
+    "desc": "国家级高校课程、教材与虚拟仿真实验平台。"
+  },
+  {
+    "id": "icourse163",
+    "name": "中国大学MOOC",
+    "group": "国内官方免费平台",
+    "kind": "oer",
+    "url": "https://www.icourse163.org/",
+    "license": "免费学习，部分认证收费",
+    "integrated": false,
+    "desc": "985 高校名师慕课，覆盖考研、四六级、专业课与通识。",
+    "search_url": "https://www.icourse163.org/search.htm?search={q}"
+  },
+  {
+    "id": "xuetangx",
+    "name": "学堂在线",
+    "group": "国内官方免费平台",
+    "kind": "oer",
+    "url": "https://www.xuetangx.com/",
+    "license": "免费/部分收费课程",
+    "integrated": false,
+    "desc": "清华大学发起的中文慕课平台，名校课程数千门。",
+    "search_url": "https://www.xuetangx.com/search?query={q}"
+  },
+  {
+    "id": "ncpssd",
+    "name": "国家哲学社会科学文献中心",
+    "group": "国内官方免费平台",
+    "kind": "academic",
+    "url": "https://www.ncpssd.org/",
+    "license": "免费公益使用，版权归原作者",
+    "integrated": false,
+    "desc": "免费开放的中外文社科期刊、图书与古籍文献平台。"
+  },
+  {
+    "id": "pep",
+    "name": "人民教育出版社电子教材",
+    "group": "国内官方免费平台",
+    "kind": "oer",
+    "url": "https://www.pep.com.cn/",
+    "license": "版权归人教社，免费在线阅读",
+    "integrated": false,
+    "desc": "人教版中小学电子教材与配套教学资源。"
+  },
+  {
+    "id": "openalex",
+    "name": "OpenAlex 开放学术图谱",
+    "group": "开放学术检索",
+    "kind": "academic",
+    "url": "https://openalex.org/",
+    "license": "CC0 元数据，API 免费无 Key 可起步",
+    "integrated": false,
+    "desc": "覆盖 2.5 亿+ 学术作品的免费开放图谱，本工具已接入关键词实时检索（下方搜索可试）。",
+    "search_url": "https://openalex.org/works?page=1&filter=default.search:{q}"
+  },
+  {
+    "id": "semantic-scholar",
+    "name": "Semantic Scholar",
+    "group": "开放学术检索",
+    "kind": "academic",
+    "url": "https://www.semanticscholar.org/",
+    "license": "免费检索，API 可选 Key",
+    "integrated": false,
+    "desc": "AI2 运营的学术搜索引擎，200M+ 论文与引文信息。",
+    "search_url": "https://www.semanticscholar.org/search?q={q}&sort=relevance"
+  },
+  {
+    "id": "arxiv",
+    "name": "arXiv 预印本平台",
+    "group": "开放学术检索",
+    "kind": "academic",
+    "url": "https://arxiv.org/",
+    "license": "开放预印本（按论文许可）",
+    "integrated": false,
+    "desc": "物理、数学、计算机、经济等领域开放预印本，免费下载 PDF。",
+    "search_url": "https://arxiv.org/search/?query={q}&searchtype=all"
+  },
+  {
+    "id": "doaj",
+    "name": "DOAJ 开放获取期刊目录",
+    "group": "开放学术检索",
+    "kind": "academic",
+    "url": "https://doaj.org/",
+    "license": "开放获取期刊聚合",
+    "integrated": false,
+    "desc": "经审核的开放获取期刊与文章目录，覆盖全学科。",
+    "search_url": "https://doaj.org/search/articles?query={q}"
+  },
+  {
+    "id": "europe-pmc",
+    "name": "Europe PMC",
+    "group": "开放学术检索",
+    "kind": "academic",
+    "url": "https://europepmc.org/",
+    "license": "开放获取，免费检索",
+    "integrated": false,
+    "desc": "生命科学与医学文献库，含开放全文。",
+    "search_url": "https://europepmc.org/search?query={q}"
+  },
+  {
+    "id": "crossref",
+    "name": "Crossref 学术元数据",
+    "group": "开放学术检索",
+    "kind": "academic",
+    "url": "https://www.crossref.org/",
+    "license": "开放元数据",
+    "integrated": false,
+    "desc": "DOI 注册与学术出版元数据开放接口。",
+    "search_url": "https://search.crossref.org/?q={q}"
+  },
+  {
+    "id": "core",
+    "name": "CORE 开放获取聚合",
+    "group": "开放学术检索",
+    "kind": "academic",
+    "url": "https://core.ac.uk/",
+    "license": "开放获取聚合，按论文许可",
+    "integrated": false,
+    "desc": "聚合全球机构库与期刊的开放获取论文。",
+    "search_url": "https://core.ac.uk/search?q={q}"
+  },
+  {
+    "id": "opencitations",
+    "name": "OpenCitations",
+    "group": "开放学术检索",
+    "kind": "academic",
+    "url": "https://opencitations.net/",
+    "license": "CC0 开放引文数据",
+    "integrated": false,
+    "desc": "开放引文与文献计量数据，可查询论文引用关系。"
+  },
+  {
+    "id": "fsrs",
+    "name": "FSRS4Anki / FSRS 算法",
+    "group": "学习科学与算法方法",
+    "kind": "theory",
+    "url": "https://github.com/open-spaced-repetition/fsrs4anki",
+    "license": "MIT",
+    "integrated": false,
+    "applied": true,
+    "desc": "Free Spaced Repetition Scheduler：基于 DSR 记忆模型的现代间隔重复算法（已被 Anki 采用）。本工具已内置零依赖 FSRS-5 内核并按回忆概率调度复习。"
+  },
+  {
+    "id": "testing-effect",
+    "name": "Test-Enhanced Learning（Roediger & Karpicke, 2006）",
+    "group": "学习科学与算法方法",
+    "kind": "theory",
+    "url": "https://journals.sagepub.com/stoken/default+domain/QKpMfrgJR7nVje9Ry7wg/full",
+    "license": "学术引用，版权归原作者/期刊",
+    "integrated": false,
+    "applied": true,
+    "desc": "提取练习（先回忆再看答案）的延迟保持显著优于重复阅读。本工具「复习」页据此改为先回忆→看答案→自评。"
+  },
+  {
+    "id": "bloom-two-sigma",
+    "name": "The 2 Sigma Problem（Bloom, 1984）",
+    "group": "学习科学与算法方法",
+    "kind": "theory",
+    "url": "https://web.mit.edu/5.95/readings/bloom-two-sigma.pdf",
+    "license": "学术引用，版权归原作者",
+    "integrated": false,
+    "applied": true,
+    "desc": "一对一辅导约 +2σ，掌握学习约 +1σ：形成性评估 + 针对性矫正 + 再评估。本工具据此提供错因诊断与掌握度地图。"
+  },
+  {
+    "id": "distributed-practice",
+    "name": "Distributed Practice（Cepeda et al., 2006）",
+    "group": "学习科学与算法方法",
+    "kind": "theory",
+    "url": "https://digitalcommons.usf.edu/psy_facpub/1771/",
+    "license": "学术引用，版权归原作者",
+    "integrated": false,
+    "applied": true,
+    "desc": "317 项实验元分析：间隔练习显著优于集中练习，最优间隔随保持时长增长。本工具 FSRS 间隔调度依据。"
+  },
+  {
+    "id": "interleaving",
+    "name": "Interleaved Practice（Rohrer & Taylor, 2007）",
+    "group": "学习科学与算法方法",
+    "kind": "theory",
+    "url": "https://digitalcommons.usf.edu/psy_facpub/1767/",
+    "license": "学术引用，版权归原作者",
+    "integrated": false,
+    "applied": true,
+    "desc": "数学题混合交错练习在延迟测试中 63% vs 20%（d=1.34）。本工具新增「交错练习」模式。"
+  },
+  {
+    "id": "power-of-feedback",
+    "name": "The Power of Feedback（Hattie & Timperley, 2007）",
+    "group": "学习科学与算法方法",
+    "kind": "theory",
+    "url": "https://journals.sagepub.com/doi/abs/10.3102/003465430298487",
+    "license": "学术引用，版权归原作者",
+    "integrated": false,
+    "applied": true,
+    "desc": "有效反馈平均效应量 0.95：回答「去哪 / 现在在哪 / 下一步怎么走」。本工具错因反馈与下一步建议据此设计。"
+  },
+  {
+    "id": "cognitive-load",
+    "name": "Cognitive Load Theory（Sweller, 1988）",
+    "group": "学习科学与算法方法",
+    "kind": "theory",
+    "url": "https://www.waddesdonschool.com/wp-content/uploads/2021/02/Cognitive-Load-Theory-Sweller-J-1988.pdf",
+    "license": "学术引用，版权归原作者",
+    "integrated": false,
+    "applied": true,
+    "desc": "降低无关认知负荷、用样例与清晰步骤帮助图式建构。本工具选题器分步引导与解析设计依据。"
+  },
+  {
+    "id": "khan-learning-science",
+    "name": "Khan Academy 学习科学实践",
+    "group": "学习科学与算法方法",
+    "kind": "theory",
+    "url": "https://blog.khanacademy.org/an-introduction-to-learning-science-at-khan-academy/",
+    "license": "博客文章，版权归 Khan Academy",
+    "integrated": false,
+    "applied": true,
+    "desc": "掌握学习、带反馈练习、即时解释错误选项、进步感与动机设计。"
+  },
+  {
+    "id": "duolingo-recall",
+    "name": "Duolingo 复习与回忆测量",
+    "group": "学习科学与算法方法",
+    "kind": "theory",
+    "url": "https://blog.duolingo.com/review-exercises-help-measure-learner-recall/",
+    "license": "博客文章，版权归 Duolingo",
+    "integrated": false,
+    "applied": true,
+    "desc": "技能分层升级 + 复习练习测回忆；高难度层级练习提升长期记忆保持。"
+  },
+  {
+    "id": "cc-oer",
+    "name": "Creative Commons 开放教育资源指南",
+    "group": "学习科学与算法方法",
+    "kind": "theory",
+    "url": "https://creativecommons.org/about/program-areas/education-oer",
+    "license": "CC BY 4.0（指南）",
+    "integrated": false,
+    "desc": "说明 OER 定义、六种 CC 许可与资源查找渠道，本工具严格遵循非商业与署名要求。"
+  }
 ]

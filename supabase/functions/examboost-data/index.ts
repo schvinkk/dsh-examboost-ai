@@ -3,7 +3,7 @@ import {
   addCheckin, addMistake, addNote, applyAnswer, buildStats, calcStreak, clearMistake,
   deleteMistake, deleteNote, dueCards, fsrsDueCount, generatePlan, gradeAnswer, listMistakes,
   normalizeProfile, normalizeQuestion, profileGreeting, questionFacets, questionFacetsV2, queryQuestions, gradeMatches,
-  reviewSummary, SEED_QUESTIONS, STAGES, EXAM_GOALS, updateKnowledge, fsrsReview, findSensitiveDataKeys,
+  reviewSummary, SEED_QUESTIONS, STAGES, EXAM_GOALS, updateKnowledge, fsrsReview, fsrsRetrievability, findSensitiveDataKeys,
   K12_SUBJECTS, k12Meta, k12Topics, k12TopicDetail, k12PrereqChain, k12Subgraph,
   k12FilterQuestions, k12Search, k12DiagnosePack, k12ConvertQuestion,
   normalizePaperBlueprint, assemblePaperFromBank, suggestPaperBlueprint, paperBrief, renderPaperHtml,
@@ -500,7 +500,7 @@ Deno.serve(async (req: Request) => {
   // Public, non-sensitive health probe. User data routes still require the main-site account key.
   if (req.method === "GET" && route === "/api/health") {
     const configured = Boolean(supabaseUrl && serviceKey);
-    return json({ ok: configured, app: "ExamBoost", version: "4.1.0", backend: "supabase",
+    return json({ ok: configured, app: "ExamBoost", version: "4.2.0", backend: "supabase",
       time: new Date().toISOString() }, configured ? 200 : 503, origin);
   }
 
@@ -517,7 +517,7 @@ Deno.serve(async (req: Request) => {
   if (req.method === "GET" && route) {
     try {
       if (route === "/api/config") {
-        return json({ api_base: "", version: "4.1.0", backend: "supabase", k12: true, k12_version: "v2026.12.11" }, 200, origin);
+        return json({ api_base: "", version: "4.2.0", backend: "supabase", k12: true, k12_version: "v2026.12.11" }, 200, origin);
       }
       if (route === "/api/export") {
         const names = [...DATASETS].sort();
@@ -549,7 +549,7 @@ Deno.serve(async (req: Request) => {
         ]);
         const mine = await loadUserQuestions(supabaseUrl, serviceKey, accountId);
         return json({
-          initialized: true, version: "4.1.0", backend: "supabase", total_questions: allQuestions.length,
+          initialized: true, version: "4.2.0", backend: "supabase", total_questions: allQuestions.length,
           builtin_questions: Math.max(0, allQuestions.length - mine.length),
           user_questions: mine.length,
           total_mistakes: Array.isArray(mistakes) ? mistakes.length : 0,
@@ -668,9 +668,53 @@ Deno.serve(async (req: Request) => {
       }
       if (route === "/api/open-resources") {
         const resources = await loadStaticAppJson("open_resources.json");
+        const all = Array.isArray(resources) ? resources : [];
         const group = url.searchParams.get("group") || "";
-        const items = group ? (Array.isArray(resources) ? resources.filter((item) => item.group === group) : []) : resources;
-        return json({ resources: items, total: Array.isArray(items) ? items.length : 0 }, 200, origin);
+        const items = group ? all.filter((item) => item.group === group) : all;
+        return json({ resources: items, total: items.length,
+          integrated: all.filter((item) => item.integrated).length,
+          applied: all.filter((item) => item.applied).length }, 200, origin);
+      }
+      if (route === "/api/open-resources/search") {
+        const query = String(url.searchParams.get("q") || "").trim().slice(0, 80);
+        const live = !["0", "false", "no"].includes(url.searchParams.get("live") || "1");
+        const resources = await loadStaticAppJson("open_resources.json");
+        const links = [];
+        if (query) {
+          for (const r of (Array.isArray(resources) ? resources : [])) {
+            if (!r || !r.search_url) continue;
+            links.push({
+              id: r.id || "", name: r.name || "", group: r.group || "", kind: r.kind || "oer",
+              license: r.license || "", url: String(r.search_url).replace("{q}", encodeURIComponent(query)),
+            });
+          }
+        }
+        let liveItems = [];
+        if (query && live) {
+          try {
+            const resp = await fetch("https://api.openalex.org/works?search=" + encodeURIComponent(query) +
+              "&per-page=6&select=id,display_name,publication_year,doi,open_access,primary_location,authorships,cited_by_count", {
+              headers: { "User-Agent": "ExamBoost/4.2 (open-education resource search)", accept: "application/json" },
+              signal: AbortSignal.timeout(3500),
+            });
+            if (resp.ok) {
+              const data = await resp.json();
+              liveItems = (data?.results || []).map((w: any) => {
+                const oa = w.open_access || {};
+                const loc = w.primary_location || {};
+                const source = loc.source || {};
+                return {
+                  title: w.display_name || "", year: w.publication_year || null, doi: w.doi || "",
+                  url: oa.oa_url || loc.landing_page_url || w.doi || w.id || "",
+                  is_oa: !!oa.is_oa, cited_by: w.cited_by_count || 0,
+                  authors: (w.authorships || []).slice(0, 3).map((a: any) => a?.author?.display_name || "").filter(Boolean),
+                  source: source.display_name || "",
+                };
+              });
+            }
+          } catch { liveItems = []; }
+        }
+        return json({ query, links, live: liveItems, live_source: "OpenAlex", live_count: liveItems.length }, 200, origin);
       }
 
       if (route === "/api/papers") {
@@ -837,6 +881,37 @@ Deno.serve(async (req: Request) => {
           if (!pool.length) pool = queryQuestions(builtinAll, userQuestions, filters);
           return json({ questions: shuffle(pool).slice(0, count), total: pool.length, mode: "weak", weak_subjects: weak }, 200, origin);
         }
+        if (mode === "interleave") {
+          const broad = { ...filters, chapter: "", knowledge: "" };
+          let pool = queryQuestions(builtinAll, userQuestions, broad);
+          if (!pool.length) {
+            pool = queryQuestions(builtinAll, userQuestions, {
+              stage: filters.stage, grade: filters.grade, subject: filters.subject,
+              qtype: filters.qtype, difficulty: filters.difficulty,
+            });
+          }
+          if (!pool.length) {
+            return json({ questions: [], total: 0, matched: 0, mode: "interleave",
+              hint: "当前范围没有可交错的题，试试换一个学段或科目" }, 200, origin);
+          }
+          const buckets = new Map();
+          for (const item of pool) {
+            const key = item.chapter || item.knowledge || item.subject || "综合";
+            if (!buckets.has(key)) buckets.set(key, []);
+            buckets.get(key).push(item);
+          }
+          const keys = shuffle([...buckets.keys()]);
+          for (const key of keys) buckets.set(key, shuffle(buckets.get(key)));
+          const picked = [];
+          while (picked.length < count && keys.some((key) => buckets.get(key).length)) {
+            for (const key of keys) {
+              if (picked.length >= count) break;
+              if (buckets.get(key).length) picked.push(buckets.get(key).pop());
+            }
+          }
+          return json({ questions: picked, total: picked.length, matched: pool.length,
+            mode: "interleave", chapters_mixed: buckets.size }, 200, origin);
+        }
         const pool = queryQuestions(builtinAll, userQuestions, filters);
         if (!pool.length) {
           return json({ questions: [], total: 0, matched: 0, hint: "没有符合条件的题目，试试放宽筛选或导入自己的题目" }, 200, origin);
@@ -856,7 +931,28 @@ Deno.serve(async (req: Request) => {
       }
       if (route === "/api/review") {
         const cards = await readUserDataset(supabaseUrl, serviceKey, accountId, "cards", []);
-        return json(reviewSummary(Array.isArray(cards) ? cards : []), 200, origin);
+        const summary = reviewSummary(Array.isArray(cards) ? cards : []);
+        const today = new Date().toISOString().slice(0, 10);
+        const due = (summary.due || []).map((card) => {
+          const item = { ...card };
+          const stability = Number(item.stability || 0);
+          if (stability > 0) {
+            let elapsed = 0;
+            const last = String(item.last_review || "").slice(0, 10);
+            if (last) {
+              const a = Date.parse(last + "T00:00:00Z");
+              const b = Date.parse(today + "T00:00:00Z");
+              if (Number.isFinite(a) && Number.isFinite(b)) elapsed = Math.max(0, Math.round((b - a) / 86400000));
+            }
+            item.retrievability = Math.round(fsrsRetrievability(elapsed, stability) * 100);
+            item.stability_days = Math.round(stability * 10) / 10;
+          } else {
+            item.retrievability = null;
+            item.stability_days = null;
+          }
+          return item;
+        });
+        return json({ ...summary, due, algorithm: "FSRS-5", recall_first: true }, 200, origin);
       }
       if (route === "/api/knowledge") {
         const knowledge = await readUserDataset(supabaseUrl, serviceKey, accountId, "knowledge", {});

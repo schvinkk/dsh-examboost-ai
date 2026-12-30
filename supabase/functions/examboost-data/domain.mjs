@@ -1486,6 +1486,36 @@ export function buildLearningReport(datasets = {}, role = "student", now = new D
       accuracy: Math.round((Number(value?.correct || 0) / Math.max(1, Number(value?.total || 1))) * 1000) / 10,
     })),
   };
+  const masteryMap = Object.entries(knowledge)
+    .filter(([, value]) => value && typeof value === "object")
+    .map(([name, value]) => {
+      const prob = Math.max(0, Math.min(1, Number(value.prob || 0)));
+      const level = prob >= 0.8 ? "掌握" : prob >= 0.6 ? "巩固" : prob > 0 ? "初识" : "未开始";
+      return { name, mastery: Math.round(prob * 100), level, last: value.last || "" };
+    })
+    .sort((a, b) => a.mastery - b.mastery || a.name.localeCompare(b.name));
+  report.mastery_map = masteryMap;
+  report.mastery_summary = Object.fromEntries(["掌握", "巩固", "初识", "未开始"].map((lv) =>
+    [lv, masteryMap.filter((item) => item.level === lv).length]));
+  const nextSteps = [];
+  if (due.length > 0) {
+    nextSteps.push({ icon: "🔁", action: "review", cta: "去复习", title: `先清掉 ${due.length} 张到期复习卡`,
+      detail: "间隔重复（FSRS）告诉我们：到期复习的收益最高，先复习再刷新题。" });
+  }
+  if (pending.length > 0) {
+    nextSteps.push({ icon: "🧯", action: "mistakes", cta: "去错题本", title: `消灭 ${pending.length} 道待复习错题`,
+      detail: "错题重做 + 写明错因（概念/审题/计算）是最直接的提分动作。" });
+  }
+  if (weak.length) {
+    const [wname, wval] = weak[0];
+    nextSteps.push({ icon: "🎯", action: "practice_weak", cta: "开始强化", title: `强化最薄弱的知识点：${wname}`,
+      detail: `当前掌握度约 ${Math.round(Number(wval.prob || 0) * 100)}%，建议先看解析再做 5–10 道基础题（掌握学习）。` });
+  }
+  if (!nextSteps.length) {
+    nextSteps.push({ icon: "🔀", action: "practice_interleave", cta: "来一组交错练习", title: "来一组交错练习，检验真实掌握度",
+      detail: "把不同章节的题混在一起练，虽然做的时候更难，但长期测试表现显著更好（Rohrer & Taylor, 2007）。" });
+  }
+  report.next_steps = nextSteps.slice(0, 3);
   if (role === "parent") {
     const tips = [];
     if (!total) tips.push("孩子还没有开始刷题，先一起完成一次入门测评，摸清水平。");

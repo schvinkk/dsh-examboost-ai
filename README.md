@@ -83,7 +83,8 @@
 ### 资源与生态
 - **资源中心**：官方考试平台（研招网/中国教育考试网/中国人事考试网等，已核验）+ 全网检索入口
 - **网盘检索**：聚合 PanSeek/PanHub/PanSou/盘小子，搜网盘题库资料
-- **开源资源导航**：精选 12 个优质开源学习项目，标注许可与集成状态
+- **开源资源与开放检索**：内置 53 个来源（4 个已内置数据、17 个可一键检索平台、9 项已应用学习科学方法），资料页输入关键词即可同时搜 OpenStax / LibreTexts / PhET / OER Commons / 国家智慧教育平台 / OpenAlex / arXiv 等
+- **学习科学内核**：主动回忆复习（FSRS-5 + 先想再看答案）、交错练习、错因诊断、掌握度地图（BKT）与依据证据的「下一步」建议，详见 [docs/LEARNING-SCIENCE.md](docs/LEARNING-SCIENCE.md)
 - **插件市场**：免费模型/网盘搜索/OCR/K12 图谱，分步指引安装
 - **离线刷题包**：把题目打包成单个 HTML，零依赖双击即用，可发给同学
 
@@ -258,7 +259,7 @@ dsh-examboost-ai/
 │   ├── static/               # app.js / style.css / 图标
 │   ├── data_bank/            # 内置题库（考公/考研/古诗词/模拟原创，13177 题）
 │   ├── data_k12/             # K12 知识图谱与题库（17856 题，CC BY-NC）
-│   ├── open_resources.json   # 开源资源导航
+│   ├── open_resources.json   # 开源资源与开放检索（53 项）
 │   ├── sources.json          # 资源中心信息源
 │   ├── pan_search.json       # 网盘搜索服务配置
 │   ├── manifest.json/sw.js   # PWA
