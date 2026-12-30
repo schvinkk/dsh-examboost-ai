@@ -7,7 +7,7 @@
 ## 目录
 
 1. [文件速查表（每个文件在哪用）](#一文件速查表)
-2. [形态一：dsh-go 插件怎么装怎么用](#二形态一dsh-go-插件)
+2. [形态一：DSH 原生插件怎么装怎么用](#二形态一dsh-go-插件)
 3. [形态二：Skill 怎么用（不装插件）](#形态二skill-怎么用)
 4. [形态三：独立软件怎么部署（含手机）](#形态三独立软件)
 5. [各平台安装教程](#各平台安装教程)
@@ -40,7 +40,7 @@
 
 > **核心理解**：SKILL.md 是"说明书"，references/ 是"各科资料库"，AI 按任务需要自动读取对应文件，用户不用手动打开。
 
-### 📦 dsh-go 插件文件（DSH 手机 App 原生界面用）
+### 📦 DSH 原生插件文件（兼容 dshGo 扩展点的 DSH 客户端（DSH Go / KK Go 手机版等） 原生界面用）
 
 | 文件 | 在哪用 | 怎么用 |
 |------|--------|--------|
@@ -89,9 +89,9 @@
 
 ---
 
-## 二、形态一：dsh-go 插件
+## 二、形态一：DSH 原生插件
 
-> 适用：使用 **DSH 手机 App（dsh-go）** 的用户。装完在原生界面里就能抽题、看进度、记错题，不用切到网页版。
+> 适用：使用 **兼容 dshGo 扩展点的 DSH 客户端（如 DSH Go、KK Go 手机版）** 的用户。装完在原生界面里就能抽题、看进度、记错题，不用切到网页版。
 
 ### 怎么装（3 步）
 
@@ -287,7 +287,7 @@ bash app/deploy.sh
 
 | 平台 | 支持形态 | 安装方式 |
 |------|---------|---------|
-| **DSH 手机 App（dsh-go）** | 原生插件 + Skill + 独立软件 | `dsh plugin --profile web add ./dsh-go-plugin` |
+| **兼容 dshGo 扩展点的 DSH 客户端（如 DSH Go、KK Go 手机版）** | 原生插件 + Skill + 独立软件 | `dsh plugin --profile web add ./dsh-go-plugin` |
 | **DSH 网页版 / 桌面版** | Skill + 独立软件 | 复制 `dist/examboost-full.md`，或跑 `app/deploy.sh` |
 | **Kimi Work** | 插件（GitHub导入）+ Skill | 插件市场→从 GitHub 导入 |
 | **豆包（电脑版）** | 插件 + Skill | 上传技能包 |
@@ -343,7 +343,7 @@ bash app/deploy.sh
 
 ## 七、常见问题（FAQ）
 
-**Q1：dsh-go 插件装不上？**
+**Q1：DSH 原生插件装不上？**
 - 路径要用绝对路径：`dsh plugin --profile web add /绝对路径/dsh-examboost-ai/dsh-go-plugin`
 - 装完不用重启引擎；改了 `lib/index.js` 才需要在 App「引擎」页重启
 - 面板显示「还没有找到学习数据」时，先部署独立软件，或设 `EXAMBOOST_DATA` 指向数据目录
@@ -384,7 +384,7 @@ bash app/deploy.sh
 **Q9：想卸载 ExamBoost？**
 - 独立软件：`kill $(cat ~/ExamBoost/server.pid)` 然后删 `~/ExamBoost/`
 - 数据想留就先备份：浏览器访问 `http://localhost:3000/api/export` 下载完整学习数据
-- dsh-go 插件：`dsh plugin --profile web remove local-examboost`
+- DSH 原生插件：`dsh plugin --profile web remove local-examboost`
 
 **Q10：题目是真考题吗？**
 - 不是。内置 320 题全部标注「模拟原创题」，按考纲编写，不冒充真题，也不提供所谓真题回忆版
