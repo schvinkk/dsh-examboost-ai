@@ -1,4 +1,4 @@
-// ExamBoost —— dsh-go 原生插件
+// ExamBoost —— DSH 原生插件（dshGo 扩展点）
 // 直接读 ExamBoost 的学习数据文件，在 App 原生界面里呈现进度、错题与复习到期，
 // 并能抽题、讲题、把做错的题记回错题本。数据与独立软件版共用同一份，不另存副本。
 import { existsSync, readFileSync, writeFileSync, renameSync, mkdirSync } from 'node:fs'
