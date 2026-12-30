@@ -58,7 +58,7 @@ One local-first study engine covering primary school through graduate and civil-
 |---|---|---|
 | 🖥️ Standalone app | `app/` | Local web app on desktop/phone, PWA installable |
 | 📄 Skill | `skills/examboost/` + `dist/examboost-full.md` | Paste into any AI assistant or install as a skill directory |
-| 📦 DSH native plugin | `dsh-go-plugin/` | Native capsules/panels inside the DSH app, reading the same data files |
+| 📦 DSH native plugin | `dsh-go-plugin/` | Native capsules/panels on any DSH client implementing the `dshGo` extension point (DSH Go, KK Go Mobile, ...), reading the same data files |
 
 ### Standalone app
 
@@ -87,11 +87,11 @@ cp -r skills/examboost ~/.agents/skills/     # Codex
 dsh plugin --profile web add /absolute/path/to/dsh-examboost-ai/dsh-go-plugin
 ```
 
+> Built for the DeepSeek Harness (DSH) ecosystem: the native panels use DSH's `dshGo` extension point and work on any DSH client that implements it (DSH Go, KK Go Mobile, ...). Clients without that extension point can use the Skill / web app forms with the same data and rules. The directory name `dsh-go-plugin/` is kept only for backwards-compatible install commands.
+
 ### Hosted / Edge mode
 
-`docs/LEARNING-SCIENCE.md` maps every core learning feature to its evidence base (retrieval practice, mastery learning, spacing/FSRS, interleaving, feedback, cognitive load, OER). `app/open_resources.json` lists 53 open education / academic / learning-science sources, and `/api/open-resources/search` provides multi-platform search links plus live OpenAlex results.
-
-`supabase/functions/examboost-data/` contains the Supabase Edge Function mirror (device-scoped local data or account-scoped cloud data). Version `4.2.0`; tests include a Node contract harness with mocked PostgREST/RPC/AI gateway.
+`supabase/functions/examboost-data/` contains the Supabase Edge Function mirror (device-scoped local data or account-scoped cloud data). Version `4.0.3`; tests include a Node contract harness with mocked PostgREST/RPC/AI gateway.
 
 ## Data & privacy
 
