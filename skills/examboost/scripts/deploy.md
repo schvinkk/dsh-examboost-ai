@@ -1,13 +1,13 @@
-# ExamBoost 独立软件部署说明
+# kk-Ai ExamBoost 独立软件部署说明
 
-用户说「部署 ExamBoost 到本地 / 装成软件 / 我想在手机上看」时，按下面顺序做。目标是**一次做完、能打开、说清地址**，不要中途让用户去装别的东西。
+用户说「部署 kk-Ai ExamBoost 到本地 / 装成软件 / 我想在手机上看」时，按下面顺序做。目标是**一次做完、能打开、说清地址**，不要中途让用户去装别的东西。
 
 ## Step 1 找到项目目录
 
 按顺序找，找到就用，别猜：
 
 ```bash
-for d in . .. ~/ExamBoost ~/dsh-examboost-ai ~/AI空间/ExamBoost-AI; do
+for d in . .. ~/ExamBoost ~/kk-ai-examboost ~/dsh-examboost-ai ~/AI空间/ExamBoost-AI; do
   [ -f "$d/app/server.py" ] && echo "FOUND: $d/app" && break
 done
 ```
@@ -15,7 +15,7 @@ done
 都没有就 clone：
 
 ```bash
-git clone https://github.com/schvinkk/dsh-examboost-ai.git
+git clone https://github.com/schvinkk/kk-ai-examboost.git
 ```
 
 ## Step 2 检查 Python

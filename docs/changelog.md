@@ -1,5 +1,17 @@
 # 更新日志（Changelog）
 
+## v4.5.0 (2026-12-30) — 品牌升级为 kk-Ai ExamBoost，移除 DSH 插件形态，聚焦独立软件 / 网站嵌入 / Skill 投喂
+
+> 回应「把 ExamBoost 改名为 kk-Ai ExamBoost，不用做成 DSH 插件了，它已经有好多种可以配合 AI 使用的形式了」。
+
+- **项目与仓库更名**：GitHub 仓库由 `dsh-examboost-ai` 更名为 [`kk-ai-examboost`](https://github.com/schvinkk/kk-ai-examboost)（旧链接自动跳转）；界面标题、PWA 名称、关于页、离线题库文件名、Word 导出元数据、学情报告、AI 提示词、托管 Edge 版本与文档统一为新品牌。
+- **彻底移除 DSH 插件形态**：删除 `dsh-go-plugin/` 目录、插件命令说明与安装章节，不再要求或暗示以 DSH 插件方式接入；`docs/GUIDE.md`、`docs/install.md`、`docs/V2-GUIDE.md`、`docs/architecture.md`、`README.md`、`README.en.md` 同步重排为三种通用形态：
+  1. **独立 Web 软件（PWA）**：本机/服务器直接部署，手机可添加到主屏；
+  2. **网站嵌入板块**：你的网站负责外壳与账号，备考功能全部走 kk-Ai ExamBoost API（`data-api-base` / CORS）；
+  3. **Universal Skill 投喂任意 AI**：`skills/examboost/SKILL.md` 与单文件 `dist/examboost-full.md`，可投喂豆包、通义、Kimi、Claude、ChatGPT 等，不绑定任何特定 AI 客户端。
+- **兼容性保留**：本地模型转发通道（若本机恰好运行了 `dsh-our-free-model` 本地转发可在模型接入中可选使用）继续保留为可选模型来源，但不是运行前置条件；备份档案内部 `"app": "ExamBoost"` 字段保持兼容，旧备份可正常导入。
+- **版本与文档同步**：版本号统一为 `v4.5.0`（本地服务、PWA 缓存参数、托管 Edge 镜像、Skill / 单文件版、测试断言）；新增网站嵌入章节与使用指南，全量自动化测试保持全绿。
+
 ## v4.4.1 (2026-12-30) — 上传原卷与拆题结果自动滚入视野
 
 - 修复「上传原卷 · 扫描还原」里点「一键还原原卷」或「拆解题型与版式」后，结果卡片渲染在按钮下方、小屏/笔记本屏幕需要手动往下翻才看得到的反馈盲区；现在结果生成后会自动平滑滚动到可见位置。

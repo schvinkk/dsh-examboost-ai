@@ -210,12 +210,12 @@ label{font-size:12px;color:var(--mu);display:block;margin-bottom:5px;font-weight
     </div>
     <div class="card">
       <h3>ℹ️ 关于</h3>
-      <p class="note">ExamBoost 离线刷题工具 · 单文件零依赖 · 双击即用<br>题目均为<b>模拟原创题</b>，非真题；解析供参考，请以官方教材与大纲为准。</p>
+      <p class="note">kk-Ai ExamBoost 离线刷题工具 · 单文件零依赖 · 双击即用<br>题目均为<b>模拟原创题</b>，非真题；解析供参考，请以官方教材与大纲为准。</p>
     </div>
   </div>
 
 </div>
-<div class="foot" id="foot">ExamBoost · 数据仅保存在本机浏览器</div>
+<div class="foot" id="foot">kk-Ai ExamBoost · 数据仅保存在本机浏览器</div>
 <div class="toast" id="toast"></div>
 
 <script>
@@ -495,7 +495,7 @@ document.addEventListener('keydown',e=>{
   if(firstUn>=0){const pos=order.indexOf(firstUn);if(pos>=0)cur=pos;}
   renderSubjectBar();
   renderDo();
-  if(!QS.length)$('foot').innerHTML='本卷题目为空，请回到 ExamBoost 重新生成';
+  if(!QS.length)$('foot').innerHTML='本卷题目为空，请回到 kk-Ai ExamBoost 重新生成';
 })();
 </script>
 </body>

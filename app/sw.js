@@ -1,4 +1,4 @@
-/* ExamBoost service worker; its scope is / for standalone or /examboost-app/ when embedded. */
+/* kk-Ai ExamBoost service worker; its scope is / for standalone or /examboost-app/ when embedded. */
 const BASE = new URL(".", self.location.href).pathname;
 const CACHE = "examboost-v13-" + BASE.replace(/[^a-z0-9]+/gi, "-");
 const CORE = [

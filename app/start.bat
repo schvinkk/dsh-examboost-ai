@@ -1,6 +1,6 @@
 @echo off
 chcp 65001 >nul
-title ExamBoost AI
+title kk-Ai ExamBoost
 cd /d "%~dp0"
 
 where python >nul 2>nul
@@ -14,7 +14,7 @@ if %errorlevel% neq 0 (
 )
 
 echo ======================================
-echo   ExamBoost AI 启动中（端口 3000）
+echo   kk-Ai ExamBoost 启动中（端口 3000）
 echo ======================================
 echo.
 

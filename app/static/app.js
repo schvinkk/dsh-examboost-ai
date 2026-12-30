@@ -1,4 +1,4 @@
-/* ExamBoost AI — 前端逻辑（原生 JS，无构建） */
+/* kk-Ai ExamBoost — 前端逻辑（原生 JS，无构建） */
 "use strict";
 
 const $ = (id) => document.getElementById(id);
@@ -1069,7 +1069,7 @@ async function loadPaper() {
         <b style="font-size:15px">🤖 AI 生成整卷</b><br>
         <small>指定科目、年级、知识点和难度，直接生成完整试卷</small></button>
     </div>
-    <div class="note mt8">🔒 <b>隐私说明：</b>「上传原卷」里的文件和原文只在浏览器本地解析、并仅用于本次识别，ExamBoost 不保存原文件与原文；只有你主动点保存时，才会保存<b>模板（题型/分值/版式）</b>或<b>还原后的试卷</b>。</div>
+    <div class="note mt8">🔒 <b>隐私说明：</b>「上传原卷」里的文件和原文只在浏览器本地解析、并仅用于本次识别，kk-Ai ExamBoost 不保存原文件与原文；只有你主动点保存时，才会保存<b>模板（题型/分值/版式）</b>或<b>还原后的试卷</b>。</div>
     <div id="paperResult" class="mt8"></div>
     <div id="paperLibrary" class="mt8"></div></div>`;
   $("btnPaperBank").onclick = async () => { openSheet(paperBankSheet(meta)); bindBankGen(); };
@@ -1392,7 +1392,7 @@ function paperTplPreviewHtml(paper) {
 }
 window.paperTplSheet = () => `<div class="card"><h3>📷 上传原卷 · 扫描还原</h3>
   <p class="note">给老师、学生、家长和备考者：把<b>拍好的试卷照片（可多张连拍）</b>、<b>PDF</b>（扫描版会自动 OCR）、<b>Word(.docx)</b> 或 <b>TXT</b> 传进来，自动提取文字 → 还原成 A4 规范试卷，或拆出题型/分值/版式模板出同款新卷。</p>
-  <div class="card tight" style="background:#f0f7ff;border:1px solid #b9dcff">🔒 <b>隐私承诺：</b>文件与原文<b>只在你的浏览器本地解析，并仅用于本次识别；ExamBoost 不保存原文件、不保存原卷原文到云端</b>。只有你主动点「保存模板」时才保存题型/分值/版式，点「保存到试卷库」时才保存还原后的试卷。</div>
+  <div class="card tight" style="background:#f0f7ff;border:1px solid #b9dcff">🔒 <b>隐私承诺：</b>文件与原文<b>只在你的浏览器本地解析，并仅用于本次识别；kk-Ai ExamBoost 不保存原文件、不保存原卷原文到云端</b>。只有你主动点「保存模板」时才保存题型/分值/版式，点「保存到试卷库」时才保存还原后的试卷。</div>
   <div class="card tight mt4" id="tplDrop" style="border:2px dashed #9dc6ff;text-align:center;padding:14px;background:#fafcff;cursor:pointer">
     <div style="font-size:15px;font-weight:700">把试卷图片 / PDF / Word / TXT 拖到这里</div>
     <div class="note mt4">也可以点下面按钮选择；支持一次选多张照片或多个文件，按选择顺序自动合并</div>
@@ -2071,7 +2071,7 @@ window.exportReportCard = () => {
   const r = window.__lastReport;
   if (!r) return;
   const lines = [
-    `# ExamBoost 学情报告（${reportRole === "parent" ? "家长版" : "学生版"}）`,
+    `# kk-Ai ExamBoost 学情报告（${reportRole === "parent" ? "家长版" : "学生版"}）`,
     `生成时间：${r.generated || ""}`,
     ``,
     `- 已答题：${r.total_answered || 0}`,
@@ -2098,7 +2098,7 @@ async function loadMarket() {
   const r = await api("/api/market");
   window.__marketPlugins = r.plugins || [];
   let html = `<div class="card"><h3>🧩 插件市场</h3>
-  <p class="note">小白友好：点击「安装」按分步指引把能力投喂到 ExamBoost / DSH / 技能中。</p>
+  <p class="note">小白友好：点击「安装」按分步指引把能力投喂到 kk-Ai ExamBoost / 任意 AI / 技能中。</p>
   <div class="grid c2" id="marketList"></div></div>`;
   $("v-market").innerHTML = html;
   const box = $("marketList");
@@ -2281,7 +2281,7 @@ async function openBankSheet() {
       const blob = await response.blob();
       const disposition = response.headers.get("Content-Disposition") || "";
       const match = disposition.match(/filename\*=UTF-8''([^;]+)/i);
-      const filename = match ? decodeURIComponent(match[1]) : "ExamBoost离线题库.html";
+      const filename = match ? decodeURIComponent(match[1]) : "kk-Ai-ExamBoost离线题库.html";
       const objectUrl = URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = objectUrl; a.download = filename;
@@ -2350,7 +2350,7 @@ function openProviderSheet() {
       <div class="note">${esc(p.desc)}${p.error && !p.available ? "<br>⚠️ " + esc(String(p.error).split("\n")[0].slice(0, 120)) : ""}</div>
       <div class="acts">
         <button class="btn xs ${p.id === (window.__activeId || "") ? "" : "sec"}" onclick="chooseProvider('${p.id}')">用这一路</button>
-        ${p.switch_hint ? '<span class="note">需先在 DSH 设置里打开「本地转发」</span>' : ""}
+        ${p.switch_hint ? '<span class="note">需先在当前 AI 客户端（如 DSH）设置里打开「本地转发」</span>' : ""}
       </div>
     </div>`).join("");
   openSheet(`<h3>🤖 选择模型来源</h3>
@@ -4300,10 +4300,10 @@ async function clearMyBank() {
   toast("已清空"); loadSettings();
 }
 function about() {
-  openSheet(`<h3>ℹ️ 关于 ExamBoost</h3>
-    <p class="note">综合备考学习引擎 v4.4.1 · MIT 开源</p>
+  openSheet(`<h3>ℹ️ 关于 kk-Ai ExamBoost</h3>
+    <p class="note">综合备考学习引擎 v4.5.0 · MIT 开源</p>
     <div class="mt8">
-      <div class="kv"><span>形态</span><b>独立软件 + Skill + DSH 原生插件（dshGo 扩展点）</b></div>
+      <div class="kv"><span>形态</span><b>独立软件 + 网站嵌入 + Skill 投喂（不绑定任何特定 AI 客户端）</b></div>
       <div class="kv"><span>数据</span><b>按主站账号隔离，持久化到 Supabase</b></div>
       <div class="kv"><span>部署</span><b>GitHub + Cloudflare Worker + Supabase</b></div>
       <div class="kv"><span>AI</span><b>Kilo / Pollinations 免费优先，可选自定义模型</b></div>
@@ -4722,7 +4722,7 @@ function bind() {
         if (archive?.app !== "ExamBoost" || archive?.format_version !== 2 ||
             !archive.datasets || typeof archive.datasets !== "object" ||
             Object.keys(archive.datasets).length !== 19 || archive.dataset_count !== 19) {
-          throw new Error("不是完整的 ExamBoost v2 备份，必须包含全部 19 类数据");
+          throw new Error("不是完整的 kk-Ai ExamBoost v2 备份，必须包含全部 19 类数据");
         }
         const key = siteAccountKey();
         if (!key) throw new Error("当前账号尚未登录，不能导入到账号数据空间");
@@ -4904,7 +4904,7 @@ async function scanImportFile(file) {
       box.innerHTML = `<div class="card tight ok">✅ 已识别配置：${esc(obj.base_url || "")} · ${esc(obj.model || "")}。点上方「保存」生效。</div>`;
       toast("配置已填入，记得点保存");
     } else {
-      box.innerHTML = `<div class="card tight err">二维码内容不是 ExamBoost 配置码</div>`;
+      box.innerHTML = `<div class="card tight err">二维码内容不是 kk-Ai ExamBoost 配置码</div>`;
     }
   };
   img.onerror = () => { box.innerHTML = `<div class="card tight err">图片加载失败</div>`; };

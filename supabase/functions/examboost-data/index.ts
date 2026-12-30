@@ -1,4 +1,4 @@
-// ExamBoost data API authenticated through the site's existing ai-auth account system.
+// kk-Ai ExamBoost data API authenticated through the site's existing ai-auth account system.
 import {
   addCheckin, addMistake, addNote, applyAnswer, buildStats, calcStreak, clearMistake,
   deleteMistake, deleteNote, dueCards, fsrsDueCount, generatePlan, gradeAnswer, listMistakes,
@@ -48,7 +48,7 @@ async function sha256Hex(value: string): Promise<string> {
 const BANK_COMMIT = "9f56d09cbd649f7a67fb49c9fffd7f71f74ac38e";
 const BANK_BASE = (Deno.env.get("EXAMBOOST_BANK_BASE") ??
   "https://xiaokai-useful-box.us.ci/examboost-bank").replace(/\/$/, "");
-const BANK_FALLBACK_BASE = "https://raw.githubusercontent.com/schvinkk/dsh-examboost-ai/" + BANK_COMMIT + "/app/data_bank";
+const BANK_FALLBACK_BASE = "https://raw.githubusercontent.com/schvinkk/kk-ai-examboost/" + BANK_COMMIT + "/app/data_bank";
 const BANK_FILES = [
   "gongkao_shenlun", "gongkao_xingce", "kaogong",
   "kaoyan_english", "other", "poetry_recite",
@@ -70,7 +70,7 @@ async function loadStaticAppJson(filename: string): Promise<any> {
   if (!STATIC_APP_JSON.has(filename)) throw new Error("static_asset_not_allowed");
   const cached = appJsonCache.get(filename);
   if (cached && Date.now() - cached.at < 6 * 60 * 60 * 1000) return cached.data;
-  const url = `https://raw.githubusercontent.com/schvinkk/dsh-examboost-ai/${BANK_COMMIT}/app/${filename}`;
+  const url = `https://raw.githubusercontent.com/schvinkk/kk-ai-examboost/${BANK_COMMIT}/app/${filename}`;
   const response = await fetch(url, { headers: { accept: "application/json" } });
   if (!response.ok) throw new Error("static_data_unavailable");
   const data = await response.json();
@@ -83,7 +83,7 @@ const recentAsked = new Map<number, string[]>();
 
 const K12_DATA_BASE = (Deno.env.get("EXAMBOOST_K12_BASE") ??
   "https://xiaokai-useful-box.us.ci/examboost-k12").replace(/\/$/, "");
-const K12_RAW_BASE = "https://raw.githubusercontent.com/schvinkk/dsh-examboost-ai/" + BANK_COMMIT + "/app/data_k12";
+const K12_RAW_BASE = "https://raw.githubusercontent.com/schvinkk/kk-ai-examboost/" + BANK_COMMIT + "/app/data_k12";
 const k12AssetCache = new Map<string, { at: number; data: any }>();
 let k12ContextCache: { at: number; context: any } | null = null;
 
@@ -240,7 +240,7 @@ function pickWithoutRepeat(pool: any[], count: number, accountId: number): any[]
 const AI_KILO_BASE = "https://ai-gateway.kilo.ai/api/v1";
 const AI_ANON_BASE = "https://text.pollinations.ai/v1";
 const AI_KILO_MODELS = ["kilo-auto/free", "openrouter/free", "nvidia/nemotron-3.5-lightning:free"];
-const AI_SYSTEM_PROMPT = "你是 ExamBoost 综合备考导师，服务考公考编、考研、四六级、K12、职业资格等各学段学习者。规则：1) 中文回答，简洁分点，先给结论再讲思路；2) 不编造真题、政策原文、分数线和官方数据，不确定就直说不确定；3) 出题类请求必须给唯一正确答案和可核验的推导；4) 讲解题时先点出考查知识点，再给解题步骤，最后给易错提醒；5) 不承诺上岸或提分幅度。";
+const AI_SYSTEM_PROMPT = "你是 kk-Ai ExamBoost 综合备考导师，服务考公考编、考研、四六级、K12、职业资格等各学段学习者。规则：1) 中文回答，简洁分点，先给结论再讲思路；2) 不编造真题、政策原文、分数线和官方数据，不确定就直说不确定；3) 出题类请求必须给唯一正确答案和可核验的推导；4) 讲解题时先点出考查知识点，再给解题步骤，最后给易错提醒；5) 不承诺上岸或提分幅度。";
 
 function aiContent(data: any): string {
   const choice = (data?.choices || [])[0] || {};
@@ -261,8 +261,8 @@ async function requestAiProvider(
     if (config.api_key) headers.authorization = "Bearer " + String(config.api_key);
   } else if (provider === "kilo") {
     headers["http-referer"] = "https://kilo.ai/";
-    headers["x-title"] = "ExamBoost";
-    headers["user-agent"] = "ExamBoost/1.0";
+    headers["x-title"] = "kk-Ai ExamBoost";
+    headers["user-agent"] = "kk-Ai-ExamBoost/4.5";
   } else {
     base = AI_ANON_BASE;
   }
@@ -409,7 +409,7 @@ async function testAiProvider(
   if (provider === "custom" && config.api_key) headers.authorization = "Bearer " + String(config.api_key);
   if (provider === "kilo") {
     headers["http-referer"] = "https://kilo.ai/";
-    headers["x-title"] = "ExamBoost";
+    headers["x-title"] = "kk-Ai ExamBoost";
   }
   try {
     const response = await fetch(base.replace(/\/$/, "") + "/models", {
@@ -503,7 +503,7 @@ Deno.serve(async (req: Request) => {
   // Public, non-sensitive health probe. User data routes still require the main-site account key.
   if (req.method === "GET" && route === "/api/health") {
     const configured = Boolean(supabaseUrl && serviceKey);
-    return json({ ok: configured, app: "ExamBoost", version: "4.4.1", backend: "supabase",
+    return json({ ok: configured, app: "ExamBoost", name: "kk-Ai ExamBoost", version: "4.5.0", backend: "supabase",
       time: new Date().toISOString() }, configured ? 200 : 503, origin);
   }
 
@@ -520,7 +520,7 @@ Deno.serve(async (req: Request) => {
   if (req.method === "GET" && route) {
     try {
       if (route === "/api/config") {
-        return json({ api_base: "", version: "4.4.1", backend: "supabase", k12: true, k12_version: "v2026.12.11" }, 200, origin);
+        return json({ api_base: "", name: "kk-Ai ExamBoost", version: "4.5.0", backend: "supabase", k12: true, k12_version: "v2026.12.11" }, 200, origin);
       }
       if (route === "/api/export") {
         const names = [...DATASETS].sort();
@@ -552,7 +552,7 @@ Deno.serve(async (req: Request) => {
         ]);
         const mine = await loadUserQuestions(supabaseUrl, serviceKey, accountId);
         return json({
-          initialized: true, version: "4.4.1", backend: "supabase", total_questions: allQuestions.length,
+          initialized: true, version: "4.5.0", backend: "supabase", total_questions: allQuestions.length,
           builtin_questions: Math.max(0, allQuestions.length - mine.length),
           user_questions: mine.length,
           total_mistakes: Array.isArray(mistakes) ? mistakes.length : 0,
@@ -575,7 +575,7 @@ Deno.serve(async (req: Request) => {
         if (url.searchParams.get("subjects") === "1") {
           return json({ subjects: [...new Set(items.map((item) => String(item.subject || "").trim()).filter(Boolean))].sort() }, 200, origin);
         }
-        const title = subjectFilter ? `${subjectFilter}题库` : (onlyMine ? "我的多科题库" : "ExamBoost 综合题库");
+        const title = subjectFilter ? `${subjectFilter}题库` : (onlyMine ? "我的多科题库" : "kk-Ai ExamBoost 综合题库");
         const html = buildQuizHtml(title, "综合", items);
         const filename = encodeURIComponent(title + ".html");
         return new Response(html, { status: 200, headers: {
@@ -697,7 +697,7 @@ Deno.serve(async (req: Request) => {
           try {
             const resp = await fetch("https://api.openalex.org/works?search=" + encodeURIComponent(query) +
               "&per-page=6&select=id,display_name,publication_year,doi,open_access,primary_location,authorships,cited_by_count", {
-              headers: { "User-Agent": "ExamBoost/4.2 (open-education resource search)", accept: "application/json" },
+              headers: { "User-Agent": "kk-Ai-ExamBoost/4.5 (open-education resource search)", accept: "application/json" },
               signal: AbortSignal.timeout(3500),
             });
             if (resp.ok) {

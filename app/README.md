@@ -1,6 +1,6 @@
-# ExamBoost 独立软件
+# kk-Ai ExamBoost 独立软件
 
-这是 ExamBoost 的独立软件包，解压后就是一个本地网页应用，刷题、错题本、间隔复习、AI 出题都能用。学习数据只写在本机，不上传。
+这是 kk-Ai ExamBoost 的独立软件包，解压后就是一个本地网页应用，刷题、错题本、间隔复习、AI 出题都能用。学习数据只写在本机，不上传。
 
 ## 三步跑起来
 
@@ -113,7 +113,7 @@ tail -f ~/ExamBoost/server.log        # 日志
 | 刷新还是旧页面 | 强制刷新 Ctrl+Shift+R |
 | 想清空重来 | 设置 → 数据 → 清空学习数据（会二次确认） |
 
-完整文档（安装、教程、架构、常见问题）见仓库 [README.md](https://github.com/schvinkk/dsh-examboost-ai) 与 `docs/` 目录。
+完整文档（安装、教程、架构、常见问题）见仓库 [README.md](https://github.com/schvinkk/kk-ai-examboost) 与 `docs/` 目录。
 
 ## 许可
 

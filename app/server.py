@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""ExamBoost AI — 综合备考学习引擎（本地服务）
+"""kk-Ai ExamBoost — 综合备考学习引擎（本地服务）
 
 启动后提供 Web 界面与 REST API，浏览器/手机直接访问。
 学习数据全部写在本地 data/ 目录，不上传任何内容。
@@ -38,7 +38,7 @@ import fsrs
 
 APP_DIR = Path(__file__).resolve().parent
 DATA_DIR = APP_DIR / "data"
-VERSION = "4.4.1"
+VERSION = "4.5.0"
 K12_VERSION = "v2026.12.11 (cn-math-taxonomy)"
 DEFAULT_PORT = 3000
 
@@ -442,7 +442,7 @@ def _openalex_search(query, limit=6, timeout=3.5):
            + f"&per-page={int(limit)}"
            + "&select=id,display_name,publication_year,doi,open_access,primary_location,authorships,cited_by_count")
     req = urllib.request.Request(url, headers={
-        "User-Agent": "ExamBoost/4.2 (open-education resource search)",
+        "User-Agent": "kk-Ai-ExamBoost/4.5 (open-education resource search)",
         "Accept": "application/json",
     })
     try:
@@ -621,7 +621,7 @@ def build_weekly(start, days_left, daily, subject):
 #  HTTP Handler
 # ------------------------------------------------------------------
 class Handler(SimpleHTTPRequestHandler):
-    server_version = f"ExamBoost/{VERSION}"
+    server_version = f"kk-Ai-ExamBoost/{VERSION}"
     protocol_version = "HTTP/1.1"
 
     def __init__(self, *a, **kw):
@@ -783,10 +783,10 @@ class Handler(SimpleHTTPRequestHandler):
         q = self.query()
         try:
             if p == "/api/health":
-                self.send_json({"ok": True, "app": "ExamBoost", "version": VERSION,
+                self.send_json({"ok": True, "app": "ExamBoost", "name": "kk-Ai ExamBoost", "version": VERSION,
                                 "time": edata.now_iso()})
             elif p == "/api/config":
-                self.send_json({"api_base": "", "version": VERSION,
+                self.send_json({"api_base": "", "name": "kk-Ai ExamBoost", "version": VERSION,
                                 "k12": BANK.k12.available(),
                                 "k12_version": K12_VERSION})
             elif p == "/api/status":
@@ -2782,7 +2782,7 @@ class Handler(SimpleHTTPRequestHandler):
             items = [x for x in items if subject_filter in str(x.get("subject", ""))]
         # 按科目排序，让同科题聚在一起
         items = sorted(items, key=lambda x: (str(x.get("subject", "")), str(x.get("id", ""))))
-        title = "我的多科题库" if only == "mine" else "ExamBoost 综合题库"
+        title = "我的多科题库" if only == "mine" else "kk-Ai ExamBoost 综合题库"
         if subject_filter:
             title = f"{subject_filter}题库"
         html = eqiz.make_quiz_html(title, "综合", items)
@@ -2856,7 +2856,7 @@ class Handler(SimpleHTTPRequestHandler):
 
 
 SYSTEM_PROMPT = (
-    "你是 ExamBoost 综合备考导师，服务考公考编、考研、四六级、K12、职业资格等各学段学习者。"
+    "你是 kk-Ai ExamBoost 综合备考导师，服务考公考编、考研、四六级、K12、职业资格等各学段学习者。"
     "规则：1) 中文回答，简洁分点，先给结论再讲思路；2) 不编造真题、政策原文、分数线和官方数据，"
     "不确定就直说不确定；3) 出题类请求必须给唯一正确答案和可核验的推导；"
     "4) 讲解题时先点出考查知识点，再给解题步骤，最后给易错提醒；"
@@ -3011,7 +3011,7 @@ def find_free_port(host, start, tries=20):
 
 
 def main():
-    parser = argparse.ArgumentParser(description="ExamBoost AI Server")
+    parser = argparse.ArgumentParser(description="kk-Ai ExamBoost Server")
     parser.add_argument("--port", type=int,
                         default=int(os.environ.get("PORT") or DEFAULT_PORT),
                         help="监听端口（默认读环境变量 PORT，其次 3000）")
@@ -3042,7 +3042,7 @@ def main():
     server.daemon_threads = True
 
     lan = get_lan_ip()
-    print(f"ExamBoost AI v{VERSION} 已启动")
+    print(f"kk-Ai ExamBoost v{VERSION} 已启动")
     print(f"  本机访问   : http://localhost:{port}")
     if host == "0.0.0.0":
         print(f"  手机/平板  : http://{lan}:{port}  （需同一 WiFi）")

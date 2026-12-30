@@ -1,4 +1,4 @@
-# 架构说明
+# kk-Ai ExamBoost 架构说明
 
 ## 分层
 
@@ -27,8 +27,8 @@ app/
 | 顺序 | 通道 | 条件 | 说明 |
 |------|------|------|------|
 | 1 | 自定义服务 | 设置页填了 Base URL | 用户自己的 DeepSeek / Kimi / Ollama 等 OpenAI 兼容端点 |
-| 2 | 本机免费模型（转发） | `dsh-our-free-model` 插件已装且开了「本地转发」 | 读 `~/.dsh/our-free-model/settings.json` 里的 `forwardKey`，端口默认 18899 |
-| 3 | 本机免费模型（独立服务） | 18900 端口在听 | 同上插件的独立形态 |
+| 2 | 本机免费模型（可选转发） | 本机已运行 `dsh-our-free-model` 的本地转发 | 读 `~/.dsh/our-free-model/settings.json` 里的 `forwardKey`，端口默认 18899；不是运行前置条件 |
+| 3 | 本机免费模型（可选独立服务） | 18900 端口在听 | 本机已运行该独立服务时自动使用 |
 | 4 | **Kilo 免费网关** | 联网即可 | `ai-gateway.kilo.ai`，无需 Key 无需登录，29 个免费模型，默认实际生效的通道 |
 | 5 | Pollinations 匿名池 | 联网即可 | 备用；同 IP 约 45 秒一次 |
 
@@ -98,8 +98,8 @@ app/
 
 | 形态 | 载体 | 数据来源 |
 |------|------|----------|
-| 独立软件 | `app/` | `app/data/` |
-| DSH 原生插件 | `dsh-go-plugin/` | 直接读同一份 `app/data/`，不另存副本 |
-| Skill | `skills/examboost/` | 由 AI 自己维护会话内状态 |
+| 独立软件（PWA） | `app/` | `app/data/` |
+| 网站嵌入板块 | 你的网站前端 + `app/` API | 与独立软件共用同一后端与 `app/data/`，不另存副本 |
+| Skill 投喂 | `skills/examboost/`、`dist/examboost-full.md` | 由任意 AI 客户端按规则执行，不依赖部署 |
 
-插件不重复实现业务逻辑，只做「读文件 + 画原生视图 + 把题目塞进输入框」，因此独立软件改了算法，插件显示的数据自然跟着变，不存在两边不一致。
+网站嵌入不重复实现业务逻辑：你的网站负责外壳、账号和付费，kk-Ai ExamBoost API 负责出题、组卷、批改、错题与学情数据；独立软件升级后，网站板块自然同步。Skill 则是通用规则文本，投喂给豆包、通义、Kimi、Claude、ChatGPT 等任意 AI 即可使用，不绑定特定客户端。
