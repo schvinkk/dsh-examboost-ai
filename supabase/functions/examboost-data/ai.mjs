@@ -19,13 +19,29 @@ export function groundedSystemPrompt() {
   ].join("\n");
 }
 
-export function buildGroundedGeneratePrompt(material, count, subject, qtype) {
+export function buildGroundedGeneratePrompt(material, count, subject, qtype, grade = "", difficulty = "") {
   const passages = Array.isArray(material?.passages) ? material.passages : [];
   const corpus = passages.map((item, index) => `[${index + 1}] ${String(item?.text || "")}`).join("\n").slice(0, 12000);
+  const kind = String(qtype || "单选题").trim();
+  const gradeText = String(grade || "").trim();
+  const diffText = String(difficulty || "").trim();
+  const scope = gradeText ? `面向${gradeText}学生` : "面向该学习阶段学生";
+  const diff = diffText ? `整体难度：${diffText}（基础=概念识记与直接应用，提高=两步推理与变式，冲刺=综合探究与易错陷阱）。` : "整体难度：由易到难、梯度合理。";
+  let format = 'question, options(4个字符串，A./B./C./D. 开头), answer(A/B/C/D),';
+  let typeRule = "全部出单选题，每题 4 个选项且只有 1 个正确答案。";
+  if (kind === "判断题") {
+    format = 'question, options(固定为["A. 正确","B. 错误"]), answer(A或B),';
+    typeRule = "全部出判断题：题干是完整陈述句，答案只能是 A（正确）或 B（错误）。";
+  } else if (kind === "混合题型") {
+    format = 'question, options(单选题4个选项/判断题固定2个选项，均以 A. / B. 开头), answer(单个字母 A/B/C/D),';
+    typeRule = "混合出单选题和判断题（约 7:3），每道题通过 type 字段标为「单选题」或「判断题」。";
+  }
   return groundedSystemPrompt() + "\n\n" +
-    `任务：根据资料生成 ${count} 道「${subject}」${qtype}。\n` +
-    "严格输出 JSON 数组，每个元素字段：question, options(4个字符串，A./B./C./D. 开头), answer(A/B/C/D), " +
-    "explanation(解析，开头带来源标签), provenance(material/ai/generated), source_para(资料段落编号，如 [3]；provenance=material 时必填), knowledge(知识点)。\n" +
+    `任务：根据资料生成 ${count} 道「${subject}」${kind}，${scope}。${diff}\n` +
+    `${typeRule}\n` +
+    "严格输出 JSON 数组，每个元素字段：\n" +
+    `  ${format}\n` +
+    "  type(题型：单选题/判断题), explanation(解析，开头带来源标签), provenance(material/ai/generated), source_para(资料段落编号，如 [3]；provenance=material 时必填), knowledge(知识点)。\n" +
     "provenance=material 时，题干和答案必须能在 source_para 指明的段落里找到依据。\n\n" +
     "资料（每段前有编号）：\n" + corpus;
 }

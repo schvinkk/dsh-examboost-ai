@@ -134,7 +134,7 @@ class QuestionBank:
         return items
 
     def query(self, stage="", subject="", qtype="", knowledge="", difficulty=0,
-              keyword="", source_filter="", limit=0, exclude_ids=None):
+              keyword="", source_filter="", grade="", chapter="", limit=0, exclude_ids=None):
         items = self.all_questions()
         if source_filter == "builtin":
             ids = {q["id"] for q in self._builtin}
@@ -144,8 +144,12 @@ class QuestionBank:
             items = [q for q in items if q["id"] in ids]
         if stage:
             items = [q for q in items if q["stage"] == stage]
+        if grade:
+            items = [q for q in items if grade_matches(q.get("grade"), grade)]
         if subject:
             items = [q for q in items if q["subject"] == subject]
+        if chapter:
+            items = [q for q in items if chapter == q.get("chapter", "") or chapter in q.get("chapter", "")]
         if qtype:
             items = [q for q in items if q["type"] == qtype]
         if knowledge:
@@ -164,10 +168,7 @@ class QuestionBank:
         return items
 
     def facets(self, stage="", subject=""):
-        """返回学段/科目/题型/知识点的层级统计，供前端筛选器。
-
-        可传 stage / subject 只统计某个子池（组卷页选学段/科目后需要该池的真实题型）。
-        """
+        """旧版层级统计（保持向后兼容）：学段/科目/题型/知识点。"""
         items = self.all_questions()
         if stage:
             items = [q for q in items if q["stage"] == stage]
@@ -181,6 +182,88 @@ class QuestionBank:
             out["types"][q["type"]] = out["types"].get(q["type"], 0) + 1
             if q["knowledge"]:
                 out["knowledge"][q["knowledge"]] = out["knowledge"].get(q["knowledge"], 0) + 1
+        return out
+
+    def facets_v2(self, stage="", subject="", grade="", chapter="", qtype="",
+               difficulty=0, keyword="", source_filter="", knowledge=""):
+        """返回学段/年级/科目/章节/知识点/题型/难度的层级统计，供分步选题器。
+
+        每一层只受「上一层」条件约束，例如选完学段和年级后，科目与章节只列出当前
+        年级真实有题的选项；前端据此级联，不会出现选了却 0 题的选项。
+        """
+        def _aggregate(items, key, min_count=0):
+            out = {}
+            for q in items:
+                v = key(q)
+                if not v:
+                    continue
+                out[v] = out.get(v, 0) + 1
+            return {k: v for k, v in out.items() if v >= min_count}
+
+        def _sort_dict(d):
+            return dict(sorted(d.items(), key=lambda kv: (-kv[1], str(kv[0]))))
+
+        all_items = self.all_questions()
+        out = {
+            "stages": _sort_dict(_aggregate(all_items, lambda q: q.get("stage", ""))),
+            "subjects": {},
+            "grades": {},
+            "chapters": {},
+            "knowledge": {},
+            "types": {},
+            "difficulties": {},
+            "total": 0,
+            "total_bank": len(all_items),
+        }
+        # 学段池（科目/年级只受学段影响）
+        stage_items = [q for q in all_items if not stage or q.get("stage") == stage]
+        # 科目列表：用当前学段（和年级，如果选了）统计
+        subj_scope = stage_items
+        if grade:
+            subj_scope = [q for q in subj_scope if grade_matches(q.get("grade"), grade)]
+        subj_counts = {}
+        for q in subj_scope:
+            k = f'{q.get("stage", "")}/{q.get("subject", "")}'
+            subj_counts[k] = subj_counts.get(k, 0) + 1
+        # 若选了某个科目，要保证即使 0 题也保留当前选项；同时列出该学段所有科目（不受当前科目限制）供切换
+        out["subjects"] = _sort_dict(_aggregate(subj_scope, lambda q: f'{q.get("stage", "")}/{q.get("subject", "")}'))
+
+        # 年级只受学段约束（不因已选科目而消失）
+        out["grades"] = {str(k): v for k, v in _sort_dict(_aggregate(stage_items, lambda q: q.get("grade") or "")).items()}
+
+        # 章节/知识点池：学段+年级+科目
+        base = [q for q in stage_items if not subject or q.get("subject") == subject]
+        if grade:
+            base = [q for q in base if grade_matches(q.get("grade"), grade)]
+        # 章节不受已选章节影响
+        out["chapters"] = _sort_dict(_aggregate(base, lambda q: q.get("chapter", "")))
+        # 知识点只受年级/章节影响
+        kp_items = [q for q in base if not chapter or chapter == q.get("chapter", "") or chapter in q.get("chapter", "")]
+        kp = _sort_dict(_aggregate(kp_items, lambda q: q.get("knowledge", "")))
+        # 控制返回体积：章节已定时知识点更少；否则只回前 240 个高频项（当前选中项由前端兜底保留）
+        out["knowledge"] = dict(list(kp.items())[:240])
+        out["_knowledge_total"] = len(kp)
+
+        # 题型/难度受学段+年级+科目+章节约束
+        typed = [q for q in kp_items if not qtype or q.get("type") == qtype]
+        out["types"] = _sort_dict(_aggregate(kp_items, lambda q: q.get("type", "")))
+        out["difficulties"] = {str(k): v for k, v in _sort_dict(
+            _aggregate([q for q in kp_items if not qtype or q.get("type") == qtype],
+                       lambda q: q.get("difficulty") or 0)).items()}
+        # 最终命中题量（包含知识点/关键词/来源/难度）
+        final = typed
+        if knowledge:
+            final = [q for q in final if knowledge in q.get("knowledge", "")]
+        if difficulty:
+            final = [q for q in final if q.get("difficulty") == difficulty]
+        if keyword:
+            kw = keyword.strip()
+            final = [q for q in final if kw in q.get("question", "") or kw in q.get("knowledge", "")
+                     or kw in q.get("explanation", "")]
+        if source_filter == "user":
+            ids = {q["id"] for q in self.user_questions()}
+            final = [q for q in final if q["id"] in ids]
+        out["total"] = len(final)
         return out
 
     def get(self, qid):
@@ -199,6 +282,26 @@ class QuestionBank:
         if shuffle:
             random.shuffle(pool)
         return pool[:max(1, count)]
+
+
+def grade_matches(raw_grade, spec):
+    """年级匹配：支持单个年级（"3"）和区间（"13-16"）；无年级字段的题不匹配。"""
+    try:
+        g = int(raw_grade or 0)
+    except (TypeError, ValueError):
+        return False
+    if not g:
+        return False
+    spec = str(spec or "").strip()
+    if not spec:
+        return True
+    try:
+        if "-" in spec:
+            lo, hi = spec.split("-", 1)
+            return int(lo) <= g <= int(hi)
+        return g == int(spec)
+    except (TypeError, ValueError):
+        return True
 
 
 def normalize(q, fallback_tag="q"):
@@ -241,6 +344,8 @@ def normalize(q, fallback_tag="q"):
     return {
         "id": str(q.get("id") or f"{fallback_tag}_{abs(hash(text)) % 10**9}"),
         "stage": stage,
+        "grade": q.get("grade") or 0,
+        "chapter": str(q.get("chapter") or "").strip(),
         "subject": subject,
         "type": qtype,
         "knowledge": knowledge,

@@ -2,7 +2,7 @@
 import {
   addCheckin, addMistake, addNote, applyAnswer, buildStats, calcStreak, clearMistake,
   deleteMistake, deleteNote, dueCards, fsrsDueCount, generatePlan, gradeAnswer, listMistakes,
-  normalizeProfile, normalizeQuestion, profileGreeting, questionFacets, queryQuestions,
+  normalizeProfile, normalizeQuestion, profileGreeting, questionFacets, questionFacetsV2, queryQuestions, gradeMatches,
   reviewSummary, SEED_QUESTIONS, STAGES, EXAM_GOALS, updateKnowledge, fsrsReview, findSensitiveDataKeys,
   K12_SUBJECTS, k12Meta, k12Topics, k12TopicDetail, k12PrereqChain, k12Subgraph,
   k12FilterQuestions, k12Search, k12DiagnosePack, k12ConvertQuestion,
@@ -206,7 +206,13 @@ async function getQuestionById(
   const userMatch = userQuestions.find((q) => q.id === qid);
   if (userMatch) return userMatch;
   const allBuiltin = await loadBuiltinQuestions();
-  return allBuiltin.find((q) => q.id === qid) || null;
+  const builtinMatch = allBuiltin.find((q) => q.id === qid);
+  if (builtinMatch) return builtinMatch;
+  if (qid.startsWith("k12_")) {
+    const k12 = await loadK12Context();
+    return k12.allQuestions.find((q: any) => q.id === qid) || null;
+  }
+  return null;
 }
 
 function shuffle(items: any[]): any[] {
@@ -494,7 +500,7 @@ Deno.serve(async (req: Request) => {
   // Public, non-sensitive health probe. User data routes still require the main-site account key.
   if (req.method === "GET" && route === "/api/health") {
     const configured = Boolean(supabaseUrl && serviceKey);
-    return json({ ok: configured, app: "ExamBoost", version: "4.0.3", backend: "supabase",
+    return json({ ok: configured, app: "ExamBoost", version: "4.1.0", backend: "supabase",
       time: new Date().toISOString() }, configured ? 200 : 503, origin);
   }
 
@@ -511,7 +517,7 @@ Deno.serve(async (req: Request) => {
   if (req.method === "GET" && route) {
     try {
       if (route === "/api/config") {
-        return json({ api_base: "", version: "4.0.3", backend: "supabase", k12: true, k12_version: "v2026.12.11" }, 200, origin);
+        return json({ api_base: "", version: "4.1.0", backend: "supabase", k12: true, k12_version: "v2026.12.11" }, 200, origin);
       }
       if (route === "/api/export") {
         const names = [...DATASETS].sort();
@@ -543,7 +549,7 @@ Deno.serve(async (req: Request) => {
         ]);
         const mine = await loadUserQuestions(supabaseUrl, serviceKey, accountId);
         return json({
-          initialized: true, version: "4.0.3", backend: "supabase", total_questions: allQuestions.length,
+          initialized: true, version: "4.1.0", backend: "supabase", total_questions: allQuestions.length,
           builtin_questions: Math.max(0, allQuestions.length - mine.length),
           user_questions: mine.length,
           total_mistakes: Array.isArray(mistakes) ? mistakes.length : 0,
@@ -680,12 +686,14 @@ Deno.serve(async (req: Request) => {
       if (route === "/api/paper/blueprint") {
         const stageValue = url.searchParams.get("stage") || "";
         const subjectValue = url.searchParams.get("subject") || "";
-        const [builtin, userQuestions] = await Promise.all([
-          loadBuiltinQuestions(), loadUserQuestions(supabaseUrl, serviceKey, accountId),
-        ]);
-        const pool = queryQuestions(builtin, userQuestions, { stage: stageValue, subject: subjectValue });
+        const gradeValue = url.searchParams.get("grade") || "";
+        const chapterValue = url.searchParams.get("chapter") || "";
+        const difficultyValue = Math.max(0, Math.min(3, Number.parseInt(url.searchParams.get("difficulty") || "0", 10) || 0));
+        let pool = await loadAllExamQuestions(supabaseUrl, serviceKey, accountId);
+        pool = queryQuestions(pool, [], { stage: stageValue, subject: subjectValue, grade: gradeValue,
+          chapter: chapterValue, difficulty: difficultyValue });
         return json({ blueprint: suggestPaperBlueprint(pool), pool_size: pool.length,
-          stage: stageValue, subject: subjectValue }, 200, origin);
+          stage: stageValue, subject: subjectValue, grade: gradeValue, chapter: chapterValue }, 200, origin);
       }
       if (route.startsWith("/api/paper/")) {
         const id = safePathId(route);
@@ -770,14 +778,40 @@ Deno.serve(async (req: Request) => {
         });
         return json(facets, 200, origin);
       }
+      if (route === "/api/facets/v2") {
+        const sourceParam = url.searchParams.get("source") || "";
+        let allItems: any[];
+        if (sourceParam === "user") {
+          allItems = await loadUserQuestions(supabaseUrl, serviceKey, accountId);
+        } else if (sourceParam === "builtin") {
+          const [builtin, k12] = await Promise.all([loadBuiltinQuestions(), loadK12Context()]);
+          allItems = [...builtin, ...k12.allQuestions];
+        } else {
+          allItems = await loadAllExamQuestions(supabaseUrl, serviceKey, accountId);
+        }
+        const facets = questionFacetsV2(allItems, {
+          stage: url.searchParams.get("stage") || "",
+          subject: url.searchParams.get("subject") || "",
+          grade: url.searchParams.get("grade") || "",
+          chapter: url.searchParams.get("chapter") || "",
+          qtype: url.searchParams.get("type") || "",
+          difficulty: Math.max(0, Math.min(3, Number.parseInt(url.searchParams.get("difficulty") || "0", 10) || 0)),
+          keyword: url.searchParams.get("keyword") || "",
+          knowledge: url.searchParams.get("knowledge") || "",
+        });
+        return json(facets, 200, origin);
+      }
       if (route === "/api/questions") {
-        const [builtin, userQuestions] = await Promise.all([
-          loadBuiltinQuestions(), loadUserQuestions(supabaseUrl, serviceKey, accountId),
+        const [builtin, userQuestions, k12] = await Promise.all([
+          loadBuiltinQuestions(), loadUserQuestions(supabaseUrl, serviceKey, accountId), loadK12Context(),
         ]);
+        const builtinAll = [...builtin, ...k12.allQuestions];
         const countValue = Number.parseInt(url.searchParams.get("count") || "1", 10);
         const count = Number.isFinite(countValue) ? Math.max(1, Math.min(200, countValue)) : 1;
         const filters = {
           stage: url.searchParams.get("stage") || "",
+          grade: url.searchParams.get("grade") || "",
+          chapter: url.searchParams.get("chapter") || "",
           subject: url.searchParams.get("subject") || "",
           qtype: url.searchParams.get("type") || "",
           knowledge: url.searchParams.get("knowledge") || "",
@@ -789,7 +823,7 @@ Deno.serve(async (req: Request) => {
         if (mode === "mistakes") {
           const mistakes = await readUserDataset(supabaseUrl, serviceKey, accountId, "mistakes", []);
           const pending = (Array.isArray(mistakes) ? mistakes : []).filter((item) => item.status !== "已消灭");
-          const byId = new Map([...builtin, ...userQuestions].map((q) => [q.id, q]));
+          const byId = new Map([...builtinAll, ...userQuestions].map((q) => [q.id, q]));
           const out = pending.map((item) => byId.get(item.qid) || normalizeQuestion(item, "mistake")).filter(Boolean);
           return json({ questions: out.slice(0, count), total: out.length, mode: "mistakes" }, 200, origin);
         }
@@ -799,11 +833,11 @@ Deno.serve(async (req: Request) => {
             .filter(([, value]) => value && typeof value === "object" && Number(value.prob ?? 0) < 0.6)
             .map(([subject]) => subject);
           let pool = [];
-          for (const subject of weak) pool.push(...queryQuestions(builtin, userQuestions, { ...filters, subject }));
-          if (!pool.length) pool = queryQuestions(builtin, userQuestions, filters);
+          for (const subject of weak) pool.push(...queryQuestions(builtinAll, userQuestions, { ...filters, subject }));
+          if (!pool.length) pool = queryQuestions(builtinAll, userQuestions, filters);
           return json({ questions: shuffle(pool).slice(0, count), total: pool.length, mode: "weak", weak_subjects: weak }, 200, origin);
         }
-        const pool = queryQuestions(builtin, userQuestions, filters);
+        const pool = queryQuestions(builtinAll, userQuestions, filters);
         if (!pool.length) {
           return json({ questions: [], total: 0, matched: 0, hint: "没有符合条件的题目，试试放宽筛选或导入自己的题目" }, 200, origin);
         }
@@ -968,7 +1002,9 @@ Deno.serve(async (req: Request) => {
         const subject = String(body.subject || "综合").trim();
         const title = String(body.title || `${subject}模拟卷`).trim();
         const qtype = String(body.type || "单选题").trim();
-        const prompt = `你是出题老师。根据以下学习资料，生成 ${count} 道「${subject}」${qtype}。要求：题干完整自洽，不依赖外部图表；每题 4 个选项，分别以 "A. " "B. " "C. " "D. " 开头；答案唯一且正确，解析要写清推导。严格输出 JSON 数组，每个元素含 question/options(字符串数组)/answer(单个字母)/explanation/knowledge，不要任何额外文字或代码块标记。\n\n学习资料：\n${text.slice(0, 9000)}`;
+        const gradeLabel = String(body.grade_label || "").trim();
+        const level = gradeLabel ? `面向${gradeLabel}学生，` : "";
+        const prompt = `你是出题老师。根据以下学习资料，生成 ${count} 道「${subject}」${qtype}，${level}由易到难。要求：题干完整自洽，不依赖外部图表；每题 4 个选项，分别以 "A. " "B. " "C. " "D. " 开头；答案唯一且正确，解析要写清推导。严格输出 JSON 数组，每个元素含 question/options(字符串数组)/answer(单个字母)/explanation/knowledge，不要任何额外文字或代码块标记。\n\n学习资料：\n${text.slice(0, 9000)}`;
         const result = await accountChat(supabaseUrl, serviceKey, accountId, req,
           [{ role: "user", content: prompt }], {
             provider: String(body.provider || ""), temperature: 0.4,
@@ -1084,8 +1120,23 @@ Deno.serve(async (req: Request) => {
         if (!material) return json({ error: "资料不存在，请先导入" }, 404, origin);
         const count = Math.max(1, Math.min(20, Number.parseInt(String(body.count || 5), 10) || 5));
         const subject = String(body.subject || material.exam || "综合").trim();
-        const questionType = String(body.type || "单选题").trim();
-        const prompt = buildGroundedGeneratePrompt(material, count, subject, questionType);
+        let questionType = String(body.type || "单选题").trim();
+        if (!["单选题", "判断题", "混合题型"].includes(questionType)) questionType = "单选题";
+        const stageValue = String(body.stage || "").trim();
+        const gradeValue = String(body.grade || "").trim();
+        const gradeLabel = String(body.grade_label || "").trim();
+        const scopeValue = String(body.scope || "").trim();
+        const diffRaw = String(body.difficulty || "").trim();
+        const diffMap: Record<string, number> = { "1": 1, "2": 2, "3": 3, "基础": 1, "易": 1, "提高": 2, "中": 2, "中等": 2, "冲刺": 3, "难": 3, "较难": 3 };
+        const diffVal = diffMap[diffRaw] || 2;
+        const diffLabel = ({ 1: "基础", 2: "提高", 3: "冲刺" } as Record<number, string>)[diffVal] || "提高";
+        let prompt = buildGroundedGeneratePrompt(material, count, subject, questionType, gradeLabel, diffLabel);
+        if (scopeValue) prompt += `\n考查范围/知识点：${scopeValue}。只出这些范围内、资料能支撑的题。\n`;
+        let stageResolved = stageValue;
+        if (!stageResolved && gradeValue) {
+          const gnum = Number.parseInt(gradeValue.split("-")[0], 10) || 0;
+          if (gnum) stageResolved = gnum <= 6 ? "小学" : gnum <= 9 ? "初中" : "高中";
+        }
         const result = await accountChat(supabaseUrl, serviceKey, accountId, req,
           [
             { role: "system", content: groundedSystemPrompt() },
@@ -1113,7 +1164,12 @@ Deno.serve(async (req: Request) => {
           }
           question.id = "g_" + crypto.randomUUID().replace(/-/g, "").slice(0, 16) + "_" + index;
           question.subject = question.subject || subject;
-          question.stage = question.stage || String(profile?.goal || subject);
+          question.stage = stageResolved || "通用";
+          question.grade = Number.parseInt(String(gradeValue || "").split("-")[0], 10) || 0;
+          question.chapter = scopeValue ? scopeValue.slice(0, 80) : "";
+          question.difficulty = diffVal;
+          question.type = question.type || (questionType === "判断题" ? "判断题" : "单选题");
+          if (!question.knowledge && scopeValue) question.knowledge = scopeValue.slice(0, 40);
           question.provenance = provenance;
           question.source_para = sourcePara.slice(0, 20);
           question.source_material = materialId;
@@ -1175,12 +1231,14 @@ Deno.serve(async (req: Request) => {
         const title = String(body.title || "AI 生成试卷").trim();
         const subject = String(body.subject || "综合").trim();
         const stage = String(body.stage || "通用").trim();
+        const gradeLabel = String(body.grade_label || body.grade || "").trim();
         const duration = Math.max(20, Math.min(300, Number.parseInt(String(body.duration || 90), 10) || 90));
         type PaperBlueprintSection = { section: string; type: string; count: number; score: number };
         const blueprint = normalizePaperBlueprint(body.blueprint, stage) as PaperBlueprintSection[];
         const knowledge = String(body.knowledge || "").trim();
         const difficulty = String(body.difficulty || "中").trim();
-        const parts = blueprint.map((section: PaperBlueprintSection) => aiSectionPrompt(section, subject, stage, knowledge, difficulty));
+        const promptStage = gradeLabel ? `${stage}${gradeLabel}` : stage;
+        const parts = blueprint.map((section: PaperBlueprintSection) => aiSectionPrompt(section, subject, promptStage, knowledge, difficulty));
         const requestedCount = blueprint.reduce<number>((sum: number, item: PaperBlueprintSection) => sum + item.count, 0);
         const prompt = parts.join("\n\n") +
           "\n\n全部输出为一个 JSON 对象，形如 {\"sections\":[{\"section\":...,\"type\":...,\"questions\":[...]}]}。不要代码块标记。";
@@ -1210,7 +1268,7 @@ Deno.serve(async (req: Request) => {
         const paper = {
           id: "p_" + Date.now() + "_" + crypto.randomUUID().slice(0, 8),
           meta: {
-            title, subject, stage, duration, created: new Date().toISOString().slice(0, 19),
+            title, subject, stage, grade: gradeLabel, duration, created: new Date().toISOString().slice(0, 19),
             source: "AI 生成 ⚠️", show_source: true,
             include_answers: Boolean(body.include_answers ?? true),
             answer_card: Boolean(body.answer_card ?? true),
@@ -1314,10 +1372,10 @@ Deno.serve(async (req: Request) => {
       if (route === "/api/answer" || route === "/api/answer-batch") {
         const questionIndex = new Map<string, any>();
         if (route === "/api/answer-batch") {
-          const [builtin, userQuestions] = await Promise.all([
-            loadBuiltinQuestions(), loadUserQuestions(supabaseUrl, serviceKey, accountId),
+          const [builtin, userQuestions, k12] = await Promise.all([
+            loadBuiltinQuestions(), loadUserQuestions(supabaseUrl, serviceKey, accountId), loadK12Context(),
           ]);
-          for (const question of [...builtin, ...userQuestions]) questionIndex.set(question.id, question);
+          for (const question of [...builtin, ...userQuestions, ...k12.allQuestions]) questionIndex.set(question.id, question);
         }
         const [stats, knowledge, mistakes, cards] = await Promise.all([
           readUserDataset(supabaseUrl, serviceKey, accountId, "stats", {}),
@@ -1418,10 +1476,14 @@ Deno.serve(async (req: Request) => {
         const title = String(body.title || "题库抽取试卷").trim();
         const subject = String(body.subject || "").trim();
         const stage = String(body.stage || "").trim();
+        const gradeSpec = String(body.grade || "").trim();
         const blueprint = normalizePaperBlueprint(body.blueprint, stage || "通用");
         let pool = await loadAllExamQuestions(supabaseUrl, serviceKey, accountId);
         if (subject) pool = pool.filter((question) => question.subject === subject);
         if (stage) pool = pool.filter((question) => question.stage === stage);
+        if (gradeSpec) pool = pool.filter((question) => gradeMatches(question.grade, gradeSpec));
+        const chapterFilter = String(body.chapter || "").trim();
+        if (chapterFilter) pool = pool.filter((question) => String(question.chapter || "") === chapterFilter || String(question.chapter || "").includes(chapterFilter));
         const knowledgeFilter = String(body.knowledge || "").trim();
         const difficultyFilter = Math.max(0, Math.min(3, Number.parseInt(String(body.difficulty || 0), 10) || 0));
         if (knowledgeFilter) pool = pool.filter((question) => String(question.knowledge || "").includes(knowledgeFilter));
@@ -1430,6 +1492,7 @@ Deno.serve(async (req: Request) => {
         const assembled = assemblePaperFromBank(blueprint, pool, seed as null);
         const meta = {
           title, subject: subject || "混合科目", stage: stage || "混合学段",
+          grade: String(body.grade_label || gradeSpec || ""),
           duration: Math.max(20, Math.min(300, Number.parseInt(String(body.duration || 90), 10) || 90)),
           created: new Date().toISOString().slice(0, 19),
           source: "题库抽取", show_source: true, include_answers: true,

@@ -30,6 +30,11 @@
       <h3>2️⃣ 你要考什么 / 学什么？</h3>
       <div class="ob-grid" id="obGoals"></div>
       <input id="obGoalCustom" class="mt8" placeholder="没找到？自己写，如：职称英语">
+      <div id="obGradeBox" class="ob-grade-box" hidden>
+        <h3 class="mt16" id="obGradeTitle">📚 你现在几年级？（可选）</h3>
+        <p class="note" id="obGradeHelp">选好后，刷题和出题会自动按你的年级、教材章节来匹配内容。</p>
+        <select id="obGrade" class="mt8"></select>
+      </div>
     </div>
     <div class="ob-step" id="obStep3" style="display:none">
       <h3>3️⃣ 你的专业 / 方向（可选）</h3>
@@ -113,51 +118,126 @@
       <button data-v="grade">✅ 批改</button>
       <button data-v="report">📊 报告</button>
     </div>
-    <div class="card tight" id="practiceFilter">
-      <h3>⚙️ 选题条件</h3>
-      <div class="grid c2">
-        <div><label>学段/考试</label><select id="fStage"><option value="">全部</option></select></div>
-        <div><label>科目</label><select id="fSubject"><option value="">全部</option></select></div>
-        <div><label>题型</label><select id="fType"><option value="">全部</option></select></div>
-        <div><label>难度</label><select id="fDiff"><option value="0">全部</option><option value="1">★ 基础</option><option value="2">★★ 提高</option><option value="3">★★★ 冲刺</option></select></div>
+    <div class="card tight pw-card" id="practiceFilter">
+      <div class="pw-head">
+        <div>
+          <span class="pw-eyebrow">SMART PRACTICE</span>
+          <h3>🎯 4 步选好要练的题</h3>
+        </div>
+        <button class="btn xs ghost" id="pfReset" type="button">重置</button>
       </div>
-      <label>知识点 / 关键词（可选）</label>
-      <input id="fKeyword" placeholder="如：容斥、马原、公文">
-      <label>🔍 全库搜题（搜题干 / 解析 / 知识点）</label>
-      <div class="row nowrap">
-        <input id="qSearchInput" placeholder="如：容斥原理、公文写作、马克思主义" style="flex:1">
-        <button class="btn sm sec" id="btnQSearch" style="flex:0 0 auto">搜题</button>
+      <div class="pw-collapsed-bar" id="pfCollapsedBar">
+        <div class="pw-collapsed-main"><span class="pw-eyebrow">当前练习范围</span><b id="pfCollapsedText">全部题库</b></div>
+        <button class="btn sm sec" id="btnPfExpand" type="button">⚙️ 修改条件</button>
       </div>
-      <div class="row">
-        <span class="note">共 <b id="poolCount">0</b> 题可选</span><span class="sp"></span>
-        <button class="btn sm ghost" id="btnPoolRefresh">刷新统计</button>
-      </div>
-    </div>
+      <div class="pw-body">
+        <div class="pw-steps" aria-label="选题步骤">
+          <button class="pw-step on" data-step="1" type="button"><i>1</i><span><b>选范围</b><small id="pfStep1Text">学段 · 年级 · 科目</small></span></button>
+          <button class="pw-step" data-step="2" type="button"><i>2</i><span><b>选内容</b><small id="pfStep2Text">章节 · 知识点 · 题型</small></span></button>
+          <button class="pw-step" data-step="3" type="button"><i>3</i><span><b>定难度</b><small id="pfStep3Text">基础 / 提高 / 冲刺</small></span></button>
+          <button class="pw-step" data-step="4" type="button"><i>4</i><span><b>开练</b><small id="pfStep4Text">题量 · 方式</small></span></button>
+        </div>
 
-    <div class="card tight">
-      <div class="row nowrap" style="overflow-x:auto">
-        <button class="btn sm" id="btnPick1">抽 1 题</button>
-        <button class="btn sm sec" id="btnPick5">抽 5 题</button>
-        <button class="btn sm sec" id="btnPick10">抽 10 题</button>
-        <button class="btn sm ghost" id="btnWeak">只刷薄弱</button>
-        <button class="btn sm ghost" id="btnMistakeMode">错题重刷</button>
+        <div class="pw-section">
+          <div class="pw-sec-title"><span>① 先选范围</span><small>几年级、学什么，后面的选项会自动跟着变</small></div>
+          <div class="grid c2">
+            <div><label>学段 / 考试</label><select id="fStage"><option value="">全部学段 / 考试</option></select></div>
+            <div id="fGradeWrap"><label id="fGradeLabel">年级</label><select id="fGrade"><option value="">全部年级</option></select></div>
+            <div><label>科目</label><select id="fSubject"><option value="">全部科目</option></select></div>
+            <div><label>教材章节 / 单元</label><select id="fChapter"><option value="">全部章节</option></select></div>
+          </div>
+          <div class="pw-help" id="pfGradeHint" hidden></div>
+        </div>
+
+        <div class="pw-section">
+          <div class="pw-sec-title"><span>② 再挑内容和题型</span><small>可以精确到某一个知识点，也可以只设关键词</small></div>
+          <div class="grid c2">
+            <div><label>具体知识点（可选）</label><select id="fKnowledge"><option value="">全部知识点</option></select></div>
+            <div><label>题型</label><select id="fType"><option value="">全部题型</option></select></div>
+          </div>
+          <div class="pw-field">
+            <label>难度</label>
+            <div class="pw-chips" id="fDiffChips">
+              <button type="button" data-d="0" class="on">不限难度</button>
+              <button type="button" data-d="1">★ 基础</button>
+              <button type="button" data-d="2">★★ 提高</button>
+              <button type="button" data-d="3">★★★ 冲刺</button>
+            </div>
+          </div>
+          <label>题干关键词（可选）</label>
+          <input id="fKeyword" placeholder="如：分数、容斥、主旨概括">
+          <div class="note mt4" id="pfKnowledgeHint"></div>
+        </div>
+
+        <div class="pw-section">
+          <div class="pw-sec-title"><span>③ 最后定题量和方式</span><small>系统会从符合条件的题里抽题，尽量不重复最近做过的题</small></div>
+          <div class="pw-field">
+            <label>本次做多少题</label>
+            <div class="pw-chips" id="pfCountChips">
+              <button type="button" data-c="5">5 题</button>
+              <button type="button" data-c="10" class="on">10 题</button>
+              <button type="button" data-c="20">20 题</button>
+              <button type="button" data-c="50">50 题</button>
+              <input id="pfCountCustom" type="number" min="1" max="100" inputmode="numeric" placeholder="自定">
+            </div>
+          </div>
+          <div class="pw-field">
+            <label>练习方式</label>
+            <div class="pw-chips" id="pfModeChips">
+              <button type="button" data-m="random" class="on">📖 逐题精练（答完看解析）</button>
+              <button type="button" data-m="weak">🔥 薄弱点强化</button>
+              <button type="button" data-m="mistakes">📕 错题重刷</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="pw-summary" id="pfSummary">
+          <div class="pw-summary-main">
+            <span class="pw-summary-label">本次练习</span>
+            <b id="pfSummaryText">全部题库</b>
+            <span class="note" id="pfPoolHint"></span>
+          </div>
+          <span class="pw-avail">共 <b id="poolCount">0</b> 题可选</span>
+        </div>
+        <div class="pw-start">
+          <button class="btn lg full" id="btnStartPractice" type="button">开始练习</button>
+        </div>
+        <details class="pw-search mt8">
+          <summary>🔍 在全部题库里搜一道题（搜题干 / 解析 / 知识点）</summary>
+          <div class="row nowrap mt8">
+            <input id="qSearchInput" placeholder="如：容斥原理、公文写作、马克思主义" style="flex:1">
+            <button class="btn sm sec" id="btnQSearch" style="flex:0 0 auto" type="button">搜题</button>
+          </div>
+        </details>
       </div>
     </div>
 
     <div id="practiceArea">
       <div class="card">
-        <div class="empty"><div class="big">✏️</div>选好条件，点上面「抽 1 题」开始</div>
+        <div class="empty"><div class="big">✏️</div>选好条件，点上面「开始练习」开始</div>
       </div>
     </div>
   </section>
 
   <!-- ============ 模考 ============ -->
   <section class="view" id="v-exam">
-    <div class="card">
-      <h3>📝 模拟考试</h3>
-      <p>整卷计时作答，交卷后统一判分并生成解析。适合冲刺阶段练节奏。</p>
-      <label>题量</label>
-      <select id="examCount"><option>10</option><option selected>20</option><option>30</option><option>50</option></select>
+    <div class="card" id="examSetup">
+      <div class="pw-head">
+        <div><span class="pw-eyebrow">MOCK EXAM</span><h3>📝 模拟考试</h3></div>
+        <span class="tag plain">整卷计时 · 交卷判分</span>
+      </div>
+      <p class="note">先选学段、年级和科目，系统会从对应题库组一套卷；交卷后统一判分、生成解析和成绩报告。</p>
+      <div class="grid c2">
+        <div><label>学段 / 考试</label><select id="efStage"><option value="">全部学段 / 考试</option></select></div>
+        <div id="efGradeWrap"><label id="efGradeLabel">年级</label><select id="efGrade"><option value="">全部年级</option></select></div>
+        <div><label>科目</label><select id="efSubject"><option value="">全部科目</option></select></div>
+        <div><label>难度</label><select id="efDiff"><option value="0">全部难度</option><option value="1">★ 基础</option><option value="2">★★ 提高</option><option value="3">★★★ 冲刺</option></select></div>
+      </div>
+      <div class="pw-help" id="efHint">正在读取可考范围…</div>
+      <div class="grid c2">
+        <div><label>题量</label><select id="examCount"><option>10</option><option selected>20</option><option>30</option><option>50</option></select></div>
+        <div><label>预计时长</label><div class="pw-readonly" id="efDuration">约 24 分钟</div></div>
+      </div>
       <div class="row">
         <button class="btn" id="btnExamStart">开始模考</button>
         <button class="btn ghost" id="btnExamOffline">生成离线试卷包</button>
@@ -234,10 +314,10 @@
   <!-- ============ 学 ============ -->
   <section class="view" id="v-gen">
     <div class="card">
-      <h3>📥 导入你的资料</h3>
-      <p class="note">支持粘贴文本，或上传 PDF / Word / 图片。导入后可对照原文校对，AI 出题会逐句标出处。</p>
+      <div class="pw-head"><div><span class="pw-eyebrow">STEP 1 · 准备资料</span><h3>📥 导入你的资料</h3></div><span class="tag plain">可跳过，直接用题库</span></div>
+      <p class="note">支持粘贴文本，或上传 PDF / Word / 图片。导入后可对照原文校对，AI 出题会逐句标出处；没有资料也可以直接去「练」里按年级和章节刷题。</p>
       <label>资料名称</label>
-      <input id="matName" placeholder="如：行测常识笔记、XX考纲">
+      <input id="matName" placeholder="如：三年级数学上册笔记、行测常识笔记、XX考纲">
       <label class="mt8">上传文件（PDF / Word / TXT / 图片）</label>
       <input type="file" id="matFile" accept=".pdf,.docx,.doc,.txt,.md,.png,.jpg,.jpeg,.webp">
       <div class="note mt8" id="matFileStatus">选择文件后会自动提取文字（图片需 OCR）。也可直接在下面粘贴。</div>
@@ -248,19 +328,32 @@
         <span class="tag plain" id="matPassageCount">—</span>
       </div>
     </div>
+
     <div class="card">
-      <h3>📚 我已导入的资料</h3>
+      <div class="pw-head"><div><span class="pw-eyebrow">STEP 2 · 选择资料</span><h3>📚 我已导入的资料</h3></div><span class="tag plain" id="matTotalTag">0 份</span></div>
       <div id="matList"></div>
     </div>
-    <div class="card">
-      <h3>🤖 按我的资料出题（逐句溯源）</h3>
-      <div class="row">
-        <div style="flex:1"><label>选择资料</label><select id="genMatId"></select></div>
-        <div style="width:90px"><label>题量</label><input type="number" id="genCount" value="5" min="1" max="20"></div>
+
+    <div class="card" id="genSetupCard">
+      <div class="pw-head"><div><span class="pw-eyebrow">STEP 3 · 出题设置</span><h3>🎯 按什么标准出题？</h3></div></div>
+      <p class="note">先选几年级、什么科目、难度和题型，AI 才会按对应水平出题；每一步都有默认值，不确定也可以直接开始。</p>
+      <label>选择要用的资料</label>
+      <select id="genMatId"></select>
+      <div class="grid c2 mt8">
+        <div><label>学段 / 考试</label><select id="genStage"></select></div>
+        <div id="genGradeWrap"><label id="genGradeLabel">年级</label><select id="genGrade"></select></div>
       </div>
-      <label class="mt8">科目</label>
-      <input id="genSubject" placeholder="如：行测、考研政治">
-      <div class="row mt8"><button class="btn" id="btnMatGen">🤖 生成（带出处）</button></div>
+      <div class="grid c2 mt8">
+        <div><label>科目</label><input id="genSubject" list="genSubjectList" placeholder="如：数学、行测、考研政治"><datalist id="genSubjectList"></datalist></div>
+        <div><label>考查范围 / 知识点（可选）</label><input id="genScope" placeholder="如：分数的初步认识、资料分析"></div>
+      </div>
+      <div class="grid c3 mt8">
+        <div><label>题型</label><select id="genType"><option>单选题</option><option>判断题</option><option>混合题型</option></select></div>
+        <div><label>难度</label><select id="genDiff"><option value="1">基础 · 打牢概念</option><option value="2" selected>提高 · 常规考试</option><option value="3">冲刺 · 拔高易错</option></select></div>
+        <div><label>题量</label><select id="genCount"><option>3</option><option selected>5</option><option>10</option><option>20</option></select></div>
+      </div>
+      <div class="pw-summary mt8" id="genScopeSummary"><div class="pw-summary-main"><span class="pw-summary-label">将生成</span><b id="genSummaryText">5 道 · 综合 · 提高 · 单选题</b></div></div>
+      <div class="row mt8"><button class="btn lg full" id="btnMatGen">🤖 按这些条件生成（逐句标出处）</button></div>
       <div id="genResult" class="mt8"></div>
     </div>
   </section>

@@ -258,7 +258,7 @@ function go(view) {
   renderTabs();
   const loaders = {
     home: loadHome, practice: loadPracticeInit, daily: loadDaily, favorites: loadFavorites,
-    exam: () => {}, mistakes: loadMistakes,
+    exam: loadExamInit, mistakes: loadMistakes,
     review: loadReview, plan: loadPlan, ai: loadAiInit, gen: loadGen,
     sources: loadHub, k12search: loadK12Search, k12graph: loadK12Graph,
     paper: loadPaper, market: loadMarket, grade: loadGrade, report: loadReport,
@@ -275,15 +275,27 @@ function go(view) {
 }
 
 /* ============ v2：首启身份引导 ============ */
-let obState = { stage: "", goal: "", major: "", has_material: null, target_date: "", step: 1 };
+const GRADE_GROUPS = [
+  { stage: "小学", label: "小学", items: [["1", "一年级"], ["2", "二年级"], ["3", "三年级"], ["4", "四年级"], ["5", "五年级"], ["6", "六年级"]] },
+  { stage: "初中", label: "初中", items: [["7", "初一"], ["8", "初二"], ["9", "初三"]] },
+  { stage: "高中", label: "高中", items: [["10", "高一"], ["11", "高二"], ["12", "高三"], ["13-16", "高中进阶（选修）"]] },
+];
+const GRADE_LABELS = Object.fromEntries(GRADE_GROUPS.flatMap((g) => g.items));
+const STAGE_ID_TO_BANK = { primary: "小学", middle: "初中", high: "高中", kaogong: "考公考编", kaoyan: "考研", cert: "职业资格" };
+function gradeLabel(v) { return GRADE_LABELS[String(v || "")] || ""; }
+function stageFromGrade(v) {
+  const n = parseInt(String(v || "0").split("-")[0], 10) || 0;
+  return n >= 1 && n <= 6 ? "小学" : n >= 7 && n <= 9 ? "初中" : n >= 10 ? "高中" : "";
+}
+let obState = { stage: "", goal: "", grade: "", major: "", has_material: null, target_date: "", step: 1 };
 let obProfileData = null;  // 缓存 /api/profile 返回的阶段与选项
 
 async function startOnboard() {
   if (!obProfileData) obProfileData = await api("/api/profile");
-  obState = { stage: "", goal: "", major: "", has_material: null, target_date: "", step: 1 };
+  obState = { stage: "", goal: "", grade: "", major: "", has_material: null, target_date: "", step: 1 };
   const prof = obProfileData.profile || {};
   if (prof.onboarded) {
-    obState = { stage: prof.stage || "", goal: prof.goal || "", major: prof.major || "",
+    obState = { stage: prof.stage || "", goal: prof.goal || "", grade: prof.grade || "", major: prof.major || "",
       has_material: prof.has_material, target_date: prof.target_date || "", step: 1 };
   }
   renderObStages();
@@ -308,12 +320,49 @@ function renderObGoals() {
     obState.goal = b.dataset.goal; $("obGoalCustom").value = ""; renderObGoals();
   });
 }
+function renderObGrades() {
+  const box = $("obGradeBox"), sel = $("obGrade");
+  if (!box || !sel) return;
+  const st = obState.stage;
+  let groups = [];
+  let title = "📚 你现在几年级？（可选）";
+  let help = "选好后，刷题和出题会自动按你的年级、教材章节来匹配内容。";
+  if (st === "primary") groups = GRADE_GROUPS.filter((g) => g.stage === "小学");
+  else if (st === "middle") groups = GRADE_GROUPS.filter((g) => g.stage === "初中");
+  else if (st === "high") groups = GRADE_GROUPS.filter((g) => g.stage === "高中");
+  else if (st === "parent") {
+    title = "👨‍👩‍👧 孩子现在几年级？（可选）";
+    help = "选好后，给孩子出题、刷题会直接按对应年级和教材章节匹配，不用再自己找。";
+    groups = GRADE_GROUPS;
+  } else if (st === "teacher") {
+    title = "🧑‍🏫 你教哪个年级？（可选）";
+    help = "选好后，出题、组卷和刷题会直接按对应年级和教材章节匹配。";
+    groups = GRADE_GROUPS;
+  }
+  if (!groups.length) {
+    box.hidden = true;
+    sel.innerHTML = "";
+    obState.grade = "";
+    return;
+  }
+  box.hidden = false;
+  $("obGradeTitle").textContent = title;
+  $("obGradeHelp").textContent = help;
+  sel.innerHTML = `<option value="">先不选（之后可在刷题页选择）</option>` + groups.map((g) =>
+    `<optgroup label="${g.label}">` + g.items.map(([v, l]) =>
+      `<option value="${v}">${l}</option>`).join("") + "</optgroup>").join("");
+  const valid = [...sel.options].some((o) => o.value === obState.grade);
+  if (!valid) obState.grade = "";
+  sel.value = obState.grade || "";
+  sel.onchange = () => { obState.grade = sel.value; };
+}
+
 function showObStep(n) {
   obState.step = n;
   for (let i = 1; i <= 3; i++) $("obStep" + i).style.display = (i === n ? "block" : "none");
   $("obBack").style.display = n > 1 ? "inline-block" : "none";
   $("obNext").textContent = n === 3 ? "完成，开始用 →" : "下一步";
-  if (n === 2) { renderObGoals(); $("obGoalCustom").value = obState.goal && !((obProfileData.goals||{})[obState.stage]||[]).includes(obState.goal) ? obState.goal : ""; }
+  if (n === 2) { renderObGoals(); renderObGrades(); $("obGoalCustom").value = obState.goal && !((obProfileData.goals||{})[obState.stage]||[]).includes(obState.goal) ? obState.goal : ""; }
   if (n === 3) {
     $("obMajor").value = obState.major || "";
     $("obDate").value = obState.target_date || "";
@@ -324,6 +373,8 @@ async function finishOnboard() {
   if (custom) obState.goal = custom;
   obState.major = $("obMajor").value.trim();
   obState.target_date = $("obDate").value.trim();
+  if ($("obGrade") && !$("obGradeBox").hidden) obState.grade = $("obGrade").value || "";
+  else obState.grade = "";
   const d = await api("/api/profile", POST({ ...obState, onboarded: true }));
   if (d.error) { toast(d.error); return; }
   // 重新拉一次完整 profile（含服务端算好的 greeting）
@@ -427,6 +478,73 @@ function loadHomeAdvice() {
 }
 
 /* ============ v2：资料导入 + 溯源出题 ============ */
+let genFacets = null, genBound = false, genInitStamp = "";
+function genStageIsK12() { return ["小学", "初中", "高中"].includes($("genStage").value); }
+function renderGenGradeOptions(preserve = true) {
+  const stage = $("genStage").value;
+  const wrap = $("genGradeWrap"), sel = $("genGrade");
+  const show = !stage || ["小学", "初中", "高中"].includes(stage);
+  wrap.hidden = !show;
+  if (!show) { sel.innerHTML = '<option value="">不按年级</option>'; return; }
+  const cur = preserve ? sel.value : "";
+  const groups = stage ? GRADE_GROUPS.filter((g) => g.stage === stage) : GRADE_GROUPS;
+  let html = `<option value="">${stage ? "全部年级 / 不指定" : "不指定年级（选年级会自动切换学段）"}</option>`;
+  groups.forEach((g) => {
+    html += `<optgroup label="${g.label}">` + g.items.map(([v, l]) => `<option value="${v}">${l}</option>`).join("") + `</optgroup>`;
+  });
+  sel.innerHTML = html;
+  sel.value = [...sel.options].some((o) => o.value === cur) ? cur : "";
+  $("genGradeLabel").textContent = ["parent", "teacher"].includes((obProfileData?.profile || {}).stage) ? "孩子 / 学生年级" : "年级";
+}
+function updateGenSummary() {
+  const box = $("genSummaryText"); if (!box) return;
+  const gradeT = $("genGrade").value ? gradeLabel($("genGrade").value) : "";
+  const stageT = $("genStage").value;
+  const diffT = { "1": "基础", "2": "提高", "3": "冲刺" }[$("genDiff").value] || "提高";
+  const bits = [];
+  if (gradeT) bits.push(gradeT); else if (stageT) bits.push(stageT);
+  const sub = ($("genSubject").value || "").trim(); if (sub) bits.push(sub);
+  const scope = ($("genScope").value || "").trim(); if (scope) bits.push(`范围：${scope}`);
+  bits.push(diffT, $("genType").value || "单选题");
+  box.textContent = `将生成 ${$("genCount").value || 5} 道 · ${bits.join(" · ")}`;
+}
+async function initGenScope() {
+  if (!genFacets) genFacets = await api("/api/facets/v2");
+  if (!obProfileData) obProfileData = await api("/api/profile");
+  const prof = obProfileData.profile || {};
+  const stamp = prof.updated || "";
+  if (!genBound) {
+    genBound = true;
+    $("genStage").onchange = () => { renderGenGradeOptions(false); updateGenSummary(); };
+    $("genGrade").onchange = () => {
+      const v = $("genGrade").value;
+      if (v) { $("genStage").value = stageFromGrade(v); renderGenGradeOptions(true); }
+      updateGenSummary();
+    };
+    ["genSubject", "genScope"].forEach((id) => $(id).addEventListener("input", updateGenSummary));
+    ["genType", "genDiff", "genCount"].forEach((id) => $(id).addEventListener("change", updateGenSummary));
+  }
+  if (genInitStamp !== stamp) {
+    genInitStamp = stamp;
+    const stages = Object.keys(genFacets.stages || {});
+    $("genStage").innerHTML = `<option value="">不指定学段</option>` + stages.map((st) => `<option value="${esc(st)}">${esc(st)}</option>`).join("");
+    const allSubs = [...new Set(Object.keys(genFacets.subjects || {}).map((k) => k.split("/").slice(1).join("/")))].sort();
+    $("genSubjectList").innerHTML = allSubs.map((su) => `<option value="${esc(su)}"></option>`).join("");
+    let st = "";
+    if (prof.grade && ["parent", "teacher", "primary", "middle", "high"].includes(prof.stage || "")) st = stageFromGrade(prof.grade);
+    else st = STAGE_ID_TO_BANK[prof.stage || ""] || "";
+    $("genStage").value = [...$("genStage").options].some((o) => o.value === st) ? st : "";
+    renderGenGradeOptions(false);
+    if (prof.grade && ["小学", "初中", "高中"].includes(st) && [...$("genGrade").options].some((o) => o.value === prof.grade)) $("genGrade").value = prof.grade;
+    const goal = String(prof.goal || "").trim();
+    const cleaned = goal.replace(/^(小学|初中|高中|中考|高考)/, "");
+    const subjHit = [goal, cleaned].find((g) => g && allSubs.includes(g));
+    if (subjHit && !$("genSubject").value) $("genSubject").value = subjHit;
+    if (!$("genScope").value && prof.major) $("genScope").value = prof.major;
+    updateGenSummary();
+  }
+}
+
 async function loadGen() {
   const d = await api("/api/materials");
   const mats = d.materials || [];
@@ -443,8 +561,8 @@ async function loadGen() {
   $("genMatId").innerHTML = mats.length
     ? mats.map((m) => `<option value="${m.id}">${esc(m.name)}</option>`).join("")
     : '<option value="">（先导入资料）</option>';
-  if (!obProfileData) obProfileData = await api("/api/profile");
-  if (!$("genSubject").value && obProfileData.profile?.goal) $("genSubject").value = obProfileData.profile.goal;
+  $("matTotalTag") && ($("matTotalTag").textContent = `${mats.length} 份`);
+  await initGenScope();
 }
 async function onFileSelected(e) {
   const f = e.target.files[0];
@@ -522,14 +640,23 @@ async function importMaterial() {
 async function generateFromMaterial() {
   const mid = $("genMatId").value;
   if (!mid) { toast("先导入并选择一份资料"); return; }
+  const gradeVal = $("genGrade").value || "";
+  const stageVal = $("genStage").value || (gradeVal ? stageFromGrade(gradeVal) : "");
+  const subjectVal = $("genSubject").value.trim() || "综合";
+  const scopeVal = $("genScope").value.trim();
+  const qtype = $("genType").value || "单选题";
+  const diffVal = $("genDiff").value || "2";
+  const countVal = +$("genCount").value || 5;
   const btn = $("btnMatGen"); const old = btn.textContent;
   btn.textContent = "生成中…（免费模型较慢，请等一会儿）"; btn.disabled = true;
-  $("genResult").innerHTML = '<div class="note">AI 正在按你的资料出题，逐句标出处，通常需要 30 秒～2 分钟…</div>';
+  $("genResult").innerHTML = `<div class="note">AI 正在按「${esc([gradeVal ? gradeLabel(gradeVal) : stageVal, subjectVal, scopeVal, qtype, { "1": "基础", "2": "提高", "3": "冲刺" }[diffVal]].filter(Boolean).join(" · "))}」出题，逐句标出处，通常需要 30 秒～2 分钟…</div>`;
   const d = await api(`/api/material/${mid}/generate`, POST({
-    count: +$("genCount").value || 5, subject: $("genSubject").value.trim() || "综合",
+    count: countVal, subject: subjectVal, stage: stageVal, grade: gradeVal,
+    grade_label: gradeLabel(gradeVal), scope: scopeVal, type: qtype, difficulty: diffVal,
   }));
   btn.textContent = old; btn.disabled = false;
   if (d.error) { $("genResult").innerHTML = `<div class="tag err">${esc(d.error)}</div>`; return; }
+  window._groundedData = d;
   const pv = d.provenance || {};
   const qs = d.questions || [];
   const tagOf = { material: ["🟢","来自资料","ok"], ai: ["🟡","AI补充","warn"], generated: ["⚠️","AI生成","err"] };
@@ -542,8 +669,12 @@ async function generateFromMaterial() {
         <div class="mt8"><b>${i+1}. ${esc(q.question)}</b></div>
         <div class="note mt8">${esc(q.explanation||"")}</div></div>`;
     }).join("")}
-    <div class="row mt8"><button class="btn sm sec" id="btnDownloadGrounded">⬇️ 把题目做成离线刷题网页</button></div>
-    <div class="note mt8">点上面按钮会下载一个单独的 HTML 文件，双击就能刷题，答题记录存在浏览器里，下次打开还在，也能发给别人用。</div>`;
+    <div class="row mt8" style="flex-wrap:wrap;gap:8px">
+      <button class="btn sm" id="btnPracticeGrounded" type="button">▶️ 立即刷这组题（${d.count} 题）</button>
+      <button class="btn sm sec" id="btnDownloadGrounded" type="button">⬇️ 离线刷题网页</button>
+      <button class="btn sm ghost" id="btnGenAgain" type="button">🔄 再生成一组</button>
+    </div>
+    <div class="note mt8">这组题已自动存入「我的题库」（新增 ${d.added !== undefined ? d.added : qs.length} 题，跳过 ${d.skipped || 0} 题），以后也能在「练」里按年级、科目和来源找到。点「离线刷题网页」会下载单独的 HTML 文件，双击就能刷，答题记录保存在浏览器里。</div>`;
   // Download the REAL offline quiz HTML built from the generated questions.
   window._groundedHtml = d.html || '';
   window._groundedTitle = `${mat_name_for_download()}·溯源练习`;
@@ -552,6 +683,22 @@ async function generateFromMaterial() {
     downloadHtml(window._groundedHtml, (window._groundedTitle || '题库') + '.html');
     toast('已下载，双击打开即可离线刷题');
   };
+  $("btnPracticeGrounded").onclick = () => startGroundedPractice();
+  $("btnGenAgain").onclick = () => generateFromMaterial();
+}
+function startGroundedPractice() {
+  const d = window._groundedData;
+  const list = (d && d.questions) || [];
+  if (!list.length) { toast("题目已失效，请重新生成"); return; }
+  const gradeVal = $("genGrade").value || "";
+  const scope = ["资料出题", gradeVal ? gradeLabel(gradeVal) : ($("genStage").value || ""), $("genSubject").value.trim()].filter(Boolean).join(" · ");
+  quiz = { list, idx: 0, answered: {}, ok: {}, mode: "generated", startedAt: Date.now(), finishedAt: 0, scope };
+  go("practice");
+  setTimeout(() => {
+    $("practiceFilter")?.classList.add("is-collapsed");
+    renderQuestion();
+    $("practiceArea")?.scrollIntoView({ behavior: "smooth", block: "start" });
+  }, 80);
 }
 function mat_name_for_download() {
   const sel = $('genMatId');
@@ -780,17 +927,30 @@ function parseBlueprint(text) {
 }
 async function pbLoadFacets() {
   const stage = $("pbStage").value, subject = $("pbSubject").value;
+  const grade = $("pbGrade") ? $("pbGrade").value : "";
+  const chapter = $("pbChapter") ? $("pbChapter").value : "";
   const qs = new URLSearchParams();
   if (stage) qs.set("stage", stage);
   if (subject) qs.set("subject", subject);
+  if (grade) qs.set("grade", grade);
+  if (chapter) qs.set("chapter", chapter);
   const suffix = qs.toString() ? "?" + qs.toString() : "";
   const [f, bp] = await Promise.all([
-    api("/api/facets" + suffix),
+    api("/api/facets/v2" + suffix),
     api("/api/paper/blueprint" + suffix),
   ]);
   window.__pbTypes = f.types || {};
-  $("pbPoolNote").textContent = `当前题库 ${f.total || 0} 题，可选题型 ${Object.keys(f.types || {}).length} 类。`;
+  window.__pbFacets = f;
+  const chSel = $("pbChapter");
+  if (chSel) {
+    const cur = chSel.value;
+    const chapterList = Object.entries(f.chapters || {});
+    chSel.innerHTML = `<option value="">全部章节 / 单元</option>` + chapterList.map(([name, n]) => `<option value="${esc(name)}">${esc(name)}（${n} 题）</option>`).join("");
+    chSel.value = [...chSel.options].some((o) => o.value === cur) ? cur : "";
+  }
+  $("pbPoolNote").textContent = `当前题库 ${f.total || 0} 题，可选题型 ${Object.keys(f.types || {}).length} 类` + (f.total ? "，点「智能推荐」会自动分配题型和题量。" : "。条件太窄，建议把年级、章节或科目改为「全部」。");
   renderPbRows((bp && bp.blueprint) || []);
+  if ($("btnPbGen")) $("btnPbGen").disabled = !(f.total > 0);
 }
 function renderPbRows(rows) {
   const types = window.__pbTypes || {};
@@ -798,7 +958,7 @@ function renderPbRows(rows) {
   const box = $("pbBpRows");
   box.innerHTML = rows.map((r, i) => `
     <div class="row mt4 pb-row" data-i="${i}" style="flex-wrap:wrap;row-gap:4px">
-      <select class="pb-row-type inp" style="flex:2;min-width:130px">${typeNames.map((t) => `<option ${t === r.type ? "selected" : ""} value="${esc(t)}">${esc(t)}（${types[t]}）</option>`).join("")}</select>
+      <select class="pb-row-type inp" style="flex:2;min-width:130px">${typeNames.map((t) => `<option ${t === r.type ? "selected" : ""} value="${esc(t)}">${esc(t)}（${types[t] || 0}）</option>`).join("")}</select>
       <input class="pb-row-count inp" type="number" min="1" max="40" value="${r.count || 5}" style="flex:0 0 66px" title="题量">
       <input class="pb-row-score inp" type="number" min="1" max="60" value="${r.score || 3}" style="flex:0 0 66px" title="每题分值">
       <button class="btn xs ghost pb-row-del" title="删除这一大题">✕</button>
@@ -819,17 +979,37 @@ function readPbRows() {
 function bindBankGen() {
   const btn = $("btnPbGen"); if (!btn) return;
   (async () => {
-    const f = await api("/api/facets");
+    const f = await api("/api/facets/v2");
     const stages = Object.keys(f.stages || {}).sort((a, b) => (f.stages[b] || 0) - (f.stages[a] || 0));
-    $("pbStage").innerHTML = `<option value="">全部</option>` + stages.map((x) => `<option value="${esc(x)}">${esc(x)}（${f.stages[x]}）</option>`).join("");
+    $("pbStage").innerHTML = `<option value="">全部</option>` + stages.map((x) => `<option value="${esc(x)}">${esc(x)}（${f.stages[x]} 题）</option>`).join("");
     const fillSubs = () => {
       const st = $("pbStage").value;
-      const subs = Object.keys(f.subjects || {}).filter((k) => !st || k.startsWith(st + "/")).map((k) => k.split("/").slice(1).join("/"));
+      const subs = [...new Set(Object.keys(f.subjects || {}).filter((k) => !st || k.startsWith(st + "/")).map((k) => k.split("/").slice(1).join("/")))];
+      const cur = $("pbSubject").value;
       $("pbSubject").innerHTML = `<option value="">全部</option>` + subs.map((x) => `<option value="${esc(x)}">${esc(x)}</option>`).join("");
+      $("pbSubject").value = subs.includes(cur) ? cur : "";
     };
-    fillSubs();
-    $("pbStage").onchange = () => { fillSubs(); pbLoadFacets(); };
+    const fillGrades = () => {
+      const st = $("pbStage").value;
+      const wrap = $("pbGradeWrap");
+      wrap.hidden = st && !["小学", "初中", "高中"].includes(st);
+      if (wrap.hidden) { $("pbGrade").innerHTML = `<option value="">不按年级</option>`; return; }
+      const groups = st ? GRADE_GROUPS.filter((g) => g.stage === st) : GRADE_GROUPS;
+      const cur = $("pbGrade").value;
+      let html = `<option value="">全部年级</option>`;
+      groups.forEach((g) => { html += `<optgroup label="${g.label}">` + g.items.map(([v, l]) => `<option value="${v}">${l}</option>`).join("") + `</optgroup>`; });
+      $("pbGrade").innerHTML = html;
+      $("pbGrade").value = [...$("pbGrade").options].some((o) => o.value === cur) ? cur : "";
+    };
+    fillSubs(); fillGrades();
+    $("pbStage").onchange = () => { fillSubs(); fillGrades(); pbLoadFacets(); };
+    $("pbGrade").onchange = () => {
+      const g = $("pbGrade").value;
+      if (g) { const st = stageFromGrade(g); if ($("pbStage").value !== st) { $("pbStage").value = st; fillSubs(); } }
+      pbLoadFacets();
+    };
     $("pbSubject").onchange = () => pbLoadFacets();
+    $("pbChapter").onchange = () => pbLoadFacets();
     $("btnPbSuggest").onclick = () => pbLoadFacets();
     $("btnPbAddRow").onclick = () => {
       const types = window.__pbTypes || {};
@@ -841,10 +1021,13 @@ function bindBankGen() {
   btn.onclick = async () => {
     const bp = readPbRows();
     if (!bp.length) { toast("至少保留一个大题"); return; }
+    if (!(window.__pbFacets && window.__pbFacets.total > 0)) { toast("当前条件下没有题，先放宽年级、章节或科目"); return; }
     $("pbOut").innerHTML = `<div class="card"><span class="spin"></span> 组卷中…</div>`;
     const r = await api("/api/paper/assemble", POST({
       title: $("pbTitle").value.trim() || "题库抽取模拟卷",
-      subject: $("pbSubject").value, stage: $("pbStage").value, blueprint: bp,
+      subject: $("pbSubject").value, stage: $("pbStage").value,
+      grade: $("pbGrade").value || "", grade_label: gradeLabel($("pbGrade").value),
+      chapter: $("pbChapter").value || "", blueprint: bp,
     }));
     if (r.error && !r.paper) { $("pbOut").innerHTML = `<div class="card err">${esc(r.error)}</div>`; return; }
     window.__lastGeneratedPaper = r.paper;
@@ -858,6 +1041,7 @@ function bindAIGen() {
     $("paOut").innerHTML = `<div class="card">AI 生成整卷中（约 10-40 秒）…</div>`;
     const r = await api("/api/ai/generate-paper", POST({
       title: $("paTitle").value, subject: $("paSubject").value, stage: $("paStage").value,
+      grade: $("paGrade") ? $("paGrade").value : "", grade_label: gradeLabel($("paGrade") ? $("paGrade").value : ""),
       knowledge: $("paKp").value, difficulty: $("paDiff").value,
       blueprint: parseBlueprint($("paBp") ? $("paBp").value : "选择题,10,3;填空题,5,4;解答题,4,10"),
     }));
@@ -910,12 +1094,15 @@ function bindFromTplGen() {
   };
 }
 window.paperBankSheet = () => `<div class="card"><h3>📚 题库抽取组卷</h3>
-  <p class="note" id="pbPoolNote">选学段/科目后自动列出该题库真实题型，可一键智能推荐蓝图。</p>
-  <div class="grid c3 mt4">
-    <div><label>学段/考试</label><select id="pbStage"><option value="">全部</option></select></div>
+  <p class="note">按学段 → 年级 → 科目 → 章节选好范围，再点「智能推荐」自动分配题型和题量。</p>
+  <div class="grid c2 mt4">
+    <div><label>学段 / 考试</label><select id="pbStage"><option value="">全部</option></select></div>
+    <div id="pbGradeWrap"><label>年级</label><select id="pbGrade"><option value="">全部年级</option></select></div>
     <div><label>科目</label><select id="pbSubject"><option value="">全部</option></select></div>
-    <div><label>试卷标题</label><input id="pbTitle" class="inp" value="题库抽取模拟卷"></div>
+    <div><label>章节 / 单元</label><select id="pbChapter"><option value="">全部章节 / 单元</option></select></div>
   </div>
+  <div class="mt8"><label>试卷标题</label><input id="pbTitle" class="inp" value="题库抽取模拟卷"></div>
+  <div class="pw-help" id="pbPoolNote">正在读取题库…</div>
   <div class="row mt8"><b style="font-size:13px">📋 组卷蓝图</b><span class="sp"></span>
     <button class="btn xs ghost" id="btnPbSuggest">✨ 智能推荐</button>
     <button class="btn xs ghost" id="btnPbAddRow">＋ 加大题</button></div>
@@ -927,6 +1114,7 @@ window.paperAISheet = () => {
   <div class="row mt4"><label>标题</label><input id="paTitle" class="inp" value="月考模拟卷"/></div>
   <div class="row mt4"><label>科目</label><input id="paSubject" class="inp" value="数学"/></div>
   <div class="row mt4"><label>学段</label><select id="paStage"><option value="小学">小学</option><option value="初中">初中</option><option value="高中">高中</option><option value="考公考编">考公考编</option><option value="考研">考研</option><option value="通用">通用</option></select></div>
+  <div class="row mt4"><label>年级</label><select id="paGrade"><option value="">不指定年级</option>${GRADE_GROUPS.map((g) => `<optgroup label="${g.label}">` + g.items.map(([v, l]) => `<option value="${v}">${l}</option>`).join("") + `</optgroup>`).join("")}</select></div>
   <div class="row mt4"><label>考查知识点（可选）</label><input id="paKp" class="inp" placeholder="如：配方法、二次函数"/></div>
   <div class="row mt4"><label>难度</label><select id="paDiff"><option value="中">中</option><option value="易">易</option><option value="难">难</option></select></div>
   <div class="row mt8"><button class="btn sec" id="paGen">AI 生成整卷</button></div>
@@ -1390,30 +1578,409 @@ async function chooseProvider(id) {
   else toast(d.error || "切换失败");
 }
 
-/* ---------------- 刷题 ---------------- */
-let quiz = { list: [], idx: 0, answered: {}, ok: {}, mode: "normal" };
+/* ---------------- 刷题（分步智能选题器） ---------------- */
+let quiz = { list: [], idx: 0, answered: {}, ok: {}, mode: "normal", startedAt: 0, finishedAt: 0, scope: "" };
+let pf = {
+  stage: "", grade: "", subject: "", chapter: "", knowledge: "", type: "",
+  difficulty: 0, keyword: "", count: 10, mode: "random", _goalTried: false, initialized: false,
+};
+let pfFacets = null, pfReqSeq = 0, pfKeywordTimer = null, pfBound = false;
+const PF_KEY = "eb_practice_scope_v1";
+
+function pfFilterParams() {
+  const p = {};
+  if (pf.stage) p.stage = pf.stage;
+  if (pf.grade) p.grade = pf.grade;
+  if (pf.subject) p.subject = pf.subject;
+  if (pf.chapter) p.chapter = pf.chapter;
+  if (pf.type) p.type = pf.type;
+  if (pf.knowledge) p.knowledge = pf.knowledge;
+  if (pf.difficulty) p.difficulty = String(pf.difficulty);
+  if (pf.keyword && pf.keyword.trim()) p.keyword = pf.keyword.trim();
+  return p;
+}
 
 function filters() {
   return {
-    stage: $("fStage").value,
-    subject: $("fSubject").value,
-    type: $("fType").value,
-    difficulty: $("fDiff").value,
-    keyword: $("fKeyword").value.trim(),
+    stage: pf.stage, subject: pf.subject, type: pf.type, difficulty: String(pf.difficulty || 0),
+    keyword: (pf.keyword || "").trim(), grade: pf.grade, chapter: pf.chapter, knowledge: pf.knowledge,
   };
 }
 
-async function loadPracticeInit() {
-  const f = await api("/api/facets");
-  fillSelect($("fStage"), Object.keys(f.stages || {}), $("fStage").value);
-  const stage = $("fStage").value;
-  const subs = Object.keys(f.subjects || {}).filter((k) => !stage || k.startsWith(stage + "/"))
-    .map((k) => k.split("/")[1]);
-  fillSelect($("fSubject"), subs, $("fSubject").value);
-  fillSelect($("fType"), Object.keys(f.types || {}), $("fType").value);
-  const total = Object.values(f.stages || {}).reduce((a, b) => a + b, 0);
-  $("poolCount").textContent = total;
-  $("fStage").onchange = () => loadPracticeInit();
+function savePfState() {
+  try {
+    localStorage.setItem(PF_KEY, JSON.stringify({
+      v: 1, profileUpdated: (obProfileData?.profile?.updated) || "",
+      stage: pf.stage, grade: pf.grade, subject: pf.subject, chapter: pf.chapter,
+      knowledge: pf.knowledge, type: pf.type, difficulty: pf.difficulty,
+      keyword: pf.keyword, count: pf.count, mode: pf.mode,
+    }));
+  } catch (e) { }
+}
+
+function restorePfState(prof) {
+  try {
+    const raw = JSON.parse(localStorage.getItem(PF_KEY) || "null");
+    if (!raw || raw.v !== 1 || (raw.profileUpdated || "") !== (prof.updated || "")) return false;
+    ["stage", "grade", "subject", "chapter", "knowledge", "type", "keyword", "mode"].forEach((k) => {
+      if (raw[k] !== undefined) pf[k] = String(raw[k] || "");
+    });
+    pf.difficulty = Math.max(0, Math.min(3, parseInt(raw.difficulty, 10) || 0));
+    pf.count = Math.max(1, Math.min(100, parseInt(raw.count, 10) || 10));
+    return true;
+  } catch (e) { return false; }
+}
+
+function pfApplyProfile(prof) {
+  const st = prof.stage || "";
+  pf.stage = "";
+  pf.grade = "";
+  if (st === "parent" || st === "teacher") {
+    // 家长 / 老师：默认按孩子/所教年级匹配，之后仍可在刷题页随时切换
+    if (prof.grade) { pf.stage = stageFromGrade(prof.grade); pf.grade = prof.grade; }
+  } else if (st === "primary" || st === "middle" || st === "high") {
+    pf.stage = STAGE_ID_TO_BANK[st] || "";
+    if (prof.grade && stageFromGrade(prof.grade) === pf.stage) pf.grade = prof.grade;
+  } else {
+    pf.stage = STAGE_ID_TO_BANK[st] || "";
+  }
+  pf.subject = ""; pf.chapter = ""; pf.knowledge = ""; pf.type = "";
+  pf.difficulty = 0; pf.keyword = ""; pf.count = 10; pf.mode = "random"; pf._goalTried = false;
+}
+
+function tryApplyGoalSubject(prof) {
+  const goal = String(prof.goal || "").trim();
+  if (!goal || !pfFacets) return false;
+  const list = Object.entries(pfFacets.subjects || {}).map(([k, c]) => {
+    const parts = k.split("/");
+    return { st: parts[0], su: parts.slice(1).join("/"), c };
+  }).filter((x) => !pf.stage || x.st === pf.stage);
+  if (!list.length) return false;
+  const cleaned = goal.replace(/^(小学|初中|高中|中考|高考)/, "");
+  const hit = list.find((x) => x.su === goal) || list.find((x) => x.su === cleaned)
+    || list.find((x) => x.su.length >= 2 && (goal.includes(x.su) || x.su.includes(goal)));
+  if (!hit) return false;
+  if (!pf.stage) pf.stage = hit.st;
+  if (!pf.subject) pf.subject = hit.su;
+  return true;
+}
+
+function pfModeLabel() {
+  return { random: "逐题精练", weak: "薄弱点强化", mistakes: "错题重刷" }[pf.mode] || "逐题精练";
+}
+
+function scopeSummary() {
+  const parts = [];
+  if (pf.stage) parts.push(pf.stage);
+  if (pf.grade && ["小学", "初中", "高中"].includes(pf.stage || stageFromGrade(pf.grade))) {
+    parts.push(gradeLabel(pf.grade) || pf.grade);
+  }
+  if (pf.subject) parts.push(pf.subject);
+  if (pf.chapter) parts.push(pf.chapter);
+  if (pf.knowledge) parts.push(pf.knowledge);
+  if (pf.type) parts.push(pf.type);
+  if (pf.difficulty) parts.push(["基础", "提高", "冲刺"][pf.difficulty - 1] || "");
+  if (pf.keyword && pf.keyword.trim()) parts.push(`含「${pf.keyword.trim()}」`);
+  return parts.length ? parts.join(" · ") : "全部题库";
+}
+
+async function loadPracticeInit(opts = {}) {
+  if (!obProfileData) obProfileData = await api("/api/profile");
+  const prof = obProfileData.profile || {};
+  if (!pf.initialized || opts.fromProfile) {
+    pfApplyProfile(prof);
+    if (!restorePfState(prof)) pf._goalTried = false;
+    pf.initialized = true;
+  }
+  ensurePfBound();
+  await refreshPfFacets();
+  if (!pf._goalTried) {
+    pf._goalTried = true;
+    if (tryApplyGoalSubject(prof)) {
+      savePfState();
+      await refreshPfFacets();
+    } else savePfState();
+  }
+}
+
+function ensurePfBound() {
+  if (pfBound) return;
+  pfBound = true;
+  $("fStage").onchange = async () => {
+    pf.stage = $("fStage").value;
+    pf.grade = ""; pf.subject = ""; pf.chapter = ""; pf.knowledge = ""; pf.type = "";
+    pf._goalTried = true; savePfState();
+    await refreshPfFacets();
+  };
+  $("fGrade").onchange = async () => {
+    const v = $("fGrade").value;
+    pf.grade = v;
+    if (v) pf.stage = stageFromGrade(v);
+    pf.chapter = ""; pf.knowledge = ""; pf.type = "";
+    pf._goalTried = true; savePfState();
+    await refreshPfFacets();
+  };
+  $("fSubject").onchange = async () => {
+    const v = $("fSubject").value;
+    if (v.includes("/")) {
+      const [st, ...rest] = v.split("/");
+      pf.stage = st; pf.grade = ""; pf.subject = rest.join("/");
+    } else pf.subject = v;
+    pf.chapter = ""; pf.knowledge = ""; pf.type = "";
+    savePfState(); await refreshPfFacets();
+  };
+  $("fChapter").onchange = async () => {
+    pf.chapter = $("fChapter").value;
+    pf.knowledge = "";
+    savePfState(); await refreshPfFacets();
+  };
+  $("fKnowledge").onchange = async () => {
+    pf.knowledge = $("fKnowledge").value;
+    savePfState(); await refreshPfFacets();
+  };
+  $("fType").onchange = async () => {
+    pf.type = $("fType").value;
+    savePfState(); await refreshPfFacets();
+  };
+  $("fKeyword").oninput = () => {
+    clearTimeout(pfKeywordTimer);
+    pfKeywordTimer = setTimeout(() => {
+      pf.keyword = $("fKeyword").value;
+      savePfState(); refreshPfFacets();
+    }, 320);
+  };
+  $("fKeyword").onchange = () => {
+    clearTimeout(pfKeywordTimer);
+    pf.keyword = $("fKeyword").value;
+    savePfState(); refreshPfFacets();
+  };
+  $("fDiffChips").onclick = (e) => {
+    const b = e.target.closest("button[data-d]"); if (!b) return;
+    pf.difficulty = parseInt(b.dataset.d, 10) || 0;
+    savePfState(); refreshPfFacets();
+  };
+  $("pfCountChips").onclick = (e) => {
+    const b = e.target.closest("button[data-c]"); if (!b) return;
+    pf.count = Math.max(1, Math.min(100, parseInt(b.dataset.c, 10) || 10));
+    $("pfCountCustom").value = "";
+    savePfState(); renderPfControls();
+  };
+  $("pfCountCustom").onchange = () => {
+    const v = Math.max(1, Math.min(100, parseInt($("pfCountCustom").value, 10) || 10));
+    pf.count = v; $("pfCountCustom").value = v;
+    savePfState(); renderPfControls();
+  };
+  $("pfModeChips").onclick = (e) => {
+    const b = e.target.closest("button[data-m]"); if (!b) return;
+    pf.mode = b.dataset.m || "random";
+    savePfState(); renderPfControls();
+  };
+  $("btnStartPractice").onclick = () => startPracticeFromWizard();
+  $("btnPfExpand").onclick = () => {
+    $("practiceFilter").classList.remove("is-collapsed");
+    $("practiceFilter").scrollIntoView({ behavior: "smooth", block: "start" });
+  };
+  $("pfReset").onclick = async () => resetPf();
+}
+
+async function resetPf() {
+  if (!obProfileData) obProfileData = await api("/api/profile");
+  const prof = obProfileData.profile || {};
+  pfApplyProfile(prof);
+  pf.initialized = true;
+  savePfState();
+  await refreshPfFacets();
+  if (tryApplyGoalSubject(prof)) { savePfState(); await refreshPfFacets(); }
+  $("practiceFilter").classList.remove("is-collapsed");
+  toast("已按你的身份和年级重置选题范围");
+}
+
+async function refreshPfFacets() {
+  const seq = ++pfReqSeq;
+  const qs = new URLSearchParams(pfFilterParams()).toString();
+  const f = await api("/api/facets/v2" + (qs ? "?" + qs : ""));
+  if (seq !== pfReqSeq || !f || f.error) return;
+  pfFacets = f;
+  let changed = false;
+  if (pf.stage && !(pf.stage in (f.stages || {}))) { pf.stage = ""; changed = true; }
+  if (!["小学", "初中", "高中"].includes(pf.stage) && pf.grade) { pf.grade = ""; changed = true; }
+  if (pf.subject && !(f.subjects || {})[`${pf.stage}/${pf.subject}`]) { pf.subject = ""; changed = true; }
+  if (pf.chapter && !(f.chapters || {})[pf.chapter]) { pf.chapter = ""; changed = true; }
+  if (pf.type && !(f.types || {})[pf.type]) { pf.type = ""; changed = true; }
+  if (changed) { return refreshPfFacets(); }
+  renderPfControls();
+  savePfState();
+}
+
+function setSelectHtml(sel, html, value) {
+  sel.innerHTML = html;
+  const v = value || "";
+  sel.value = v;
+  if (sel.value !== v && v) {
+    sel.insertAdjacentHTML("beforeend", `<option value="${esc(v)}">${esc(v)}</option>`);
+    sel.value = v;
+  }
+}
+
+function renderPfControls() {
+  if (!pfFacets || !$("fStage")) return;
+  const f = pfFacets;
+  // ① 学段/考试
+  const stageEntries = Object.entries(f.stages || {});
+  setSelectHtml($("fStage"), `<option value="">全部学段 / 考试</option>` + stageEntries.map(([k, v]) =>
+    `<option value="${esc(k)}">${esc(k)}（${v} 题）</option>`).join(""), pf.stage);
+  // ② 年级（仅中小学学段显示）
+  const isK12 = ["小学", "初中", "高中"].includes(pf.stage);
+  const showGrade = !pf.stage || isK12;
+  $("fGradeWrap").hidden = !showGrade;
+  if (showGrade) {
+    const counts = f.grades || {};
+    const groups = pf.stage ? GRADE_GROUPS.filter((g) => g.stage === pf.stage) : GRADE_GROUPS;
+    let ghtml = `<option value="">${isK12 ? "全部年级" : "全部年级（选年级会自动切换学段）"}</option>`;
+    groups.forEach((g) => {
+      ghtml += `<optgroup label="${g.label}">` + g.items.map(([v, l]) => {
+        const c = counts[v] || 0;
+        return `<option value="${v}" ${c ? "" : "disabled"}>${l}${c ? `（${c} 题）` : "（暂无题）"}</option>`;
+      }).join("") + `</optgroup>`;
+    });
+    if (pf.grade && !groups.some((g) => g.items.some(([v]) => v === pf.grade)))
+      ghtml += `<option value="${esc(pf.grade)}">${esc(gradeLabel(pf.grade) || pf.grade)}</option>`;
+    setSelectHtml($("fGrade"), ghtml, pf.grade);
+  }
+  $("fGradeLabel").textContent = ["parent", "teacher"].includes((obProfileData?.profile || {}).stage) && isK12
+    ? (obProfileData.profile.stage === "parent" ? "孩子年级" : "所教年级") : "年级";
+  const hint = $("pfGradeHint");
+  hint.hidden = false;
+  if (pf.stage && !showGrade) hint.textContent = `「${pf.stage}」按考试科目 / 模块划分，不按年级筛选；选好科目和题型即可开始。`;
+  else if (isK12) hint.textContent = `已按「${pf.stage}」过滤；再选年级会缩小到对应学期和教材章节，选「全部年级」则练整个${pf.stage}。`;
+  else hint.textContent = "不知道从哪开始？直接选一个年级（如三年级），学段和科目会自动匹配；也可以直接点「重置」使用你的画像推荐。";
+  // ③ 科目
+  const subjEntries = Object.entries(f.subjects || {}).filter(([k]) => !pf.stage || k.startsWith(pf.stage + "/"));
+  let shtml = `<option value="">全部科目</option>`;
+  if (pf.stage) {
+    shtml += subjEntries.map(([k, v]) => {
+      const su = k.split("/").slice(1).join("/");
+      return `<option value="${esc(su)}">${esc(su)}（${v} 题）</option>`;
+    }).join("");
+  } else {
+    const byStage = {};
+    subjEntries.forEach(([k, v]) => {
+      const [st, ...rest] = k.split("/");
+      (byStage[st] = byStage[st] || []).push([rest.join("/"), v]);
+    });
+    Object.entries(byStage).forEach(([st, arr]) => {
+      shtml += `<optgroup label="${esc(st)}">` + arr.map(([su, v]) =>
+        `<option value="${esc(st + "/" + su)}">${esc(su)}（${v} 题）</option>`).join("") + `</optgroup>`;
+    });
+  }
+  setSelectHtml($("fSubject"), shtml, pf.subject);
+  // ④ 章节
+  const chapters = Object.entries(f.chapters || {});
+  let chtml = `<option value="">${chapters.length ? "全部章节 / 单元" : "该范围不分章节（直接练全部）"}</option>`;
+  chtml += chapters.map(([name, n]) => `<option value="${esc(name)}">${esc(name)}（${n} 题）</option>`).join("");
+  setSelectHtml($("fChapter"), chtml, pf.chapter);
+  // ⑤ 知识点
+  const kps = Object.entries(f.knowledge || {});
+  let khtml = `<option value="">全部知识点</option>` + kps.map(([name, n]) =>
+    `<option value="${esc(name)}">${esc(name)}（${n} 题）</option>`).join("");
+  setSelectHtml($("fKnowledge"), khtml, pf.knowledge);
+  const kTotal = f._knowledge_total || kps.length;
+  $("pfKnowledgeHint").textContent = kTotal > kps.length
+    ? `共有 ${kTotal} 个知识点，下拉显示前 ${kps.length} 个高频项；想找更细的知识点，请先选章节或输入关键词。`
+    : (kps.length ? `当前范围共 ${kps.length} 个知识点，可直接选到最细。` : "");
+  // ⑥ 题型
+  const types = Object.entries(f.types || {});
+  let thtml = `<option value="">全部题型</option>` + types.map(([name, n]) =>
+    `<option value="${esc(name)}">${esc(name)}（${n} 题）</option>`).join("");
+  setSelectHtml($("fType"), thtml, pf.type);
+  // ⑦ 难度
+  const diffs = f.difficulties || {};
+  const totalAll = Object.values(diffs).reduce((a, b) => a + (Number(b) || 0), 0);
+  document.querySelectorAll("#fDiffChips button").forEach((b) => {
+    const d = parseInt(b.dataset.d, 10) || 0;
+    b.classList.toggle("on", Number(pf.difficulty) === d);
+    if (d === 0) b.textContent = `不限难度（${totalAll}）`;
+    else b.textContent = `${["", "★ 基础", "★★ 提高", "★★★ 冲刺"][d]}（${diffs[String(d)] || 0}）`;
+  });
+  // ⑧ 题量 / 方式
+  document.querySelectorAll("#pfCountChips button").forEach((b) => {
+    b.classList.toggle("on", parseInt(b.dataset.c, 10) === Number(pf.count));
+  });
+  if ($("pfCountCustom") && !$("pfCountCustom").value) $("pfCountCustom").placeholder = `自定 ${pf.count}`;
+  document.querySelectorAll("#pfModeChips button").forEach((b) => {
+    b.classList.toggle("on", b.dataset.m === pf.mode);
+  });
+  // ⑨ 汇总
+  const total = Number(f.total) || 0;
+  const modeText = pf.mode === "mistakes" ? "📕 错题重刷（不限制范围，刷全部未消灭错题）"
+    : pf.mode === "weak" ? "🔥 薄弱点强化（优先从你薄弱的知识点抽题）"
+      : `📖 逐题精练 · ${pf.count} 题`;
+  const text = `${scopeSummary()} · ${modeText}`;
+  const summaryEl = $("pfSummaryText"); if (summaryEl) summaryEl.textContent = text;
+  const collapsed = $("pfCollapsedText"); if (collapsed) collapsed.textContent = text;
+  const poolEl = $("poolCount"); if (poolEl) poolEl.textContent = pf.mode === "random" ? total : "按记录匹配";
+  const poolHint = $("pfPoolHint");
+  if (poolHint) {
+    if (pf.mode === "mistakes") poolHint.textContent = "来自错题本里还没消灭的题";
+    else if (pf.mode === "weak") poolHint.textContent = "需要先做过一些题，系统才有薄弱点记录";
+    else if (!total) poolHint.textContent = "当前条件没有题，试着把年级、章节或难度放宽一点";
+    else if (pf.count > total) poolHint.textContent = `符合条件的只有 ${total} 题，本次会练这 ${total} 题`;
+    else poolHint.textContent = "系统会尽量避开最近做过的题";
+  }
+  const btn = $("btnStartPractice");
+  if (btn) {
+    if (pf.mode === "mistakes") { btn.disabled = false; btn.textContent = "📕 开始重刷错题"; }
+    else if (pf.mode === "weak") { btn.disabled = false; btn.textContent = `🔥 开始薄弱强化（${pf.count} 题）`; }
+    else { btn.disabled = total <= 0; btn.textContent = total > 0 ? `开始练习（${Math.min(pf.count, total)} 题）` : "当前条件没有题，请放宽条件"; }
+  }
+  // 步骤提示
+  const s1 = [pf.stage, pf.grade ? gradeLabel(pf.grade) : "", pf.subject].filter(Boolean).join(" · ") || "还没选，点下面选";
+  const s2 = [pf.chapter, pf.knowledge, pf.type].filter(Boolean).join(" · ") || "不限章节和题型";
+  const s3 = pf.difficulty ? ["", "基础", "提高", "冲刺"][pf.difficulty] : "不限难度";
+  const s4 = `${pf.count} 题 · ${pfModeLabel()}`;
+  if ($("pfStep1Text")) $("pfStep1Text").textContent = s1;
+  if ($("pfStep2Text")) $("pfStep2Text").textContent = s2;
+  if ($("pfStep3Text")) $("pfStep3Text").textContent = s3;
+  if ($("pfStep4Text")) $("pfStep4Text").textContent = s4;
+  document.querySelectorAll(".pw-step").forEach((el) => {
+    const n = parseInt(el.dataset.step, 10);
+    const done = (n === 1 && (pf.stage || pf.grade || pf.subject)) || (n === 2 && (pf.chapter || pf.knowledge || pf.type))
+      || (n === 3 && pf.difficulty) || (n === 4 && pf.count);
+    el.classList.toggle("done", !!done && n < 4);
+    el.classList.toggle("on", n === 4);
+  });
+}
+
+async function startPracticeFromWizard() {
+  const n = Math.max(1, Math.min(100, Number(pf.count) || 10));
+  if (pf.mode === "mistakes") return drawQuestions(Math.max(n, 20), { mode: "mistakes" });
+  if (pf.mode === "weak") return drawQuestions(n, { mode: "weak" });
+  if (pfFacets && !(Number(pfFacets.total) > 0)) { toast("当前条件下没有题，试试把年级、章节或难度放宽一点"); return; }
+  return drawQuestions(n);
+}
+
+async function drawQuestions(count, extra) {
+  const f = pfFilterParams();
+  const qs = new URLSearchParams(f);
+  if (extra) Object.entries(extra).forEach(([k, v]) => qs.set(k, v));
+  qs.set("count", count);
+  const d = await api("/api/questions?" + qs.toString());
+  if (d.error) { toast(d.error); return false; }
+  if (!d.questions || !d.questions.length) {
+    const mx = (extra || {}).mode;
+    toast(mx === "mistakes" ? "错题本里还没有待复习的错题，先去练几组吧"
+      : mx === "weak" ? "还没有薄弱点记录，先正常练几组题再来强化"
+        : (d.hint || "没有符合条件的题目，试试放宽条件"));
+    return false;
+  }
+  quiz = {
+    list: d.questions, idx: 0, answered: {}, ok: {}, mode: d.mode || (extra || {}).mode || "normal",
+    startedAt: Date.now(), finishedAt: 0, scope: scopeSummary(),
+  };
+  $("practiceFilter")?.classList.add("is-collapsed");
+  renderQuestion();
+  setTimeout(() => { $("practiceArea")?.scrollIntoView({ behavior: "smooth", block: "start" }); }, 60);
+  return true;
 }
 
 function fillSelect(sel, values, keep) {
@@ -1422,27 +1989,13 @@ function fillSelect(sel, values, keep) {
     values.map((v) => `<option ${v === cur ? "selected" : ""}>${esc(v)}</option>`).join("");
 }
 
-async function drawQuestions(count, extra) {
-  const f = filters();
-  const qs = new URLSearchParams();
-  if (f.stage) qs.set("stage", f.stage);
-  if (f.subject) qs.set("subject", f.subject);
-  if (f.type) qs.set("type", f.type);
-  if (f.difficulty && f.difficulty !== "0") qs.set("difficulty", f.difficulty);
-  if (f.keyword) qs.set("keyword", f.keyword);
-  if (extra) Object.entries(extra).forEach(([k, v]) => qs.set(k, v));
-  qs.set("count", count);
-  const d = await api("/api/questions?" + qs.toString());
-  if (d.error) { toast(d.error); return; }
-  if (!d.questions || !d.questions.length) {
-    toast(d.hint || "没有符合条件的题目");
-    return;
-  }
-  quiz = { list: d.questions, idx: 0, answered: {}, ok: {}, mode: d.mode || "normal" };
-  renderQuestion();
-}
-
 function quizArea() { return $(quiz.area || "practiceArea"); }
+
+function quizDurationText() {
+  const ms = Math.max(1000, (quiz.finishedAt || Date.now()) - (quiz.startedAt || Date.now() - 1000));
+  const sec = Math.round(ms / 1000);
+  return sec < 60 ? `${sec} 秒` : `${Math.floor(sec / 60)} 分 ${sec % 60} 秒`;
+}
 
 function renderQuestion() {
   const area = quizArea();
@@ -1478,18 +2031,47 @@ function renderQuestion() {
       const cls = ["qcard", i === quiz.idx ? "cur" : "", a ? (quiz.ok[x.id] ? "ok" : "err") : ""].join(" ").trim();
       return `<button class="${cls}" data-qi="${i}">${i + 1}</button>`;
     }).join("")}</div>` : "";
-  const wrongCount = quiz.list.reduce((n, x) => n + (quiz.ok[x.id] === false ? 1 : 0), 0);
+  const rightCount = countRight();
+  const wrongCount = total - rightCount;
+  const scopeBits = [];
+  if (q.grade) { const gl = gradeLabel(q.grade); if (gl) scopeBits.push(gl); }
+  if (q.subject) scopeBits.push(q.subject);
+  const diffTxt = ["", "基础", "提高", "冲刺"][q.difficulty || 1] || "";
+  let resultHtml = "";
+  if (done === total) {
+    if (!quiz.finishedAt) quiz.finishedAt = Date.now();
+    const pct = Math.round(rightCount / total * 100);
+    const cls = pct >= 80 ? "good" : pct < 60 ? "bad" : "";
+    const weak = [...new Set(quiz.list.filter((x) => quiz.ok[x.id] === false).map((x) => x.knowledge).filter(Boolean))].slice(0, 5);
+    resultHtml = `<div class="pw-result" id="qResult">
+      <div class="pw-result-head">
+        <div class="pw-score ${cls}">${pct}%</div>
+        <div class="pw-result-info">
+          <b>${pct >= 80 ? "太棒了，这组掌握得不错！" : pct >= 60 ? "不错，再把错题弄懂就更稳了" : "别灰心，先把错题过一遍"}</b>
+          <div class="note">共 ${total} 题 · 正确 ${rightCount} 题 · 答错 ${wrongCount} 题 · 用时 ${quizDurationText()}</div>
+        </div>
+      </div>
+      ${weak.length ? `<div class="pw-result-tags"><span class="note">需要回看：</span>${weak.map((w) => `<span class="tag warn">${esc(w)}</span>`).join("")}</div>` : ""}
+      <div class="pw-result-actions">
+        ${wrongCount ? `<button class="btn sm" id="qRedoWrong" type="button">只重做这 ${wrongCount} 道错题</button>` : ""}
+        <button class="btn sm sec" id="qAgain" type="button">再来一组</button>
+        <button class="btn sm ghost" type="button" onclick="go('mistakes')">去错题本</button>
+      </div>
+    </div>`;
+  }
   area.innerHTML = `
     <div class="card">
       <div class="qprog"><i style="width:${total ? Math.round(done / total * 100) : 0}%"></i></div>
-      <div class="row" style="flex-wrap:wrap;row-gap:6px">
-        <span class="tag">${quiz.idx + 1} / ${total}</span>
-        ${q.subject ? `<span class="tag plain">${esc(q.subject)}</span>` : ""}
+      <div class="q-scope-row">
+        <span class="tag">第 ${quiz.idx + 1} / ${total} 题</span>
+        ${scopeBits.map((x) => `<span class="tag plain">${esc(x)}</span>`).join("")}
+        ${q.chapter ? `<span class="tag plain">${esc(q.chapter)}</span>` : ""}
         ${q.type ? `<span class="tag plain">${esc(q.type)}</span>` : ""}
         ${q.knowledge ? `<span class="tag ok">${esc(q.knowledge)}</span>` : ""}
         <span class="sp"></span>
-        <span class="note">${"★".repeat(q.difficulty || 1)}</span>
-        <button class="btn xs ${fav ? "" : "ghost"}" id="qFav">${fav ? "★ 已收藏" : "☆ 收藏"}</button>
+        ${diffTxt ? `<span class="note">${esc(diffTxt)}</span>` : ""}
+        <button class="btn xs ghost" id="qChangeScope" type="button">⚙️ 改条件</button>
+        <button class="btn xs ${fav ? "" : "ghost"}" id="qFav" type="button">${fav ? "★ 已收藏" : "☆ 收藏"}</button>
       </div>
       <div class="q-text">${esc(q.question)}</div>
       <div class="opts">${opts}</div>
@@ -1503,9 +2085,10 @@ function renderQuestion() {
         <span class="sp"></span>
         <button class="btn sm" id="qNext" ${quiz.idx >= total - 1 ? "disabled" : ""}>下一题 →</button>
       </div>
-      ${done === total ? `<div class="alert ok mt8">本组 ${total} 题已完成，正确 ${countRight()} 题${wrongCount ? `，答错 ${wrongCount} 题` : "，全对！"}。要不要<a href="javascript:go('review')" style="color:inherit">去复习</a>？</div>` : ""}
-      <div class="note mt8">小技巧：键盘 1-4 选答案，← → 切题，答题卡可跳题。</div>
+      ${resultHtml}
+      <div class="note mt8">小技巧：答题时按键盘 1-4 选答案，← → 切题；答完会自动记录错题和薄弱知识点。</div>
     </div>`;
+  if (done === total) setTimeout(() => { const res = $("qResult"); if (res) res.scrollIntoView({ behavior: "smooth", block: "nearest" }); }, 120);
   area.querySelectorAll(".opt:not([disabled])").forEach((b) => (b.onclick = () => answer(b.dataset.l)));
   const fgo = $("fillGo");
   if (fgo) fgo.onclick = () => answerFill();
@@ -1516,6 +2099,24 @@ function renderQuestion() {
   $("qExplain").onclick = () => explainQuestion(q);
   $("qFav").onclick = () => { const on = toggleFav(q); toast(on ? "已加入收藏夹" : "已取消收藏"); renderQuestion(); };
   $("qReport").onclick = () => reportQuestion(q);
+  $("qChangeScope").onclick = () => {
+    const card = $("practiceFilter");
+    card.classList.remove("is-collapsed");
+    card.scrollIntoView({ behavior: "smooth", block: "start" });
+  };
+  $("qRedoWrong") && ($("qRedoWrong").onclick = () => {
+    const wrongQs = quiz.list.filter((x) => quiz.ok[x.id] === false);
+    if (!wrongQs.length) { toast("这组没有错题"); return; }
+    quiz = {
+      list: wrongQs, idx: 0, answered: {}, ok: {}, mode: "redo",
+      startedAt: Date.now(), finishedAt: 0, scope: (quiz.scope || scopeSummary()) + " · 错题重做",
+    };
+    renderQuestion();
+  });
+  $("qAgain") && ($("qAgain").onclick = async () => {
+    if (quiz.mode === "generated") { toast("这组是资料生成的题，回到「学」页再生成一组吧"); return; }
+    await drawQuestions(pf.count, quiz.mode === "weak" ? { mode: "weak" } : quiz.mode === "mistakes" ? { mode: "mistakes" } : null);
+  });
   area.querySelectorAll(".qcard").forEach((b) => (b.onclick = () => { quiz.idx = +b.dataset.qi; renderQuestion(); }));
 }
 
@@ -1539,12 +2140,14 @@ async function answer(letter) {
   if (d.error) { toast(d.error); return; }
   if (d.self_grade) {
     quiz.answered[q.id] = letter;
+    if (Object.keys(quiz.answered).length === quiz.list.length) quiz.finishedAt = Date.now();
     renderQuestion();
     toast("本题无标准答案，请自评");
     return;
   }
   quiz.ok[q.id] = !!d.correct;
   quiz.answered[q.id] = letter;
+  if (Object.keys(quiz.answered).length === quiz.list.length) quiz.finishedAt = Date.now();
   syncDailyAnswer(q.id, letter, !!d.correct);
   renderQuestion();
   if (!d.correct) setTimeout(() => {
@@ -1574,21 +2177,124 @@ async function explainQuestion(q) {
 
 /* ---------------- 模考 ---------------- */
 let exam = null;
+let ef = { stage: "", grade: "", subject: "", difficulty: 0, _init: false };
+let efFacets = null, efBound = false;
+
+function efParams() {
+  const p = {};
+  if (ef.stage) p.stage = ef.stage; if (ef.grade) p.grade = ef.grade; if (ef.subject) p.subject = ef.subject;
+  if (ef.difficulty) p.difficulty = String(ef.difficulty);
+  return p;
+}
+async function loadExamInit() {
+  if (!obProfileData) obProfileData = await api("/api/profile");
+  const prof = obProfileData.profile || {};
+  if (!ef._init) {
+    if (pf.initialized) { ef.stage = pf.stage; ef.grade = pf.grade; ef.subject = pf.subject; ef.difficulty = pf.difficulty; }
+    else {
+      const st = prof.stage || "";
+      ef.stage = (st === "parent" || st === "teacher") ? stageFromGrade(prof.grade) : STAGE_ID_TO_BANK[st] || "";
+      ef.grade = ["小学", "初中", "高中"].includes(ef.stage) && ["parent", "teacher", "primary", "middle", "high"].includes(st) ? (prof.grade || "") : "";
+      ef.subject = ""; ef.difficulty = 0;
+    }
+    ef._init = true;
+  }
+  ensureEfBound();
+  await refreshEfFacets();
+}
+function ensureEfBound() {
+  if (efBound) return; efBound = true;
+  $("efStage").onchange = async () => { ef.stage = $("efStage").value; ef.grade = ""; ef.subject = ""; await refreshEfFacets(); };
+  $("efGrade").onchange = async () => { ef.grade = $("efGrade").value; if (ef.grade) ef.stage = stageFromGrade(ef.grade); ef.subject = ""; await refreshEfFacets(); };
+  $("efSubject").onchange = async () => {
+    const v = $("efSubject").value;
+    if (v.includes("/")) {
+      const [st, ...rest] = v.split("/");
+      ef.stage = st; ef.grade = ""; ef.subject = rest.join("/");
+    } else ef.subject = v;
+    await refreshEfFacets();
+  };
+  $("efDiff").onchange = async () => { ef.difficulty = parseInt($("efDiff").value, 10) || 0; await refreshEfFacets(); };
+  $("examCount").onchange = () => updateEfMeta();
+  $("btnExamStart").onclick = () => startExam();
+  $("btnExamOffline").onclick = () => offlineExamPack();
+}
+async function refreshEfFacets() {
+  const qs = new URLSearchParams(efParams()).toString();
+  const f = await api("/api/facets/v2" + (qs ? "?" + qs : ""));
+  if (!f || f.error) return;
+  efFacets = f;
+  if (ef.stage && !(ef.stage in (f.stages || {}))) ef.stage = "";
+  if (!["小学", "初中", "高中"].includes(ef.stage) && ef.grade) ef.grade = "";
+  if (ef.subject && !(f.subjects || {})[`${ef.stage}/${ef.subject}`]) ef.subject = "";
+  renderEfControls();
+}
+function renderEfControls() {
+  if (!efFacets || !$("efStage")) return;
+  const f = efFacets;
+  setSelectHtml($("efStage"), `<option value="">全部学段 / 考试</option>` + Object.entries(f.stages || {}).map(([k, v]) =>
+    `<option value="${esc(k)}">${esc(k)}（${v} 题）</option>`).join(""), ef.stage);
+  const isK12 = ["小学", "初中", "高中"].includes(ef.stage);
+  const showGrade = !ef.stage || isK12;
+  $("efGradeWrap").hidden = !showGrade;
+  if (showGrade) {
+    const counts = f.grades || {};
+    const groups = ef.stage ? GRADE_GROUPS.filter((g) => g.stage === ef.stage) : GRADE_GROUPS;
+    let html = `<option value="">${isK12 ? "全部年级" : "全部年级（选年级会自动切换学段）"}</option>`;
+    groups.forEach((g) => {
+      html += `<optgroup label="${g.label}">` + g.items.map(([v, l]) => {
+        const c = counts[v] || 0;
+        return `<option value="${v}" ${c ? "" : "disabled"}>${l}${c ? `（${c} 题）` : "（暂无题）"}</option>`;
+      }).join("") + `</optgroup>`;
+    });
+    if (ef.grade && !groups.some((g) => g.items.some(([v]) => v === ef.grade)))
+      html += `<option value="${esc(ef.grade)}">${esc(gradeLabel(ef.grade) || ef.grade)}</option>`;
+    setSelectHtml($("efGrade"), html, ef.grade);
+  }
+  $("efGradeLabel").textContent = ["parent", "teacher"].includes((obProfileData?.profile || {}).stage) && isK12
+    ? (obProfileData.profile.stage === "parent" ? "孩子年级" : "所教年级") : "年级";
+  const subs = Object.entries(f.subjects || {}).filter(([k]) => !ef.stage || k.startsWith(ef.stage + "/"));
+  let shtml = `<option value="">全部科目（混合卷）</option>`;
+  if (ef.stage) shtml += subs.map(([k, v]) => {
+    const su = k.split("/").slice(1).join("/");
+    return `<option value="${esc(su)}">${esc(su)}（${v} 题）</option>`;
+  }).join("");
+  else {
+    const by = {};
+    subs.forEach(([k, v]) => { const [st, ...rest] = k.split("/"); (by[st] = by[st] || []).push([rest.join("/"), v]); });
+    Object.entries(by).forEach(([st, arr]) => { shtml += `<optgroup label="${esc(st)}">` + arr.map(([su, v]) => `<option value="${esc(st + "/" + su)}">${esc(su)}（${v} 题）</option>`).join("") + `</optgroup>`; });
+  }
+  setSelectHtml($("efSubject"), shtml, ef.subject);
+  $("efDiff").value = String(ef.difficulty || 0);
+  $("efHint").textContent = `本次范围：${[ef.stage, ef.grade ? gradeLabel(ef.grade) : "", ef.subject || "混合科目", ef.difficulty ? ["", "基础", "提高", "冲刺"][ef.difficulty] : ""].filter(Boolean).join(" · ") || "全部题库"}`;
+  updateEfMeta();
+}
+function updateEfMeta() {
+  const count = parseInt($("examCount")?.value, 10) || 20;
+  const total = Number(efFacets?.total) || 0;
+  const dur = Math.max(3, Math.round(count * 1.2));
+  if ($("efDuration")) $("efDuration").textContent = `约 ${dur} 分钟 · 共 ${count} 题`;
+  if ($("efHint") && efFacets) {
+    const scope = [ef.stage, ef.grade ? gradeLabel(ef.grade) : "", ef.subject || "混合科目", ef.difficulty ? ["", "基础", "提高", "冲刺"][ef.difficulty] : ""].filter(Boolean).join(" · ") || "全部题库";
+    $("efHint").textContent = `本次范围：${scope}，当前有 ${total} 题可选；交卷后会自动把错题收进错题本。`;
+  }
+  if ($("btnExamStart")) $("btnExamStart").disabled = total <= 0;
+}
 
 async function startExam() {
   const count = parseInt($("examCount").value) || 20;
-  const f = filters();
-  const qs = new URLSearchParams();
-  Object.entries(f).forEach(([k, v]) => { if (v && v !== "0") qs.set(k, v); });
+  const qs = new URLSearchParams(efParams());
   qs.set("count", count);
   const d = await api("/api/questions?" + qs.toString());
-  if (!d.questions || !d.questions.length) { toast("没有可用题目"); return; }
+  if (!d.questions || !d.questions.length) { toast("当前范围内没有可用题目，请放宽年级或科目"); return; }
   exam = {
     list: d.questions, answers: {}, idx: 0,
     deadline: Date.now() + Math.max(3, Math.round(d.questions.length * 1.2)) * 60000,
     submitted: false,
   };
+  if ($("examSetup")) $("examSetup").hidden = true;
   renderExam();
+  setTimeout(() => { $("examArea")?.scrollIntoView({ behavior: "smooth", block: "start" }); }, 60);
   exam.timer = setInterval(renderExamClock, 1000);
 }
 
@@ -1622,6 +2328,7 @@ function renderExam() {
       <div class="row">
         <span class="tag">${exam.idx + 1} / ${exam.list.length}</span>
         <span class="sp"></span>
+        <button class="btn xs ghost" type="button" onclick="resetExamSetup()">⚙️ 改范围</button>
         <span class="note">剩余 <b class="mono" id="examClock">--:--</b></span>
       </div>
       <div class="q-text">${esc(q.question)}</div>
@@ -1644,6 +2351,14 @@ function renderExam() {
   renderExamClock();
 }
 window.examJump = (i) => { if (exam && i >= 0 && i < exam.list.length) { exam.idx = i; renderExam(); } };
+window.resetExamSetup = () => {
+  if (exam && exam.timer) clearInterval(exam.timer);
+  exam = null;
+  if ($("examSetup")) $("examSetup").hidden = false;
+  if ($("examArea")) $("examArea").innerHTML = "";
+  refreshEfFacets();
+  setTimeout(() => $("examSetup")?.scrollIntoView({ behavior: "smooth", block: "start" }), 40);
+};
 
 async function submitExam(auto) {
   if (!exam || exam.submitted) return;
@@ -1686,6 +2401,7 @@ async function submitExam(auto) {
         <div class="stat"><div class="n warn">${blank}</div><div class="l">未作答</div></div>
       </div>
       <p class="mt8">正确率 ${Math.round(right / exam.list.length * 100)}%，错题已自动进错题本与复习队列。</p>
+      <div class="row mt8"><button class="btn sm sec" type="button" onclick="resetExamSetup()">🔄 再考一套（重新选范围）</button></div>
     </div>
     <div class="card"><h3>逐题解析</h3>${detail}</div>`;
   toast("成绩已记录");
@@ -1693,15 +2409,14 @@ async function submitExam(auto) {
 
 async function offlineExamPack() {
   toast("正在组卷…");
-  const f = filters();
-  const qs = new URLSearchParams();
-  Object.entries(f).forEach(([k, v]) => { if (v && v !== "0") qs.set(k, v); });
+  const f = efParams();
+  const qs = new URLSearchParams(f);
   qs.set("count", "30");
   const d = await api("/api/questions?" + qs.toString());
-  if (!d.questions || !d.questions.length) { toast("没有可用题目"); return; }
+  if (!d.questions || !d.questions.length) { toast("当前范围内没有可用题目"); return; }
   const g = await api("/api/generate-tool", POST({
-    title: (f.subject || f.stage || "综合") + " 练习卷",
-    subject: f.subject || f.stage || "综合",
+    title: [ef.grade ? gradeLabel(ef.grade) : ef.stage, ef.subject].filter(Boolean).join("") + " 练习卷" || "综合练习卷",
+    subject: ef.subject || ef.stage || "综合",
     questions: d.questions,
   }));
   if (g.error) { toast(g.error); return; }
@@ -2168,7 +2883,7 @@ async function clearMyBank() {
 }
 function about() {
   openSheet(`<h3>ℹ️ 关于 ExamBoost</h3>
-    <p class="note">综合备考学习引擎 v4.0.3 · MIT 开源</p>
+    <p class="note">综合备考学习引擎 v4.1.0 · MIT 开源</p>
     <div class="mt8">
       <div class="kv"><span>形态</span><b>独立软件 + Skill + dsh-go 原生插件</b></div>
       <div class="kv"><span>数据</span><b>按主站账号隔离，持久化到 Supabase</b></div>
@@ -2525,12 +3240,6 @@ function bind() {
   $("qSearchInput").addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); searchQuestionBank(); } });
   $("btnMkRefresh").onclick = () => loadMistakes();
   $("btnMkExport").onclick = exportMistakes;
-  $("btnPick1").onclick = () => drawQuestions(1);
-  $("btnPick5").onclick = () => drawQuestions(5);
-  $("btnPick10").onclick = () => drawQuestions(10);
-  $("btnWeak").onclick = () => drawQuestions(10, { mode: "weak" });
-  $("btnMistakeMode").onclick = () => drawQuestions(20, { mode: "mistakes" });
-  $("btnPoolRefresh").onclick = async () => { await loadPracticeInit(); toast("统计已刷新"); };
   $("btnExamStart").onclick = startExam;
   $("btnExamOffline").onclick = offlineExamPack;
   $("btnPlanGen").onclick = genPlan;

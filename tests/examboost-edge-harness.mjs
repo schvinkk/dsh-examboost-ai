@@ -195,7 +195,7 @@ function check(name, condition, detail = "") {
 {
   const health = await call("GET", "/api/health", { token: null, origin: null });
   const data = await readJson(health);
-  check("health 200 + version 4.0.3", health.status === 200 && data.ok === true && data.version === "4.0.3" && data.backend === "supabase", JSON.stringify(data));
+  check("health 200 + version 4.1.0", health.status === 200 && data.ok === true && data.version === "4.1.0" && data.backend === "supabase", JSON.stringify(data));
   const badOrigin = await call("GET", "/api/config", { origin: "https://evil.example" });
   check("disallowed origin 403", badOrigin.status === 403);
   const noAuth = await call("GET", "/api/stats", { token: null });
@@ -203,9 +203,9 @@ function check(name, condition, detail = "") {
   const badKey = await call("GET", "/api/stats", { token: "wrong-key" });
   check("protected route rejects wrong key", badKey.status === 401);
   const cfg = await readJson(await call("GET", "/api/config"));
-  check("config version 4.0.3", cfg.version === "4.0.3" && cfg.backend === "supabase" && cfg.k12 === true, JSON.stringify(cfg));
+  check("config version 4.1.0", cfg.version === "4.1.0" && cfg.backend === "supabase" && cfg.k12 === true, JSON.stringify(cfg));
   const status = await readJson(await call("GET", "/api/status"));
-  check("status initialized with bank", status.initialized === true && status.version === "4.0.3" && status.total_questions > 20 && status.builtin_questions === status.total_questions, JSON.stringify(status));
+  check("status initialized with bank", status.initialized === true && status.version === "4.1.0" && status.total_questions > 20 && status.builtin_questions === status.total_questions, JSON.stringify(status));
   const bankStats = await readJson(await call("GET", "/api/bank/stats"));
   check("bank stats", bankStats.builtin > 20 && bankStats.user === 0 && bankStats.total === bankStats.builtin, JSON.stringify(bankStats));
 }
@@ -218,6 +218,10 @@ let sampleQuestion = null;
   const stage = Object.keys(facets.stages)[0];
   const filtered = await readJson(await call("GET", "/api/facets?stage=" + encodeURIComponent(stage)));
   check("facets stage filter", filtered.total > 0 && filtered.total <= facets.total && Object.keys(filtered.stages).length <= 1, JSON.stringify({ total: filtered.total, stage }));
+  const facetsV2 = await readJson(await call("GET", "/api/facets/v2?stage=" + encodeURIComponent("小学") + "&grade=3&subject=" + encodeURIComponent("英语")));
+  check("facets v2 grade/chapter cascade", facetsV2.total > 0 && facetsV2.grades && facetsV2.chapters && typeof facetsV2._knowledge_total === "number", JSON.stringify({ total: facetsV2.total, chapters: Object.keys(facetsV2.chapters || {}).slice(0, 2) }));
+  const gradeQuestions = await readJson(await call("GET", "/api/questions?stage=" + encodeURIComponent("小学") + "&grade=3&subject=" + encodeURIComponent("英语") + "&count=5"));
+  check("questions grade filter includes K12 pool", gradeQuestions.questions?.length > 0 && gradeQuestions.questions.every((q) => Number(q.grade) === 3), JSON.stringify({ len: gradeQuestions.questions?.length, grades: gradeQuestions.questions?.map((q) => q.grade) }));
   const questions = await readJson(await call("GET", "/api/questions?count=3"));
   check("questions random", Array.isArray(questions.questions) && questions.questions.length === 3 && questions.matched > 20, JSON.stringify({ len: questions.questions?.length, matched: questions.matched }));
   const samplePool = await readJson(await call("GET", "/api/questions?count=20"));

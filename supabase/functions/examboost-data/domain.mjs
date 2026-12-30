@@ -238,7 +238,7 @@ export const EXAM_GOALS = {
 
 export function emptyProfile() {
   return {
-    stage: "", goal: "", major: "", has_material: null, target_date: "",
+    stage: "", goal: "", grade: "", major: "", has_material: null, target_date: "",
     daily_minutes: 30, onboarded: false, updated: "",
   };
 }
@@ -246,7 +246,7 @@ export function emptyProfile() {
 export function normalizeProfile(raw = {}, now = new Date()) {
   const profile = emptyProfile();
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return profile;
-  for (const key of ["stage", "goal", "major", "has_material", "target_date", "daily_minutes"]) {
+  for (const key of ["stage", "goal", "grade", "major", "has_material", "target_date", "daily_minutes"]) {
     if (Object.prototype.hasOwnProperty.call(raw, key)) profile[key] = raw[key];
   }
   const known = new Set(STAGES.map((stage) => stage.id));
@@ -255,6 +255,12 @@ export function normalizeProfile(raw = {}, now = new Date()) {
     profile.stage = "custom";
   }
   profile.goal = String(profile.goal || "").trim().slice(0, 80);
+  const rawGrade = String(profile.grade || "").trim();
+  profile.grade = "";
+  if (/^\d{1,2}(-\d{1,2})?$/.test(rawGrade)) {
+    const nums = rawGrade.split("-").map((n) => Number.parseInt(n, 10));
+    if (nums.every((n) => n >= 1 && n <= 16) && (nums.length === 1 || nums[0] <= nums[1])) profile.grade = rawGrade;
+  }
   const material = profile.has_material;
   profile.has_material = [true, "true", "yes", 1, "1"].includes(material)
     ? true
@@ -272,11 +278,21 @@ export function normalizeProfile(raw = {}, now = new Date()) {
   return profile;
 }
 
+const GRADE_TEXT = { "1": "一年级", "2": "二年级", "3": "三年级", "4": "四年级", "5": "五年级",
+  "6": "六年级", "7": "初一", "8": "初二", "9": "初三", "10": "高一", "11": "高二",
+  "12": "高三", "13-16": "高中进阶（选修）" };
+
 export function profileGreeting(profile = {}) {
   if (!profile.onboarded) return "先花 30 秒告诉我你的情况，我再给你合适的学习方法。";
-  const stage = profile.stage === "custom" && profile.custom_stage
+  let stage = profile.stage === "custom" && profile.custom_stage
     ? profile.custom_stage
     : (STAGES.find((item) => item.id === profile.stage)?.label || "学习者");
+  const grade = GRADE_TEXT[String(profile.grade || "")] || "";
+  if (grade) {
+    if (profile.stage === "parent") stage = `家长（孩子${grade}）`;
+    else if (profile.stage === "teacher") stage = `教师（教${grade}）`;
+    else stage = `${grade} · ${stage}`;
+  }
   const goal = profile.goal || "自由学习";
   const parts = [`${stage} · 目标「${goal}」`];
   if (profile.major) parts.push(`专业/方向：${profile.major}`);
@@ -410,6 +426,8 @@ export function normalizeQuestion(raw, fallbackTag = "q") {
   return {
     id: String(raw.id || `${fallbackTag}_${stableTextHash(question)}`),
     stage, subject, type,
+    grade: Number.parseInt(raw.grade || 0, 10) || 0,
+    chapter: String(raw.chapter || "").trim(),
     knowledge: String(raw.knowledge || "").trim(),
     question, options,
     answer: singleChoice ? upper : rawAnswer,
@@ -423,10 +441,24 @@ export function normalizeQuestion(raw, fallbackTag = "q") {
   };
 }
 
+export function gradeMatches(rawGrade, spec) {
+  const grade = Number.parseInt(rawGrade || 0, 10) || 0;
+  if (!grade) return false;
+  const text = String(spec || "").trim();
+  if (!text) return true;
+  if (text.includes("-")) {
+    const [lo, hi] = text.split("-", 2).map((n) => Number.parseInt(n, 10));
+    return Number.isFinite(lo) && Number.isFinite(hi) && grade >= lo && grade <= hi;
+  }
+  return grade === Number.parseInt(text, 10);
+}
+
 export function queryQuestions(builtin = [], user = [], filters = {}) {
   let items = filters.source_filter === "builtin" ? [...builtin]
     : filters.source_filter === "user" ? [...user] : [...builtin, ...user];
   if (filters.stage) items = items.filter((q) => q.stage === filters.stage);
+  if (filters.grade) items = items.filter((q) => gradeMatches(q.grade, filters.grade));
+  if (filters.chapter) items = items.filter((q) => String(q.chapter || "") === filters.chapter || String(q.chapter || "").includes(filters.chapter));
   if (filters.subject) items = items.filter((q) => q.subject === filters.subject);
   if (filters.qtype) items = items.filter((q) => q.type === filters.qtype);
   if (filters.knowledge) items = items.filter((q) => String(q.knowledge || "").includes(filters.knowledge));
@@ -455,6 +487,52 @@ export function questionFacets(items = [], filters = {}) {
     out.types[q.type] = (out.types[q.type] || 0) + 1;
     if (q.knowledge) out.knowledge[q.knowledge] = (out.knowledge[q.knowledge] || 0) + 1;
   }
+  return out;
+}
+
+export function questionFacetsV2(items = [], filters = {}) {
+  const sortEntries = (obj) => Object.fromEntries(Object.entries(obj).sort((a, b) => (b[1] - a[1]) || String(a[0]).localeCompare(String(b[0]))));
+  const aggregate = (list, keyFn) => {
+    const out = {};
+    for (const item of list) {
+      const key = keyFn(item);
+      if (key === undefined || key === null || key === "") continue;
+      out[key] = (out[key] || 0) + 1;
+    }
+    return out;
+  };
+  const stage = String(filters.stage || "");
+  const subject = String(filters.subject || "");
+  const grade = String(filters.grade || "");
+  const chapter = String(filters.chapter || "");
+  const qtype = String(filters.qtype || "");
+  const difficulty = Number(filters.difficulty || 0) || 0;
+  const keyword = String(filters.keyword || "").trim();
+  const knowledge = String(filters.knowledge || "");
+  const out = { stages: {}, subjects: {}, grades: {}, chapters: {}, knowledge: {}, types: {}, difficulties: {}, total: 0, total_bank: items.length };
+  out.stages = sortEntries(aggregate(items, (q) => q.stage || ""));
+  const stageItems = items.filter((q) => !stage || q.stage === stage);
+  const subjScope = stageItems.filter((q) => !grade || gradeMatches(q.grade, grade));
+  out.subjects = sortEntries(aggregate(subjScope, (q) => `${q.stage || ""}/${q.subject || ""}`));
+  out.grades = sortEntries(aggregate(stageItems, (q) => String(q.grade || "")));
+  let base = stageItems.filter((q) => !subject || q.subject === subject);
+  if (grade) base = base.filter((q) => gradeMatches(q.grade, grade));
+  out.chapters = sortEntries(aggregate(base, (q) => q.chapter || ""));
+  const kpItems = base.filter((q) => !chapter || q.chapter === chapter || String(q.chapter || "").includes(chapter));
+  const kpAll = sortEntries(aggregate(kpItems, (q) => q.knowledge || ""));
+  out.knowledge = Object.fromEntries(Object.entries(kpAll).slice(0, 240));
+  out._knowledge_total = Object.keys(kpAll).length;
+  out.types = sortEntries(aggregate(kpItems, (q) => q.type || ""));
+  const typed = kpItems.filter((q) => !qtype || q.type === qtype);
+  out.difficulties = sortEntries(aggregate(typed, (q) => String(q.difficulty || 0)));
+  let final = typed;
+  if (knowledge) final = final.filter((q) => String(q.knowledge || "").includes(knowledge));
+  if (difficulty) final = final.filter((q) => Number(q.difficulty || 0) === difficulty);
+  if (keyword) {
+    final = final.filter((q) => String(q.question || "").includes(keyword) ||
+      String(q.knowledge || "").includes(keyword) || String(q.explanation || "").includes(keyword));
+  }
+  out.total = final.length;
   return out;
 }
 
@@ -802,6 +880,7 @@ export function k12ConvertQuestion(code, raw, topicsById) {
     source: "cn-math-taxonomy (CC BY-NC 4.0)",
     topicId: raw.topicId || "",
     grade,
+    chapter: topic.chapter || "",
     k12_subject: code,
   };
 }

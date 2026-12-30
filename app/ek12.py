@@ -138,6 +138,7 @@ class K12Bank:
             "source": "cn-math-taxonomy (CC BY-NC 4.0)",
             "topicId": q.get("topicId", ""),
             "grade": grade,
+            "chapter": t.get("chapter", ""),
             "k12_subject": code,
         }
 

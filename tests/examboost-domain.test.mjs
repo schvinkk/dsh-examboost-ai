@@ -48,6 +48,8 @@ import {
   normalizeQuestion,
   queryQuestions,
   questionFacets,
+  questionFacetsV2,
+  gradeMatches,
   gradeAnswer,
   profileGreeting,
   STAGES,
@@ -460,4 +462,55 @@ test("updateMistake edits reason/note/status without touching other records", ()
   assert.equal(done.mistakes.find((x) => x.id === "m2").reason, "粗心");
   assert.ok(updateMistake(list, {}).error);
   assert.ok(updateMistake(list, { id: "nope", note: "x" }).error);
+});
+
+
+test("gradeMatches supports single grade and 13-16 range", () => {
+  assert.equal(gradeMatches(3, "3"), true);
+  assert.equal(gradeMatches(4, "3"), false);
+  assert.equal(gradeMatches(14, "13-16"), true);
+  assert.equal(gradeMatches(12, "13-16"), false);
+  assert.equal(gradeMatches(0, "3"), false);
+  assert.equal(gradeMatches(7, ""), true);
+});
+
+test("normalizeQuestion keeps grade and chapter and queryQuestions filters them", () => {
+  const a = normalizeQuestion({ question: "分数题", stage: "小学", grade: 3, chapter: "分数的初步认识", subject: "数学", options: ["A. 1", "B. 2"], answer: "A" });
+  const b = normalizeQuestion({ question: "小数题", stage: "小学", grade: 4, chapter: "小数的意义", subject: "数学", options: ["A. 1", "B. 2"], answer: "B" });
+  const c = normalizeQuestion({ question: "选修题", stage: "高中", grade: 14, chapter: "选修进阶", subject: "数学", options: ["A. 1", "B. 2"], answer: "A" });
+  assert.equal(a.grade, 3);
+  assert.equal(a.chapter, "分数的初步认识");
+  assert.deepEqual(queryQuestions([a, b, c], [], { stage: "小学", grade: "3" }).map((q) => q.id), [a.id]);
+  assert.deepEqual(queryQuestions([a, b, c], [], { grade: "13-16" }).map((q) => q.id), [c.id]);
+  assert.deepEqual(queryQuestions([a, b, c], [], { stage: "小学", chapter: "小数的意义" }).map((q) => q.id), [b.id]);
+});
+
+test("questionFacetsV2 cascades grade/chapter/type/difficulty and narrows total", () => {
+  const mk = (id, stage, subject, grade, chapter, type, difficulty, knowledge) => ({
+    id, stage, subject, grade, chapter, type, difficulty, knowledge, question: id, options: [], answer: "",
+  });
+  const items = [
+    mk("a", "小学", "数学", 3, "分数", "选择题", 1, "二分之一"),
+    mk("b", "小学", "数学", 3, "分数", "判断题", 2, "同分母加减"),
+    mk("c", "小学", "数学", 4, "小数", "选择题", 1, "小数读法"),
+  ];
+  const f = questionFacetsV2(items, { stage: "小学", grade: "3", subject: "数学" });
+  assert.equal(f.total, 2);
+  assert.deepEqual(f.chapters, { "分数": 2 });
+  assert.deepEqual(f.types, { "选择题": 1, "判断题": 1 });
+  assert.deepEqual(f.difficulties, { "1": 1, "2": 1 });
+  assert.equal(f.grades["4"], 1);
+  const narrow = questionFacetsV2(items, { stage: "小学", grade: "3", subject: "数学", chapter: "分数", qtype: "选择题" });
+  assert.equal(narrow.total, 1);
+  assert.deepEqual(narrow.difficulties, { "1": 1 });
+});
+
+test("k12ConvertQuestion keeps chapter and profile grade round-trips", () => {
+  const topics = new Map([["t1", { id: "t1", name: "分数的意义", grade: 3, chapter: "分数的初步认识" }]]);
+  const q = k12ConvertQuestion("math", { id: "q1", topicId: "t1", prompt: "1/2 表示什么？", choices: [{ key: "A", text: "一半" }, { key: "B", text: "两倍" }], answer: "A", difficulty: "easy" }, topics);
+  assert.equal(q.grade, 3);
+  assert.equal(q.chapter, "分数的初步认识");
+  const p = normalizeProfile({ stage: "parent", goal: "辅导作业", grade: "3", onboarded: true });
+  assert.equal(p.grade, "3");
+  assert.ok(profileGreeting(p).includes("孩子三年级"));
 });

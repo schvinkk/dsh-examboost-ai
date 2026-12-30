@@ -36,7 +36,7 @@ import fsrs
 
 APP_DIR = Path(__file__).resolve().parent
 DATA_DIR = APP_DIR / "data"
-VERSION = "4.0.3"
+VERSION = "4.1.0"
 K12_VERSION = "v2026.12.11 (cn-math-taxonomy)"
 DEFAULT_PORT = 3000
 
@@ -661,7 +661,21 @@ class Handler(SimpleHTTPRequestHandler):
             elif p == "/api/status":
                 self.handle_status()
             elif p == "/api/facets":
+                # 旧版接口保持兼容：仅学段/科目
                 self.send_json(BANK.facets(stage=q.get("stage", ""), subject=q.get("subject", "")))
+            elif p == "/api/facets/v2":
+                # 分步选题器：学段 → 年级 → 科目 → 章节 → 知识点 → 题型 → 难度 级联统计
+                self.send_json(BANK.facets_v2(
+                    stage=q.get("stage", ""),
+                    subject=q.get("subject", ""),
+                    grade=q.get("grade", ""),
+                    chapter=q.get("chapter", ""),
+                    qtype=q.get("type", ""),
+                    difficulty=_int(q.get("difficulty"), 0, 0, 3),
+                    keyword=q.get("keyword", ""),
+                    knowledge=q.get("knowledge", ""),
+                    source_filter=q.get("source", "")
+                    if q.get("source", "") in ("user", "builtin") else ""))
             elif p == "/api/questions":
                 self.handle_questions(q)
             elif p == "/api/question":
@@ -809,12 +823,20 @@ class Handler(SimpleHTTPRequestHandler):
             elif p == "/api/report":
                 self.handle_report(q)
             elif p == "/api/paper/blueprint":
-                # 按当前学段/科目池的真实题型分布，给出一份可直接用的组卷蓝图
+                # 按当前学段/年级/科目池的真实题型分布，给出一份可直接用的组卷蓝图
                 stage = q.get("stage", "")
                 subject = q.get("subject", "")
-                pool = BANK.query(stage=stage, subject=subject) if (stage or subject) else BANK.all_questions()
+                grade = q.get("grade", "")
+                chapter = q.get("chapter", "")
+                difficulty = _int(q.get("difficulty"), 0, 0, 3)
+                if stage or subject or grade or chapter or difficulty:
+                    pool = BANK.query(stage=stage, subject=subject, grade=grade,
+                                      chapter=chapter, difficulty=difficulty)
+                else:
+                    pool = BANK.all_questions()
                 self.send_json({"blueprint": epaper.suggest_blueprint(pool),
-                                "pool_size": len(pool), "stage": stage, "subject": subject})
+                                "pool_size": len(pool), "stage": stage, "subject": subject,
+                                "grade": grade, "chapter": chapter})
             elif p == "/api/papers":
                 papers = STORE.load(edata.F_PAPERS, [])
                 self.send_json({"papers": [epaper.paper_brief(x) for x in papers][::-1],
@@ -982,6 +1004,8 @@ class Handler(SimpleHTTPRequestHandler):
         count = _int(q.get("count"), 1, 1, 200)
         filters = {
             "stage": q.get("stage", ""),
+            "grade": q.get("grade", ""),
+            "chapter": q.get("chapter", ""),
             "subject": q.get("subject", ""),
             "qtype": q.get("type", ""),
             "knowledge": q.get("knowledge", ""),
@@ -1364,8 +1388,10 @@ class Handler(SimpleHTTPRequestHandler):
         subject = str(body.get("subject") or "综合").strip()
         title = str(body.get("title") or f"{subject}模拟卷").strip()
         qtype = str(body.get("type") or "单选题").strip()
+        grade_label = str(body.get("grade_label") or "").strip()
+        level = f"面向{grade_label}学生，" if grade_label else ""
         prompt = (
-            f"你是出题老师。根据以下学习资料，生成 {count} 道「{subject}」{qtype}。"
+            f"你是出题老师。根据以下学习资料，生成 {count} 道「{subject}」{qtype}，{level}由易到难。"
             "要求：题干完整自洽，不依赖外部图表；每题 4 个选项，分别以 \"A. \" \"B. \" \"C. \" \"D. \" 开头；"
             "答案唯一且正确，解析要写清推导。"
             "严格输出 JSON 数组，每个元素含 question/options(字符串数组)/answer(单个字母)/"
@@ -1427,13 +1453,15 @@ class Handler(SimpleHTTPRequestHandler):
         title = str(body.get("title") or "AI 生成试卷").strip()
         subject = str(body.get("subject") or "综合").strip()
         stage = str(body.get("stage") or "通用").strip()
+        grade_label = str(body.get("grade_label") or body.get("grade") or "").strip()
         duration = _int(body.get("duration"), 90, 20, 300)
         blueprint = epaper.normalize_blueprint(body.get("blueprint"), stage)
         knowledge = str(body.get("knowledge") or "").strip()
         difficulty = str(body.get("difficulty") or "中").strip()
+        prompt_stage = f"{stage}{grade_label}" if grade_label else stage
         prompt_parts = []
         for sec in blueprint:
-            prompt_parts.append(epaper.ai_section_prompt(sec, subject, stage,
+            prompt_parts.append(epaper.ai_section_prompt(sec, subject, prompt_stage,
                                                          knowledge, difficulty))
         prompt = "\n\n".join(prompt_parts)
         prompt += "\n\n全部输出为一个 JSON 对象，形如 {\"sections\":[{\"section\":...,\"type\":...,\"questions\":[...]}]}。不要代码块标记。"
@@ -1464,6 +1492,7 @@ class Handler(SimpleHTTPRequestHandler):
             self.send_json({"error": "AI 未产出可用试卷，请重试", "raw": raw[:1500]}, 502)
             return
         meta = {"title": title, "subject": subject, "stage": stage,
+                "grade": grade_label,
                 "duration": duration, "created": edata.now_iso(),
                 "source": "AI 生成 ⚠️", "show_source": True,
                 "include_answers": bool(body.get("include_answers", True)),
@@ -1481,9 +1510,10 @@ class Handler(SimpleHTTPRequestHandler):
         title = str(body.get("title") or "题库抽取试卷").strip()
         subject = str(body.get("subject") or "").strip()
         stage = str(body.get("stage") or "").strip()
-        grade = int(body.get("grade") or 0)
+        grade_spec = str(body.get("grade") or "").strip()
         seed = body.get("seed") or None
         blueprint = epaper.normalize_blueprint(body.get("blueprint"), stage or "通用")
+        chapter = str(body.get("chapter") or "").strip()
         knowledge = str(body.get("knowledge") or "").strip()
         difficulty = _int(body.get("difficulty"), 0, 0, 3)
         pool = BANK.all_questions()
@@ -1491,12 +1521,17 @@ class Handler(SimpleHTTPRequestHandler):
             pool = [q for q in pool if q["subject"] == subject]
         if stage:
             pool = [q for q in pool if q["stage"] == stage]
+        if grade_spec:
+            pool = [q for q in pool if eqbank.grade_matches(q.get("grade"), grade_spec)]
+        if chapter:
+            pool = [q for q in pool if chapter == q.get("chapter", "") or chapter in q.get("chapter", "")]
         if knowledge:
             pool = [q for q in pool if knowledge in q.get("knowledge", "")]
         if difficulty:
             pool = [q for q in pool if q.get("difficulty") == difficulty]
         sections, missing = epaper.assemble_from_bank(blueprint, pool, seed=seed)
         meta = {"title": title, "subject": subject or "混合科目", "stage": stage or "混合学段",
+                "grade": str(body.get("grade_label") or grade_spec or ""),
                 "duration": _int(body.get("duration"), 90, 20, 300),
                 "created": edata.now_iso(), "source": "题库抽取",
                 "show_source": True, "include_answers": True,
@@ -1977,7 +2012,27 @@ class Handler(SimpleHTTPRequestHandler):
         count = _int(body.get("count"), 5, 1, 20)
         subject = str(body.get("subject") or mat.get("exam") or "综合").strip()
         qtype = str(body.get("type") or "单选题").strip()
-        prompt = core.build_grounded_generate_prompt(mat, count, subject, qtype)
+        if qtype not in ("单选题", "判断题", "混合题型"):
+            qtype = "单选题"
+        stage = str(body.get("stage") or "").strip()
+        grade = str(body.get("grade") or "").strip()
+        grade_label = str(body.get("grade_label") or "").strip()
+        scope = str(body.get("scope") or "").strip()
+        difficulty = str(body.get("difficulty") or "").strip()
+        diff_map = {"1": 1, "2": 2, "3": 3, "基础": 1, "易": 1, "提高": 2, "中": 2, "中等": 2,
+                    "冲刺": 3, "难": 3, "较难": 3}
+        diff_val = diff_map.get(difficulty, 2)
+        diff_label = {1: "基础", 2: "提高", 3: "冲刺"}.get(diff_val, "提高")
+        prompt = core.build_grounded_generate_prompt(
+            mat, count, subject, qtype, grade=grade_label, difficulty=diff_label)
+        if scope:
+            prompt += f"\n考查范围/知识点：{scope}。只出这些范围内、资料能支撑的题。\n"
+        if grade and not stage:
+            try:
+                gnum = int(str(grade).split("-")[0])
+                stage = "小学" if gnum <= 6 else ("初中" if gnum <= 9 else "高中")
+            except (TypeError, ValueError):
+                stage = "通用"
         # 带溯源引用的题每题约 350-450 token（题干+选项+原文引用+段落号），
         # 旧预算 320+220*n 会把输出切在半路导致整批解析失败，这里给足。
         max_tok = min(8000, 600 + count * 480)
@@ -2023,8 +2078,17 @@ class Handler(SimpleHTTPRequestHandler):
             q["source_para"] = para[:20]
             q["source_material"] = mid
             q["id"] = q.get("id") or f"g_{abs(hash((mid, i, q['question']))) % 10**8}"
-            q.setdefault("subject", subject)
-            q.setdefault("stage", prof.get("goal") or subject)
+            q["subject"] = q.get("subject") or subject
+            q["stage"] = stage or "通用"
+            try:
+                q["grade"] = int(str(grade).split("-")[0]) if grade else 0
+            except (TypeError, ValueError):
+                q["grade"] = 0
+            q["chapter"] = scope[:80] if scope else ""
+            q["difficulty"] = diff_val
+            q["type"] = q.get("type") or ("判断题" if qtype == "判断题" else "单选题")
+            if not q.get("knowledge") and scope:
+                q["knowledge"] = scope[:40]
         added, skipped = BANK.add_user_questions(questions, "grounded")
         prov_count = {k: sum(1 for q in questions if q["provenance"] == k)
                       for k in ("material", "ai", "generated")}
