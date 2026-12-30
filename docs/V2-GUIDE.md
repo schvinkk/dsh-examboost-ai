@@ -9,11 +9,11 @@
 | 你的情况 | 用哪个 | 一句话 |
 |---|---|---|
 | 就想自己部署一个网页/软件，手机上或电脑上打开就用 | **独立软件（app/）** | 最完整，所有功能都在这 |
-| 用 dsh-go 手机 App，想直接在原生界面里抽题、看复习 | **dsh-go 插件** | 针对 dsh 深度优化，和网页共用数据 |
+| 用 DSH 客户端（DSH Go / KK Go 手机版等），想直接在原生界面里抽题、看复习 | **DSH 原生插件** | 针对 dsh 深度优化，和网页共用数据 |
 | 用 Claude Code / Cursor / Codex / 任何支持 Skill 的 AI 工具 | **Skill** | 把"备考教练"装进你现有的 AI 里 |
 | 要把 Skill 发给别人、或离线 Single-file 分发 | **dist/examboost-full.md** | 一个文件就是完整 Skill |
 
-**重要：独立软件和 dsh-go 插件、Skill 共用同一套"行为规范"**（首启画像、三级溯源、FSRS-5 复习）。独立软件和插件还共用同一份学习数据（`data/` 目录），不重复存。
+**重要：独立软件和 DSH 原生插件、Skill 共用同一套"行为规范"**（首启画像、三级溯源、FSRS-5 复习）。独立软件和插件还共用同一份学习数据（`data/` 目录），不重复存。
 
 ---
 
@@ -94,7 +94,7 @@ python3 server.py            # 或 Windows: python server.py
 
 ---
 
-## 四、dsh-go 插件（针对 dsh 深度优化）
+## 四、DSH 原生插件（针对 dsh 深度优化）
 
 ### 4.1 装哪
 
@@ -112,7 +112,7 @@ dsh plugin --profile web add /sdcard/AI空间/ExamBoost-AI/dsh-go-plugin
 
 ### 4.3 在哪用、能干什么
 
-装好后，在 dsh-go 原生界面里：
+装好后，在 DSH 原生界面里：
 - **输入框上方胶囊**：「抽一题」「讲这题」
 - **长按 AI 回复**：「记入错题本」
 - **底部状态条**：今日复习数 / 错题数 / 正确率
@@ -120,7 +120,7 @@ dsh plugin --profile web add /sdcard/AI空间/ExamBoost-AI/dsh-go-plugin
 
 插件**直接读独立软件的 `data/` 目录**，两边数据完全一致。所以要先部署独立软件并答过题，插件才有内容显示。
 
-dsh 专属优化：面板用的是 dsh-go 原生卡片/图表组件（不是网页嵌壳），响应快、跟系统主题走。
+dsh 专属优化：面板用的是 DSH 原生卡片/图表组件（不是网页嵌壳），响应快、跟系统主题走。
 
 ---
 
@@ -168,7 +168,7 @@ ExamBoost-AI/
 │   ├── data_bank/                ← 内置题库（考公160+其他160）
 │   ├── data/                     ← 你的学习数据（运行时生成，不上传）
 │   └── deploy.sh                 ← 一键部署脚本
-├── dsh-go-plugin/                ← dsh-go 原生插件（手机 App 用）
+├── dsh-go-plugin/                ← DSH 原生插件（dshGo 扩展点）（手机 App 用）
 │   ├── package.json              ← dshGo 清单（v2.0.0）
 │   └── lib/index.js              ← 插件逻辑
 ├── skills/examboost/             ← Skill 多文件版（通用 AI 工具）
