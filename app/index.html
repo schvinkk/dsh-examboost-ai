@@ -3,13 +3,13 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="theme-color" content="#4f46e5">
+<meta name="theme-color" content="#0f766e">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <link rel="manifest" href="/manifest.json">
 <link rel="apple-touch-icon" href="/static/icon.svg">
 <link rel="icon" href="/static/icon.svg">
-<link rel="stylesheet" href="/static/style.css">
+<link rel="stylesheet" href="/static/style.css?v=4.4.0">
 <title>ExamBoost AI · 综合备考</title>
 </head>
 <body>
@@ -58,11 +58,14 @@
 
 <header class="topbar">
   <div class="row">
-    <div>
-      <h1>📚 ExamBoost AI</h1>
-      <div class="sub" id="topSub">综合备考学习引擎</div>
+    <div class="brand">
+      <span class="brand-mark" aria-hidden="true">📖</span>
+      <div>
+        <h1>ExamBoost <small>学习引擎</small></h1>
+        <div class="sub" id="topSub">把每一次练习，变成看得见的进步</div>
+      </div>
     </div>
-    <div class="ai-chip" id="aiChip" onclick="go('me')">
+    <div class="ai-chip" id="aiChip" onclick="go('settings')">
       <span class="dot"></span><span id="aiChipText">检测中</span>
     </div>
   </div>
@@ -77,12 +80,14 @@
         <div style="flex:1">
           <h3 id="heroTitle">开始你的备考</h3>
           <p class="note" id="heroGreeting">先花 30 秒告诉我你的情况。</p>
+          <div class="hero-meta" id="heroMeta"></div>
         </div>
         <button class="btn xs ghost" id="btnEditProfile">修改</button>
       </div>
     </div>
     <!-- 两大亮点：显眼常驻 -->
     <div id="homeDaily"></div>
+    <div id="homeToday"></div>
     <div class="hl-grid">
       <button class="hl-card" id="hlFind">
         <span class="hl-ic">🌐</span>
@@ -121,7 +126,7 @@
     <div class="card tight pw-card" id="practiceFilter">
       <div class="pw-head">
         <div>
-          <span class="pw-eyebrow">SMART PRACTICE</span>
+          <span class="pw-eyebrow">智能选题</span>
           <h3>🎯 4 步选好要练的题</h3>
         </div>
         <button class="btn xs ghost" id="pfReset" type="button">重置</button>
@@ -222,12 +227,13 @@
 
   <!-- ============ 模考 ============ -->
   <section class="view" id="v-exam">
-    <div class="card" id="examSetup">
+    <div class="card pw-card" id="examSetup">
       <div class="pw-head">
-        <div><span class="pw-eyebrow">MOCK EXAM</span><h3>📝 模拟考试</h3></div>
-        <span class="tag plain">整卷计时 · 交卷判分</span>
+        <div><span class="pw-eyebrow">限时模拟</span><h3>📝 全真模考</h3></div>
+        <span class="tag sun">整卷计时 · 智能阅卷</span>
       </div>
-      <p class="note">先选学段、年级和科目，系统会从对应题库组一套卷；交卷后统一判分、生成解析和成绩报告。</p>
+      <p class="note">选好学段、年级和科目，从对应题库智能组卷。考试中可标记疑难题、暂停、自动保存草稿；交卷后生成得分、用时、知识点正确率和模考趋势。</p>
+      <div id="examDraftBox"></div>
       <div class="grid c2">
         <div><label>学段 / 考试</label><select id="efStage"><option value="">全部学段 / 考试</option></select></div>
         <div id="efGradeWrap"><label id="efGradeLabel">年级</label><select id="efGrade"><option value="">全部年级</option></select></div>
@@ -235,31 +241,52 @@
         <div><label>难度</label><select id="efDiff"><option value="0">全部难度</option><option value="1">★ 基础</option><option value="2">★★ 提高</option><option value="3">★★★ 冲刺</option></select></div>
       </div>
       <div class="pw-help" id="efHint">正在读取可考范围…</div>
-      <div class="grid c2">
+      <div class="grid c3">
         <div><label>题量</label><select id="examCount"><option>10</option><option selected>20</option><option>30</option><option>50</option></select></div>
-        <div><label>预计时长</label><div class="pw-readonly" id="efDuration">约 24 分钟</div></div>
+        <div><label>考试时长</label><select id="examDur">
+          <option value="0">自动（约 1.2 分钟/题）</option>
+          <option value="15">15 分钟</option><option value="30">30 分钟</option>
+          <option value="45">45 分钟</option><option value="60">60 分钟</option>
+          <option value="90">90 分钟</option><option value="120">120 分钟</option>
+        </select></div>
+        <div><label>预计用时</label><div class="pw-readonly" id="efDuration">约 24 分钟</div></div>
       </div>
       <div class="row">
-        <button class="btn" id="btnExamStart">开始模考</button>
-        <button class="btn ghost" id="btnExamOffline">生成离线试卷包</button>
+        <button class="btn lg" id="btnExamStart">开始模考</button>
+        <button class="btn ghost" id="btnExamOffline">⬇️ 导出练习卷（Word）</button>
       </div>
-      <p class="note mt8">「离线试卷包」会下载一个单 HTML 文件，双击即可刷题，进度存在浏览器里，可以发给同学一起用。</p>
+      <p class="note mt8">离线试卷包会下载一个单 HTML 文件，双击即可刷题，进度保存在浏览器里，可发给同学一起用。</p>
     </div>
+    <div id="examHistory"></div>
     <div id="examArea"></div>
   </section>
 
   <!-- ============ 错题本 ============ -->
   <section class="view" id="v-mistakes">
+    <div id="mkSummary"></div>
     <div class="card tight">
-      <div class="row">
-        <div class="seg" id="mkFilter" style="display:flex;gap:7px;flex-wrap:wrap">
-          <button class="btn xs" data-f="">全部</button>
-          <button class="btn xs sec" data-f="待复习">未消灭</button>
-          <button class="btn xs sec" data-f="已消灭">已消灭</button>
-        </div>
+      <div class="row gap6" id="mkFilter">
+        <button class="btn xs" data-f="">全部</button>
+        <button class="btn xs sec" data-f="待复习">待复习</button>
+        <button class="btn xs sec" data-f="已消灭">已消灭</button>
         <span class="sp"></span>
-        <button class="btn xs ghost" id="btnMkExport">导出错题本</button>
         <button class="btn xs ghost" id="btnMkRefresh">刷新</button>
+      </div>
+      <div class="mk-tools mt8">
+        <select id="mkSubject" aria-label="按科目筛选"><option value="">全部科目</option></select>
+        <select id="mkReason" aria-label="按错因筛选"><option value="">全部错因</option></select>
+        <select id="mkSort" aria-label="排序方式">
+          <option value="recent">最近出错优先</option>
+          <option value="count">错误次数优先</option>
+          <option value="subject">按科目分组</option>
+        </select>
+        <input id="mkKeyword" placeholder="搜索题目 / 知识点" aria-label="搜索错题">
+      </div>
+      <div class="row mt8">
+        <button class="btn sm" id="btnMkRedoAll">🔁 重做全部待复习</button>
+        <button class="btn sm sec" id="btnMkExport">导出错题本</button>
+        <button class="btn sm sec" id="btnMkWord">⬇️ Word 错题册</button>
+        <button class="btn sm ghost" id="btnMkPrint">打印错题卷</button>
       </div>
     </div>
     <div id="mistakeList"></div>
@@ -280,6 +307,7 @@
 
   <!-- ============ 计划 ============ -->
   <section class="view" id="v-plan">
+    <div id="planToday"></div>
     <div class="card">
       <h3>📅 生成学习计划</h3>
       <label>考试日期</label>
@@ -315,7 +343,7 @@
   <!-- ============ 学 ============ -->
   <section class="view" id="v-gen">
     <div class="card">
-      <div class="pw-head"><div><span class="pw-eyebrow">STEP 1 · 准备资料</span><h3>📥 导入你的资料</h3></div><span class="tag plain">可跳过，直接用题库</span></div>
+      <div class="pw-head"><div><span class="pw-eyebrow">第一步 · 准备资料</span><h3>📥 导入你的资料</h3></div><span class="tag plain">可跳过，直接用题库</span></div>
       <p class="note">支持粘贴文本，或上传 PDF / Word / 图片。导入后可对照原文校对，AI 出题会逐句标出处；没有资料也可以直接去「练」里按年级和章节刷题。</p>
       <label>资料名称</label>
       <input id="matName" placeholder="如：三年级数学上册笔记、行测常识笔记、XX考纲">
@@ -331,12 +359,12 @@
     </div>
 
     <div class="card">
-      <div class="pw-head"><div><span class="pw-eyebrow">STEP 2 · 选择资料</span><h3>📚 我已导入的资料</h3></div><span class="tag plain" id="matTotalTag">0 份</span></div>
+      <div class="pw-head"><div><span class="pw-eyebrow">第二步 · 选择资料</span><h3>📚 我已导入的资料</h3></div><span class="tag plain" id="matTotalTag">0 份</span></div>
       <div id="matList"></div>
     </div>
 
     <div class="card" id="genSetupCard">
-      <div class="pw-head"><div><span class="pw-eyebrow">STEP 3 · 出题设置</span><h3>🎯 按什么标准出题？</h3></div></div>
+      <div class="pw-head"><div><span class="pw-eyebrow">第三步 · 出题设置</span><h3>🎯 按什么标准出题？</h3></div></div>
       <p class="note">先选几年级、什么科目、难度和题型，AI 才会按对应水平出题；每一步都有默认值，不确定也可以直接开始。</p>
       <label>选择要用的资料</label>
       <select id="genMatId"></select>
@@ -481,13 +509,13 @@
 </main>
 
 <nav class="botnav">
-  <button class="on" data-v="home"><span class="ic">🏠</span>首页</button>
-  <button data-v="gen"><span class="ic">📥</span>学</button>
-  <button data-v="practice"><span class="ic">✏️</span>练</button>
-  <button data-v="sources"><span class="ic">🔍</span>搜题</button>
-  <button data-v="paper"><span class="ic">📝</span>试卷</button>
-  <button data-v="market"><span class="ic">🧩</span>插件</button>
-  <button data-v="settings"><span class="ic">👤</span>我的</button>
+  <button class="on" data-v="home"><span class="ic"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10.5 12 3l9 7.5"/><path d="M5.5 9.5V20h13V9.5"/><path d="M9.5 20v-5.5h5V20"/></svg></span>首页</button>
+  <button data-v="gen"><span class="ic"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H12v17H6.5A2.5 2.5 0 0 0 4 22V5.5Z"/><path d="M20 5.5A2.5 2.5 0 0 0 17.5 3H12v17h5.5A2.5 2.5 0 0 1 20 22V5.5Z"/></svg></span>学</button>
+  <button data-v="practice"><span class="ic"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4l11-11a2.8 2.8 0 0 0-4-4L4 16v4Z"/><path d="m13.5 6.5 4 4"/><path d="M4 20h16" opacity=".45"/></svg></span>练</button>
+  <button data-v="sources"><span class="ic"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></svg></span>搜题</button>
+  <button data-v="paper"><span class="ic"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h9l4 4v14H6V3Z"/><path d="M15 3v4h4"/><path d="M9 12h7M9 16h4"/></svg></span>试卷</button>
+  <button data-v="market"><span class="ic"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="6.5" height="6.5" rx="1.8"/><rect x="13.5" y="4" width="6.5" height="6.5" rx="1.8"/><rect x="4" y="13.5" width="6.5" height="6.5" rx="1.8"/><path d="M17 13.5v6.5M13.75 16.75h6.5"/></svg></span>插件</button>
+  <button data-v="settings"><span class="ic"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8.5" r="3.8"/><path d="M4.5 20c.8-3.8 3.6-6 7.5-6s6.7 2.2 7.5 6"/></svg></span>我的</button>
 </nav>
 
 <div id="toast"></div>
@@ -495,6 +523,7 @@
   <div class="sheet" id="sheet"></div>
 </div>
 
-<script src="/static/app.js" data-api-base=""></script>
+<script src="/static/docx.js?v=4.4.0"></script>
+<script src="/static/app.js?v=4.4.0" data-api-base=""></script>
 </body>
 </html>

@@ -38,7 +38,7 @@ import fsrs
 
 APP_DIR = Path(__file__).resolve().parent
 DATA_DIR = APP_DIR / "data"
-VERSION = "4.3.0"
+VERSION = "4.4.0"
 K12_VERSION = "v2026.12.11 (cn-math-taxonomy)"
 DEFAULT_PORT = 3000
 
@@ -552,6 +552,25 @@ def generate_plan(payload):
          "tasks": ["按真实考试时间做整卷模拟", "只复习错题本与标记题，不刷新题",
                    "考前 3 天回归基础与考纲，停止熬夜", "准备好证件、文具与考试路线"]},
     ]
+    total_minutes = max(15, int(round(daily * 60)))
+    m_review = max(1, int(round(total_minutes * 0.20)))
+    m_learn = max(1, int(round(total_minutes * 0.40)))
+    m_practice = max(1, int(round(total_minutes * 0.30)))
+    m_wrap = max(0, total_minutes - m_review - m_learn - m_practice)
+    daily_blocks = [
+        {"name": "复习旧知", "minutes": m_review, "desc": "先清到期复习卡，再看昨天的错题笔记（最高优先级）"},
+        {"name": "专项学习", "minutes": m_learn, "desc": "按考纲推进一个小节，或补最薄弱的 1 个知识点"},
+        {"name": "练习巩固", "minutes": m_practice, "desc": "限时做题：基础阶段按章节，强化阶段专项，冲刺阶段整卷"},
+        {"name": "复盘整理", "minutes": m_wrap, "desc": "把今天错的题写清错因，记下明天要解决的 1 个问题"},
+    ]
+    milestones = [
+        {"phase": "基础阶段", "date": phases[0]["end"], "goal": "过完考纲，建立知识框架",
+         "measure": "基础题正确率 ≥ 70%；每个章节至少完成 5 道基础题；错题当天录入"},
+        {"phase": "强化阶段", "date": phases[1]["end"], "goal": "突破薄弱专项，提升做题速度",
+         "measure": "阶段模考正确率较初始提升 ≥ 10%；错题消灭率 ≥ 60%；完成至少 1 次限时整卷"},
+        {"phase": "冲刺阶段", "date": exam_date, "goal": "整卷模拟，稳定发挥",
+         "measure": "最近 2 次模考平均分达到目标；错题本清零；按真实考试时间完成 2 套整卷"},
+    ]
     plan = {
         "subject": subject,
         "exam_date": exam_date,
@@ -561,6 +580,14 @@ def generate_plan(payload):
         "focus": focus,
         "phases": phases,
         "weekly": build_weekly(s1, days_left, daily, subject),
+        "daily_blocks": daily_blocks,
+        "milestones": milestones,
+        "tips": [
+            "先复习再学新内容：到期复习卡的收益通常高于刷新题。",
+            "错题不是抄一遍，而是写清「错因 + 正确思路 + 下次如何避免」。",
+            "每 7 天做一次小复盘：看正确率、错因分布和最薄弱知识点是否变化。",
+            "考前 3 天回归基础与错题本，保证睡眠，不临时熬夜刷偏题。",
+        ],
         "generated": edata.now_iso(),
     }
     STORE.save(edata.F_PLAN, plan)
@@ -935,6 +962,26 @@ class Handler(SimpleHTTPRequestHandler):
                 self.send_json({"templates": tpls[::-1], "total": len(tpls)})
             elif p == "/api/report":
                 self.handle_report(q)
+            elif p == "/api/exam/logs":
+                logs = STORE.load(edata.F_EXAMLOG, [])
+                if not isinstance(logs, list):
+                    logs = []
+                log_id = str(q.get("id") or "").strip() if isinstance(q, dict) else ""
+                if log_id:
+                    found = next((x for x in reversed(logs) if isinstance(x, dict) and x.get("id") == log_id), None)
+                    if not found:
+                        self.send_json({"error": "模考记录不存在"}, 404)
+                        return
+                    self.send_json({"log": found})
+                    return
+                scores = [float(x.get("score") or 0) for x in logs if isinstance(x, dict)]
+                briefs = [edata.exam_log_brief(x) for x in reversed(logs) if isinstance(x, dict)][:30]
+                self.send_json({
+                    "logs": briefs,
+                    "total": len(logs),
+                    "best": max(scores) if scores else 0,
+                    "average": round(sum(scores) / len(scores), 1) if scores else 0,
+                })
             elif p == "/api/paper/blueprint":
                 # 按当前学段/年级/科目池的真实题型分布，给出一份可直接用的组卷蓝图
                 stage = q.get("stage", "")
@@ -1216,7 +1263,7 @@ class Handler(SimpleHTTPRequestHandler):
                         "knowledge": q.get("knowledge", ""), "stats": stats})
 
     def handle_answer_batch(self, body):
-        """离线刷题工具回传整卷成绩。"""
+        """整卷回传成绩：模拟考试 / 离线刷题工具。"""
         items = body.get("answers") or []
         if not isinstance(items, list) or not items:
             self.send_json({"error": "answers 为空"}, 400)
@@ -1224,7 +1271,8 @@ class Handler(SimpleHTTPRequestHandler):
         right = 0
         recorded = 0
         results = []
-        for it in items:
+        details = []
+        for it in items[:150]:
             if not isinstance(it, dict):
                 continue
             qid = str(it.get("id") or "").strip()
@@ -1232,23 +1280,55 @@ class Handler(SimpleHTTPRequestHandler):
             if not q:
                 continue
             raw_answer = str(it.get("answer") or "").strip()
-            if not raw_answer:   # 未作答：不计分、不记错题、不污染统计
+            base_detail = {
+                "id": qid,
+                "answered": bool(raw_answer),
+                "question": q.get("question", ""),
+                "options": q.get("options", []) if isinstance(q.get("options"), list) else [],
+                "answer": q.get("answer", ""),
+                "explanation": q.get("explanation", ""),
+                "subject": q.get("subject", ""),
+                "knowledge": q.get("knowledge", ""),
+                "chapter": q.get("chapter", ""),
+                "difficulty": q.get("difficulty", 0),
+                "type": q.get("type", ""),
+                "stage": q.get("stage", ""),
+                "has_answer": bool(str(q.get("answer") or "").strip()),
+            }
+            if not raw_answer:   # 未作答：不计分、不记错题、不污染统计；考试报告里按空白/失分统计
                 results.append({"id": qid, "correct": None})
+                details.append({**base_detail, "correct": None, "user_answer": ""})
                 continue
             chosen, ok = _grade_answer(q, raw_answer)
             if ok is None:      # 无标准答案：跳过计分，不误判为错题
                 results.append({"id": qid, "correct": None})
+                details.append({**base_detail, "has_answer": False, "correct": None,
+                                "user_answer": chosen if chosen is not None else raw_answer})
                 continue
             recorded += 1
             results.append({"id": qid, "correct": bool(ok)})
+            details.append({**base_detail, "correct": bool(ok),
+                            "user_answer": chosen if chosen is not None else raw_answer})
             if ok:
                 right += 1
             else:
                 record_mistake(q, chosen, str(it.get("reason") or "未分类"))
                 enqueue_card(q)
             record_answer(q.get("subject", ""), q.get("knowledge", ""), ok, q.get("stage", ""))
-        self.send_json({"ok": True, "recorded": recorded, "correct": right,
-                        "results": results, "stats": build_stats()})
+        payload = {"ok": True, "recorded": recorded, "correct": right,
+                   "results": results, "stats": build_stats()}
+        exam_meta = body.get("exam")
+        if isinstance(exam_meta, dict):
+            logs = STORE.load(edata.F_EXAMLOG, [])
+            if not isinstance(logs, list):
+                logs = []
+            prev = logs[-1] if logs else None
+            log = edata.build_exam_log(details, exam_meta, previous=prev)
+            logs.append(log)
+            STORE.save(edata.F_EXAMLOG, logs[-80:])
+            payload["exam_log"] = log
+            payload["comparison"] = log.get("comparison", {})
+        self.send_json(payload)
 
     def handle_add_mistake(self, body):
         item = {
@@ -1478,18 +1558,44 @@ class Handler(SimpleHTTPRequestHandler):
                         "fallbacks": len(errs)})
 
     def handle_ai_explain(self, body):
-        q = body.get("question") or ""
-        if not str(q).strip():
+        """AI 讲解 / 题目复核：按风格生成针对性讲解，不再只给泛泛解题思路。"""
+        q = str(body.get("question") or "").strip()
+        if not q:
             self.send_json({"error": "question 必填"}, 400)
             return
-        msgs = [{"role": "user", "content":
-                 "请用中文简明讲解下面这道题的解题思路（不超过 300 字，分点说清关键步骤，"
-                 "不要直接只给答案）：\n\n" + str(q)[:3000]}]
-        ok, text, used, errs = ellm.chat_chain(provider_chain(), msgs, temperature=0.5)
+        style = str(body.get("style") or "brief").strip().lower()
+        options = body.get("options") if isinstance(body.get("options"), list) else []
+        answer = str(body.get("answer") or "").strip()
+        explanation = str(body.get("explanation") or "").strip()
+        user_answer = str(body.get("user_answer") or "").strip()
+        subject = str(body.get("subject") or "").strip()[:40]
+        ctx = f"题目：{q[:1800]}"
+        if options:
+            ctx += "\n选项：" + "；".join(str(x)[:300] for x in options[:8])
+        if subject:
+            ctx += f"\n科目：{subject}"
+        if answer:
+            ctx += f"\n标准答案：{answer[:300]}"
+        if explanation:
+            ctx += f"\n标准解析（仅供参考，如发现错误请指出）：{explanation[:900]}"
+        if user_answer:
+            ctx += f"\n学生这次选的答案：{user_answer[:200]}"
+        styles = {
+            "brief": "请用中文简明讲解这道题（不超过 320 字）：先给答案结论，再分点说清关键步骤和易错点，最后用一句话总结方法。",
+            "basic": "请面向基础薄弱的学生讲解这道题（不超过 450 字）：先用生活化比喻或最简单的话讲清题目涉及的概念，再列出每一步，不要跳步，不要用没解释过的术语。",
+            "step": "请分步骤详细讲解这道题（不超过 500 字）：用 1. 2. 3. 编号，每一步写出依据（公式/定理/题干关键词）和容易出错的地方，最后检查答案。",
+            "wrong": ("请只针对学生的错误答案讲解（不超过 350 字）：先指出他的答案错在哪一步/哪个概念，再给出正确思路，最后提醒下次遇到同类题如何避免，不要泛泛而谈。"
+                     if user_answer else "请讲解这道题最容易掉进的 2 个错误思路（不超过 350 字）：说明错误原因、正确思路和下次如何避免。"),
+            "verify": ("你是一名严谨的教研员，请复核这道题（不超过 350 字）：检查题干是否完整、选项是否有歧义、标准答案和解析是否正确一致。"
+                       "请明确输出「结论：题目无误」或「结论：可能有问题」，并逐条说明理由；如果没有标准答案，请自己推导答案并指出可能性。"),
+        }
+        instruction = styles.get(style, styles["brief"])
+        ok, text, used, errs = ellm.chat_chain(provider_chain(), [{"role": "user", "content": instruction + "\n\n" + ctx[:4200]}],
+                                               temperature=0.35 if style != "verify" else 0.15, timeout=150)
         if not ok:
             self.send_json({"error": "讲解失败：" + "；".join(errs[-2:])}, 502)
             return
-        self.send_json({"ok": True, "content": text, "provider": used})
+        self.send_json({"ok": True, "content": text, "provider": used, "style": style})
 
     def handle_analyze_material(self, body):
         text = str(body.get("text") or "").strip()
@@ -1919,49 +2025,293 @@ class Handler(SimpleHTTPRequestHandler):
                         "provider": provider, "missing": missing, "warnings": warnings})
 
     def handle_ai_grade(self, body):
-        """学生答案（文本）对照标准答案逐题批改。"""
+        """作业/试卷批改 2.0：AI 逐题给分 + 错因归类，AI 不可用时自动退回本地规则。"""
         answers = body.get("answers") or []
         if not isinstance(answers, list) or not answers:
             self.send_json({"error": "answers 为空，格式 [{question, student_answer, correct_answer, explanation}]"}, 400)
             return
         clean = []
-        for i, a in enumerate(answers[:60]):
+        for i, a in enumerate(answers[:80]):
             if not isinstance(a, dict):
                 continue
             clean.append({
                 "no": i + 1,
                 "question": str(a.get("question") or "")[:600],
-                "student_answer": str(a.get("student_answer") or "")[:300],
-                "correct_answer": str(a.get("correct_answer") or "")[:300],
-                "explanation": str(a.get("explanation") or "")[:400],
+                "student_answer": str(a.get("student_answer") or "")[:400],
+                "correct_answer": str(a.get("correct_answer") or "")[:400],
+                "explanation": str(a.get("explanation") or "")[:500],
+                "knowledge": str(a.get("knowledge") or "")[:80],
             })
         if not clean:
             self.send_json({"error": "没有有效答案"}, 400)
             return
+        engine = str(body.get("engine") or "auto").strip().lower()
+        strictness = str(body.get("strictness") or "标准").strip()[:10]
+        subject = str(body.get("subject") or "综合").strip()[:40]
+        try:
+            total_score = float(body.get("total_score") if body.get("total_score") not in (None, "") else 100)
+        except (TypeError, ValueError):
+            total_score = 100.0
+        total_score = max(1.0, min(1000.0, total_score))
+        rubric = str(body.get("rubric") or "").strip()[:600]
+        if engine == "rule":
+            payload = self._rule_grade_payload(clean, total_score, strictness)
+            payload.update({"ok": True, "engine": "rule", "provider": "local-rule",
+                            "disclaimer": "本地规则批改（离线可用），适合选择/填空等答案明确的题；主观题建议配合 AI 或老师复核。"})
+            self.send_json(payload)
+            return
         prompt = (
-            "你是阅卷老师。逐题批改下面学生答案，判定对错并给分（每题满分按答案条数均摊为 1 分计）。\n"
-            "严格输出 JSON 对象（不要代码块）：{\"results\":[{\"no\":1,\"correct\":true/false,"
-            "\"partial\":0-100 给分百分比,\"comment\":\"一句话点评\"}],\"summary\":\"整体学情总结\"}\n"
-            "判定规则：选择题答案字母一致即对；填空题语义等价即可（如 2/3 与 0.667 视题目要求）；"
-            "解答题按关键步骤给部分分。\n\n题目：\n"
-            + json.dumps(clean, ensure_ascii=False)[:12000]
+            f"你是资深{subject}阅卷老师。请逐题批改下面学生作答，判定对错并给分。\n"
+            f"批改严格度：{strictness}；本次总分 {total_score:g} 分，按题目数量均摊到每题（每题满分 = 总分 / 题数）。\n"
+            "判定规则：选择题字母一致即对；填空题语义等价即可（如 2/3 与 0.667 视题目要求）；"
+            "解答题按关键步骤给部分分；未作答判错并归为「未作答」。\n"
+            "错因 type 必须从以下选一个：知识漏洞、概念混淆、审题偏差、计算失误、方法不当、表达不规范、粗心漏答、未作答、其他。\n"
+            "严格输出 JSON 对象（不要代码块、不要额外文字）：\n"
+            "{\"results\":[{\"no\":1,\"correct\":true/false,\"partial\":0-100给分百分比,"
+            "\"comment\":\"简短点评，指出得分点或失分点\",\"suggestion\":\"一句话改进建议\","
+            "\"knowledge\":\"考查知识点\",\"error_type\":\"错因\",\"confidence\":0-1}],"
+            "\"summary\":\"2-3 句整体学情：优势 + 最需补的薄弱点 + 下一步\"}\n"
+            + (f"老师提供的评分标准/说明：{rubric}\n" if rubric else "")
+            + "\n题目与学生作答：\n" + json.dumps(clean, ensure_ascii=False)[:14000]
         )
         ok, raw, used, errs = ellm.chat_chain(
             provider_chain(), [{"role": "user", "content": prompt}],
             temperature=0.2, timeout=240,
-            max_tokens=min(12000, 400 + len(clean) * 200))
+            max_tokens=min(12000, 500 + len(clean) * 260))
+        fallback_reason = ""
         if not ok:
-            self.send_json({"error": "批改失败：" + "；".join(errs[-2:])}, 502)
-            return
-        raw = raw.replace("```json", "").replace("```", "").strip()
-        m = re.search(r"\{.*\}", raw, flags=re.S)
+            fallback_reason = "AI 暂不可用（" + "；".join(errs[-1:])[:120] + "），已用本地规则完成批改"
+        else:
+            raw = raw.replace("```json", "").replace("```", "").strip()
+            m = re.search(r"\{.*\}", raw, flags=re.S)
+            try:
+                d = json.loads(m.group(0) if m else raw)
+            except json.JSONDecodeError:
+                d = None
+            if isinstance(d, dict) and isinstance(d.get("results"), list) and d.get("results"):
+                payload = self._merge_grade_results(clean, d.get("results") or [], d.get("summary") or "",
+                                                    total_score, strictness)
+                payload.update({"ok": True, "engine": "ai", "provider": used,
+                                "disclaimer": "AI 批改结果仅供学习参考；重要考试请以老师/标准评分细则为准。"})
+                if fallback_reason:
+                    payload["fallback_reason"] = fallback_reason
+                self.send_json(payload)
+                return
+            fallback_reason = "AI 返回格式异常，已用本地规则完成批改"
+        payload = self._rule_grade_payload(clean, total_score, strictness)
+        payload.update({"ok": True, "engine": "rule", "provider": "local-rule",
+                        "fallback_reason": fallback_reason,
+                        "disclaimer": "AI 暂不可用，已用本地规则批改；主观题结果请人工复核。"})
+        self.send_json(payload)
+
+    @staticmethod
+    def _norm_grade_text(value):
+        import unicodedata
+        text = unicodedata.normalize("NFKC", str(value or "")).strip().lower()
+        return re.sub(r"[\s，。,.；;：:！!？?、（）()【】\[\]\"'“”‘’]", "", text)
+
+    @staticmethod
+    def _parse_grade_number(value):
+        import unicodedata
+        text = unicodedata.normalize("NFKC", str(value or "")).strip().lower()
+        text = re.sub(r"\s+", "", text).replace("％", "%").rstrip("。;；,，")
+        if not text:
+            return None
         try:
-            d = json.loads(m.group(0) if m else raw)
-        except json.JSONDecodeError:
-            self.send_json({"error": "批改结果解析失败", "raw": raw[:1200]}, 502)
-            return
-        self.send_json({"ok": True, "results": d.get("results") or [],
-                        "summary": d.get("summary") or "", "provider": used})
+            if "/" in text and re.fullmatch(r"-?\d+(?:\.\d+)?/-?\d+(?:\.\d+)?", text):
+                a, b = text.split("/", 1)
+                return float(a) / float(b) if float(b) != 0 else None
+            if text.endswith("%"):
+                return float(text[:-1]) / 100.0
+            if re.fullmatch(r"[-+]?\d+(?:\.\d+)?", text):
+                return float(text)
+        except (ValueError, ZeroDivisionError):
+            return None
+        return None
+
+    @staticmethod
+    def _rule_single_grade(item, strictness="标准"):
+        student = str(item.get("student_answer") or "").strip()
+        correct = str(item.get("correct_answer") or "").strip()
+        if not correct:
+            return {"correct": None, "partial": 0, "comment": "缺少标准答案，无法自动判定，请补充标准答案或人工复核",
+                    "suggestion": "补充参考答案后再批改", "error_type": "其他", "confidence": 0.0,
+                    "knowledge": item.get("knowledge", "")}
+        if not student:
+            return {"correct": False, "partial": 0, "comment": "未作答", "suggestion": "先读题，尝试写出已知条件和第一步",
+                    "error_type": "未作答", "confidence": 1.0, "knowledge": item.get("knowledge", "")}
+        s_norm = Handler._norm_grade_text(student)
+        c_norm = Handler._norm_grade_text(correct)
+        # 选择题：提取字母比较（兼容 A / A. / a）
+        s_letters = re.sub(r"[^a-f]", "", s_norm)
+        c_letters = re.sub(r"[^a-f]", "", c_norm)
+        is_choice = bool(re.fullmatch(r"[a-f]+", s_letters or "x")) and bool(re.fullmatch(r"[a-f]+", c_letters or "x")) \
+            and len(s_norm) <= 12 and len(c_norm) <= 12
+        if is_choice:
+            ok = "".join(sorted(set(s_letters))) == "".join(sorted(set(c_letters)))
+            return {"correct": ok, "partial": 100 if ok else 0,
+                    "comment": "选项正确" if ok else "选项与标准答案不一致",
+                    "suggestion": "" if ok else "逐项排除干扰项，再核对题干关键词",
+                    "error_type": "其他" if ok else "概念混淆", "confidence": 0.92 if ok else 0.82,
+                    "knowledge": item.get("knowledge", "")}
+        # 数值/分数/百分数比较
+        s_num, c_num = Handler._parse_grade_number(student), Handler._parse_grade_number(correct)
+        if s_num is not None and c_num is not None:
+            tol = 0.0 if strictness == "严格" else (0.05 if strictness == "宽松" else 0.01)
+            ok = abs(s_num - c_num) <= tol * max(1.0, abs(c_num))
+            return {"correct": ok, "partial": 100 if ok else 0,
+                    "comment": "数值正确" if ok else "数值与标准答案不一致",
+                    "suggestion": "" if ok else "检查计算步骤和单位，重新代入验算",
+                    "error_type": "其他" if ok else "计算失误", "confidence": 0.9 if ok else 0.82,
+                    "knowledge": item.get("knowledge", "")}
+        if s_norm == c_norm:
+            return {"correct": True, "partial": 100, "comment": "与标准答案一致", "suggestion": "",
+                    "error_type": "其他", "confidence": 0.92, "knowledge": item.get("knowledge", "")}
+        if strictness != "严格" and len(c_norm) >= 2 and (c_norm in s_norm or (strictness == "宽松" and len(s_norm) >= 2 and s_norm in c_norm)):
+            return {"correct": True, "partial": 100, "comment": "要点与标准答案一致", "suggestion": "",
+                    "error_type": "其他", "confidence": 0.78, "knowledge": item.get("knowledge", "")}
+        return {"correct": False, "partial": 0, "comment": "与标准答案不一致，请对照参考答案检查",
+                "suggestion": "把标准答案拆成要点，逐点核对自己漏掉或写错的部分",
+                "error_type": "知识漏洞", "confidence": 0.72, "knowledge": item.get("knowledge", "")}
+
+    @staticmethod
+    def _score_caps(total_score, n):
+        """把总分按 0.1 分精度公平分给 n 道题，保证各题满分之和严格等于总分。
+
+        例：100 分 6 题 → 16.7×4 + 16.6×2 = 100.0（而不是每題 round(16.666,1)=16.7 导致合计 100.2）。
+        """
+        if n <= 0:
+            return []
+        tenths = max(0, int(round(float(total_score or 0) * 10)))
+        base, rem = divmod(tenths, n)
+        return [round((base + (1 if i < rem else 0)) / 10.0, 1) for i in range(n)]
+
+    @classmethod
+    def _rule_grade_payload(cls, clean, total_score=100.0, strictness="标准"):
+        n = len(clean)
+        caps = cls._score_caps(total_score, n)
+        results = []
+        for idx, item in enumerate(clean):
+            per_max = caps[idx]
+            g = cls._rule_single_grade(item, strictness)
+            partial = max(0, min(100, g.get("partial", 0)))
+            score = min(per_max, round(per_max * partial / 100.0, 1))
+            results.append({
+                "no": item["no"], "question": item["question"],
+                "student_answer": item["student_answer"], "correct_answer": item["correct_answer"],
+                "correct": g.get("correct") if g.get("correct") in (True, False) else None,
+                "partial": partial, "score": score, "max_score": per_max,
+                "comment": g.get("comment", ""), "suggestion": g.get("suggestion", ""),
+                "knowledge": g.get("knowledge", "") or item.get("knowledge", ""),
+                "error_type": g.get("error_type", "其他"), "confidence": g.get("confidence", 0.7),
+            })
+        return cls._grade_payload(results, total_score, "本地规则逐题比对：选择题按字母、填空题/计算题按标准化结果与数值容差判定；主观题请人工复核。")
+
+    @classmethod
+    def _merge_grade_results(cls, clean, ai_results, summary, total_score=100.0, strictness="标准"):
+        n = len(clean)
+        caps = cls._score_caps(total_score, n)
+        by_no = {}
+        for idx, r in enumerate(ai_results):
+            if not isinstance(r, dict):
+                continue
+            no = r.get("no")
+            try:
+                no = int(no) if no is not None else idx + 1
+            except (TypeError, ValueError):
+                no = idx + 1
+            by_no[no] = r
+        allowed_errors = {"知识漏洞", "概念混淆", "审题偏差", "计算失误", "方法不当", "表达不规范", "粗心漏答", "未作答", "其他"}
+        results = []
+        for idx, item in enumerate(clean):
+            per_max = caps[idx] if idx < len(caps) else 0.0
+            rule = cls._rule_single_grade(item, strictness)
+            ar = by_no.get(item["no"]) or (ai_results[idx] if idx < len(ai_results) and isinstance(ai_results[idx], dict) else {})
+            if not ar:
+                partial = 100.0 if rule.get("correct") is True else 0.0
+                correct_val = rule.get("correct") is True
+                conf = float(rule.get("confidence", 0.7) or 0.7)
+                err_type = rule.get("error_type", "其他") if not correct_val else "其他"
+                comment = rule.get("comment", "")
+                suggestion = rule.get("suggestion", "")
+                knowledge = item.get("knowledge", "")
+            else:
+                partial_raw = ar.get("partial")
+                try:
+                    if partial_raw is None:
+                        partial = 100.0 if ar.get("correct") is True else 0.0
+                    elif isinstance(partial_raw, str) and partial_raw.endswith("%"):
+                        partial = float(partial_raw[:-1])
+                    else:
+                        partial = float(partial_raw)
+                except (TypeError, ValueError):
+                    partial = 100.0 if ar.get("correct") is True else 0.0
+                partial = max(0.0, min(100.0, partial))
+                if partial <= 0 and ar.get("correct") is True:
+                    partial = 100.0
+                correct_val = ar.get("correct")
+                if correct_val is None:
+                    correct_val = partial >= 99.5
+                elif isinstance(correct_val, str):
+                    correct_val = correct_val.strip().lower() in ("true", "yes", "1", "对", "正确")
+                if partial >= 99.5:
+                    correct_val = True
+                elif partial <= 0 and ar.get("correct") is False:
+                    correct_val = False
+                elif partial > 0 and partial < 99.5:
+                    correct_val = False
+                try:
+                    conf = max(0.0, min(1.0, float(ar.get("confidence", 0.8))))
+                except (TypeError, ValueError):
+                    conf = 0.8
+                err_type = str(ar.get("error_type") or "").strip()
+                if err_type not in allowed_errors:
+                    err_type = rule.get("error_type", "其他") if not correct_val else "其他"
+                comment = str(ar.get("comment") or rule.get("comment") or "").strip()[:240]
+                suggestion = str(ar.get("suggestion") or rule.get("suggestion") or "").strip()[:240]
+                knowledge = str(ar.get("knowledge") or item.get("knowledge") or "").strip()[:80]
+            score = min(per_max, round(per_max * partial / 100.0, 1))
+            results.append({
+                "no": item["no"], "question": item["question"],
+                "student_answer": item["student_answer"], "correct_answer": item["correct_answer"],
+                "correct": bool(correct_val), "partial": round(partial, 1),
+                "score": score, "max_score": per_max,
+                "comment": comment, "suggestion": suggestion,
+                "knowledge": knowledge, "error_type": err_type,
+                "confidence": round(conf, 2),
+            })
+        return cls._grade_payload(results, total_score, summary or "已完成逐题批改，请结合每题点评查看薄弱点。")
+
+    @staticmethod
+    def _grade_payload(results, total_score, summary):
+        max_score = round(float(total_score), 1)
+        got = round(sum(float(x.get("score") or 0) for x in results), 1)
+        correct_n = sum(1 for x in results if x.get("correct") is True)
+        partial_n = sum(1 for x in results if x.get("correct") is False and float(x.get("partial") or 0) > 0)
+        blank_n = sum(1 for x in results if not str(x.get("student_answer") or "").strip())
+        wrong_n = len(results) - correct_n
+        err_map = {}
+        know_map = {}
+        for x in results:
+            if x.get("correct") is True or x.get("correct") is None:
+                continue
+            et = x.get("error_type") or "其他"
+            err_map[et] = err_map.get(et, 0) + 1
+            kn = str(x.get("knowledge") or "").strip()
+            if kn:
+                know_map[kn] = know_map.get(kn, 0) + 1
+        by_error = [{"name": k, "count": v} for k, v in sorted(err_map.items(), key=lambda kv: (-kv[1], kv[0]))]
+        weak = [{"name": k, "count": v} for k, v in sorted(know_map.items(), key=lambda kv: (-kv[1], kv[0]))][:6]
+        return {
+            "results": results, "summary": summary,
+            "stats": {
+                "total": len(results), "max_score": max_score, "score": got,
+                "accuracy": round(got / max_score * 100, 1) if max_score else 0.0,
+                "correct_count": correct_n, "partial_count": partial_n,
+                "wrong_count": wrong_n, "blank_count": blank_n,
+                "by_error_type": by_error, "weak_knowledge": weak,
+            },
+        }
 
     # ---------- AI 知识点复习生成 ----------
     def handle_knowledge_review(self, body):

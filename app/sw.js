@@ -1,11 +1,12 @@
 /* ExamBoost service worker; its scope is / for standalone or /examboost-app/ when embedded. */
 const BASE = new URL(".", self.location.href).pathname;
-const CACHE = "examboost-v11-" + BASE.replace(/[^a-z0-9]+/gi, "-");
+const CACHE = "examboost-v13-" + BASE.replace(/[^a-z0-9]+/gi, "-");
 const CORE = [
   BASE,
   BASE + "index.html",
   BASE + "manifest.json",
   BASE + "static/style.css",
+  BASE + "static/docx.js",
   BASE + "static/app.js",
   BASE + "static/icon.svg",
   BASE + "static/icon-maskable.svg",

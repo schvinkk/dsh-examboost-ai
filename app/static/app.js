@@ -113,7 +113,7 @@ const SUPABASE_DATA_ROUTES = new Set([
   "/api/k12/meta", "/api/k12/topics", "/api/k12/questions", "/api/k12/search",
   "/api/papers", "/api/templates", "/api/paper/assemble", "/api/paper/render",
   "/api/paper/from-template", "/api/paper/recognize-template", "/api/templates/delete",
-  "/api/answer", "/api/answer-batch",
+  "/api/answer", "/api/answer-batch", "/api/exam/logs",
   "/api/mistakes", "/api/mistakes/clear", "/api/mistakes/delete", "/api/mistakes/update",
   "/api/review", "/api/review/submit", "/api/knowledge", "/api/plan", "/api/stats",
   "/api/checkin", "/api/notes", "/api/notes/delete", "/api/profile", "/api/reset",
@@ -231,7 +231,7 @@ const VIEWS = {
 const PRIMARY_OF = {
   home: "home", gen: "gen", practice: "practice", daily: "practice", favorites: "practice", exam: "practice",
   mistakes: "practice", review: "practice", plan: "practice", ai: "practice",
-  sources: "sources", k12search: "sources", k12graph: "sources", paper: "sources", market: "sources",
+  sources: "sources", k12search: "sources", k12graph: "sources", paper: "paper", market: "market",
   grade: "practice", report: "practice", settings: "settings",
 };
 let currentView = "home";
@@ -306,7 +306,7 @@ async function startOnboard() {
 function closeOnboard() { $("onboard").style.display = "none"; document.body.style.overflow = ""; }
 function renderObStages() {
   $("obStages").innerHTML = (obProfileData.stages || []).map((s) =>
-    `<button class="ob-choice ${obState.stage === s.id ? "sel" : ""}" data-stage="${s.id}">
+    `<button class="ob-choice ob-stage ${obState.stage === s.id ? "sel" : ""}" data-stage="${s.id}">
        <span class="ob-ic">${s.icon}</span><b>${s.label}</b><span class="note">${s.desc}</span></button>`).join("");
   $("obStages").querySelectorAll("[data-stage]").forEach((b) => b.onclick = () => {
     obState.stage = b.dataset.stage; renderObStages();
@@ -420,6 +420,81 @@ function obLabel(stage) {
   const s = (obProfileData?.stages || []).find((x) => x.id === stage);
   return s ? s.label : "学习者";
 }
+/* ---------- 今日学习任务（首页 / 计划共用） ---------- */
+function todayKeyStr() {
+  const n = new Date();
+  return `${n.getFullYear()}-${String(n.getMonth() + 1).padStart(2, "0")}-${String(n.getDate()).padStart(2, "0")}`;
+}
+function daysUntilDate(dateStr) {
+  if (!dateStr) return null;
+  const target = new Date(dateStr + "T00:00:00");
+  if (isNaN(target.getTime())) return null;
+  const now = new Date();
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  return Math.ceil((target.getTime() - today.getTime()) / 86400000);
+}
+function updateHeroMeta(prof, s) {
+  const box = $("heroMeta");
+  if (!box) return;
+  const pills = [];
+  if (prof.goal) pills.push(`<span class="hero-pill sun">🎯 ${esc(prof.goal)}</span>`);
+  if (!prof.goal && !prof.target_date) pills.push(`<span class="hero-pill sun">🌱 每天进步一点点</span>`);
+  const left = daysUntilDate(prof.target_date || "");
+  if (left !== null) pills.push(`<span class="hero-pill ${left <= 30 ? "sun" : ""}">📅 ${left > 0 ? `距考试 ${left} 天` : (left === 0 ? "今天考试" : "考试日已过")}</span>`);
+  if (s && (s.streak || 0) > 0) pills.push(`<span class="hero-pill ok">🔥 连续学习 ${s.streak} 天</span>`);
+  if (s && (s.total_answered || 0) > 0) pills.push(`<span class="hero-pill">共答 ${s.total_answered} 题</span>`);
+  box.innerHTML = pills.join("");
+}
+async function loadTodayTasks() {
+  let s, rev, mk, exams, plan;
+  try {
+    [s, rev, mk, exams, plan] = await Promise.all([
+      api("/api/stats"), api("/api/review"), api("/api/mistakes"), api("/api/exam/logs"), api("/api/plan"),
+    ]);
+  } catch (_) { return; }
+  if (!s || s.error) return;
+  const today = todayKeyStr();
+  const todayRec = (s.by_day || {})[today] || {};
+  const todayAnswered = Number(todayRec.total) || 0;
+  const todayCorrect = Number(todayRec.correct) || 0;
+  const planHours = Number(plan?.plan?.daily_hours) || 0;
+  const targetQuestions = Math.max(5, Math.round(planHours ? planHours * 8 : 15));
+  const due = Number(rev?.total_due) || 0;
+  const mistakes = (mk && Array.isArray(mk.mistakes)) ? mk.mistakes : [];
+  const pending = mistakes.filter((m) => (m.status || "待复习") !== "已消灭").length;
+  const clearedToday = mistakes.filter((m) => (m.status === "已消灭") && String(m.cleared_at || "").slice(0, 10) === today).length;
+  const logs = (exams && Array.isArray(exams.logs)) ? exams.logs : [];
+  const examToday = logs.find((x) => String(x.created || "").slice(0, 10) === today) || null;
+  const tasks = [
+    { icon: "✏️", cls: "", title: `完成 ${targetQuestions} 道题`, desc: todayAnswered ? `今天已答 ${todayAnswered} 题${todayCorrect ? `，正确率 ${Math.round(todayCorrect / Math.max(1, todayAnswered) * 100)}%` : ""}${todayAnswered >= targetQuestions ? "，已达标" : `，还差 ${targetQuestions - todayAnswered} 题`}` : `今天还没开始刷题，先从 ${targetQuestions} 道小题热身`, done: todayAnswered >= targetQuestions, cta: todayAnswered >= targetQuestions ? "再加练" : "去刷题", view: "practice" },
+    { icon: "⏰", cls: "sun", title: due > 0 ? `清掉 ${due} 张到期复习卡` : "今日到期复习已清空", desc: due > 0 ? "按遗忘曲线先复习，记得最牢；预计几分钟就能完成" : "没有到期卡片，也可以提前复习或刷新题", done: due === 0, cta: due > 0 ? "去复习" : "看看复习", view: "review" },
+    { icon: "📕", cls: "coral", title: pending > 0 ? "消灭 2 道错题" : "错题本已全部消灭", desc: pending > 0 ? `今天已消灭 ${clearedToday} 道 · 还有 ${pending} 道待复习` : "没有待消灭错题，保持住！", done: pending === 0 || clearedToday >= 2, cta: "去错题本", view: "mistakes" },
+    { icon: "🎯", cls: "sky", title: "完成 1 次模考或阶段检测", desc: examToday ? `今天已完成「${examToday.title || "模拟考试"}」，得分 ${examToday.score ?? 0} 分` : "用限时整卷检验掌握情况，交卷后自动生成薄弱点分析", done: !!examToday, cta: examToday ? "再考一套" : "去模考", view: "exam" },
+  ];
+  const done = tasks.filter((t) => t.done).length;
+  const left = daysUntilDate(obProfileData?.profile?.target_date || "");
+  const metaPills = [];
+  if ((s.streak || 0) > 0) metaPills.push(`<span class="today-pill sun">🔥 连续 ${s.streak} 天</span>`);
+  if (left !== null && left >= 0) metaPills.push(`<span class="today-pill">📅 距考试 ${left} 天</span>`);
+  metaPills.push(`<span class="today-pill ${done === tasks.length ? "" : "coral"}">${done}/${tasks.length} 已完成</span>`);
+  const html = `<div class="card today-card">
+    <div class="today-head"><h3>☀️ 今日学习任务</h3><span class="sp" style="flex:1"></span><div class="today-progress">${metaPills.join("")}</div></div>
+    <div class="note">任务根据你的真实学习数据自动更新：刷题、复习、错题、模考，每天挑最值得做的 4 件事。</div>
+    <div class="today-bar"><i style="width:${Math.round(done / tasks.length * 100)}%"></i></div>
+    <div class="task-list">
+      ${tasks.map((t) => `<div class="task-row ${t.done ? "done" : ""}">
+        <span class="task-ico ${t.cls}">${t.icon}</span>
+        <div class="task-main"><b>${t.done ? "✓ " : ""}${esc(t.title)}</b><div class="note">${esc(t.desc)}</div></div>
+        <button class="btn xs ${t.done ? "ghost" : "sec"} task-btn" type="button" onclick="go('${t.view}')">${esc(t.cta)}</button>
+      </div>`).join("")}
+    </div>
+    <div class="note mt8">完成情况自动统计，不需要手动打卡；晚上回来看看，4 项全亮就是充实的一天。</div>
+  </div>`;
+  if ($("homeToday")) $("homeToday").innerHTML = html;
+  if ($("planToday")) $("planToday").innerHTML = html;
+  window._todayData = { s, rev, mk, exams, plan };
+}
+
 async function loadHome() {
   if (!obProfileData) obProfileData = await api("/api/profile");
   const prof = obProfileData.profile || {};
@@ -438,8 +513,10 @@ async function loadHome() {
   $("homeStats").innerHTML = st.map((x) =>
     `<div class="stat"><div class="n ${x.c}">${x.n}</div><div class="l">${x.l}</div></div>`).join("");
   window._homeStats = { s, rev };
+  updateHeroMeta(prof, s);
   renderHomeDaily();
   loadHomeAdvice();
+  loadTodayTasks();
 }
 function renderHomeRecommend(prof) {
   const box = $("recommendActions");
@@ -738,13 +815,20 @@ async function generateFromMaterial() {
     }).join("")}
     <div class="row mt8" style="flex-wrap:wrap;gap:8px">
       <button class="btn sm" id="btnPracticeGrounded" type="button">▶️ 立即刷这组题（${d.count} 题）</button>
-      <button class="btn sm sec" id="btnDownloadGrounded" type="button">⬇️ 离线刷题网页</button>
+      <button class="btn sm sec" id="btnDownloadGroundedWord" type="button">⬇️ 下载 Word 练习册（可编辑）</button>
+      <button class="btn sm ghost" id="btnDownloadGrounded" type="button">⬇️ 离线刷题网页</button>
       <button class="btn sm ghost" id="btnGenAgain" type="button">🔄 再生成一组</button>
     </div>
-    <div class="note mt8">这组题已自动存入「我的题库」（新增 ${d.added !== undefined ? d.added : qs.length} 题，跳过 ${d.skipped || 0} 题），以后也能在「练」里按年级、科目和来源找到。点「离线刷题网页」会下载单独的 HTML 文件，双击就能刷，答题记录保存在浏览器里。</div>`;
+    <div class="note mt8">这组题已自动存入「我的题库」（新增 ${d.added !== undefined ? d.added : qs.length} 题，跳过 ${d.skipped || 0} 题），以后也能在「练」里按年级、科目和来源找到。点「下载 Word 练习册」会得到可自由修改的 .docx（含答案与解析，可打印或转 PDF）；点「离线刷题网页」会下载单独 HTML，双击就能刷。</div>`;
   // Download the REAL offline quiz HTML built from the generated questions.
   window._groundedHtml = d.html || '';
+  window._groundedQuestions = qs;
   window._groundedTitle = `${mat_name_for_download()}·溯源练习`;
+  $("btnDownloadGroundedWord").onclick = () => {
+    downloadWordQuiz(window._groundedTitle || "溯源练习册", $("genSubject").value.trim() || subjectVal || "综合", qs, {
+      includeAnswers: true, showMeta: true, note: "溯源练习 · 共 " + qs.length + " 题",
+    });
+  };
   $("btnDownloadGrounded").onclick = () => {
     if (!window._groundedHtml) { toast('没有可下载的内容，请重新生成'); return; }
     downloadHtml(window._groundedHtml, (window._groundedTitle || '题库') + '.html');
@@ -970,7 +1054,7 @@ async function loadPaper() {
   const meta = await api("/api/k12/meta");
   window.__ebMeta = meta;
   $("v-paper").innerHTML = `<div class="card"><h3>📝 试卷工坊</h3>
-    <p class="note">给老师、学生、家长和备考者的 AI 出卷中心：<b>上传原卷（拍照/PDF/Word）→ 本地提取文字 → AI 拆解题型与版式 → 一键还原原卷或同款新卷 → A4 专业排版打印</b>。原文件与原文仅用于本次识别，不会保存到云端。</p>
+    <p class="note">给老师、学生、家长和备考者的 AI 出卷中心：<b>上传原卷（拍照/PDF/Word）→ 本地提取文字 → AI 拆解题型与版式 → 一键还原原卷或同款新卷 → A4 专业排版打印</b>，或一键导出<b>可编辑 Word（.docx）</b>。原文件与原文仅用于本次识别，不会保存到云端。</p>
     <div class="grid c2 mt8" style="gap:8px">
       <button class="btn" id="btnPaperTpl" style="text-align:left;padding:12px 14px;min-height:78px">
         <b style="font-size:15px">📷 上传原卷 · 扫描还原</b><br>
@@ -1002,7 +1086,7 @@ async function loadPaperLibrary() {
   box.innerHTML = `<div class="card"><h3>🗂 已保存试卷库<span class="sp"></span><span class="tag plain">${list.length} 份</span></h3>` +
     (list.length ? list.map((p) => `<div class="kv"><div style="min-width:0"><b>${esc(p.title || "未命名试卷")}</b>
       <div class="note">${esc(p.subject || "")} · ${esc(p.stage || "")} · ${p.questions || 0} 题 · ${p.score || 0} 分 · 来源：${esc(p.source || "—")} · ${esc(String(p.created || "").slice(0, 16))}</div></div>
-      <div class="row" style="gap:4px;flex-wrap:wrap"><button class="btn xs ghost" onclick="reopenPaper('${esc(p.id)}')">👁 预览</button><button class="btn xs" onclick="printPaper('${esc(p.id)}')">🖨️ 打印</button></div></div>`).join("")
+      <div class="row" style="gap:4px;flex-wrap:wrap"><button class="btn xs" onclick="downloadPaperWord('${esc(p.id)}')">⬇️ Word</button><button class="btn xs ghost" onclick="reopenPaper('${esc(p.id)}')">👁 预览</button><button class="btn xs ghost" onclick="printPaper('${esc(p.id)}')">🖨️ 打印</button></div></div>`).join("")
       : '<div class="note">还没有保存的试卷。用上面任意方式生成并点「保存到试卷库」即可在这里随时打开打印。</div>') + `</div>`;
 }
 async function reopenPaper(pid) {
@@ -1233,11 +1317,13 @@ async function doReconstruct() {
     <div class="note mt4">🔒 原卷文字仅用于本次还原，<b>未保存原文</b>；只有你点「保存到试卷库」才会保存还原后的试卷。</div>
     ${warn}
     <div class="row mt8" style="flex-wrap:wrap;gap:6px">
-      <button class="btn sm" id="btnTplPreview">👁 预览 A4 打印版式</button>
-      <button class="btn sm sec" id="btnTplSavePaper">💾 保存到试卷库</button>
+      <button class="btn sm" id="btnTplWord">⬇️ 下载 Word（可编辑）</button>
+      <button class="btn sm sec" id="btnTplPreview">👁 预览 A4 打印版式</button>
+      <button class="btn sm ghost" id="btnTplSavePaper">💾 保存到试卷库</button>
       <button class="btn sm ghost" id="btnTplPrintNow">🖨️ 直接打印 / 导出 PDF</button>
     </div>
     <div class="note mt4">如果识别有缺漏，可以回到上方文字区修正错别字/题号后重新点「一键还原原卷」；也可以点「拆解题型与版式」后用模板出新题。</div></div>`;
+  $("btnTplWord").onclick = () => downloadPaperWord(paper);
   $("btnTplPreview").onclick = () => openPaperPreview(paper);
   $("btnTplSavePaper").onclick = () => savePaper(paper.id);
   $("btnTplPrintNow").onclick = () => openPrintPreview(paper);
@@ -1456,15 +1542,23 @@ function paperResultHtml(paper) {
   if (!paper) return "";
   cachePaper(paper);
   const m = paper.meta || {};
-  const lay = m.layout || {};
+  const lsrc = (m.layout && typeof m.layout === "object") ? m.layout : m;
+  const lay = {
+    columns: lsrc.columns === "double" ? "double" : "single",
+    seal_line: lsrc.seal_line !== false,
+    answer_card: Boolean(lsrc.answer_card),
+    include_answers: lsrc.include_answers !== false,
+    answer_space: lsrc.answer_space !== false,
+  };
   const count = (paper.sections || []).reduce((n, x) => n + (x.questions || []).length, 0);
   return `<div class="card"><h4>✅ 试卷已生成：${esc(m.title||"")}</h4>
     <div class="note">${esc(m.subject||"")} · ${esc(m.stage||"")} · ${count} 题 · 时长 ${m.duration||90} 分钟 · 来源：${esc(m.source||"")}</div>
     <div class="note mt4">版式：${lay.columns === "double" ? "双栏" : "单栏"} · 密封线：${lay.seal_line ? "有" : "无"} · 答题卡：${lay.answer_card ? "有" : "无"} · 参考答案：${lay.include_answers ? "有" : "无"}</div>
     <div class="row mt8" style="flex-wrap:wrap;gap:6px">
-      <button class="btn sm ghost" onclick="openPaperPreview('${paper.id}')">👁 预览版式</button>
-      <button class="btn sm" onclick="printPaper('${paper.id}')">🖨️ 打开打印/导出 PDF</button>
-      <button class="btn sm sec" onclick="savePaper('${paper.id}')">💾 保存到试卷库</button>
+      <button class="btn sm" onclick="downloadPaperWord('${paper.id}')">⬇️ 下载 Word（可编辑）</button>
+      <button class="btn sm sec" onclick="openPaperPreview('${paper.id}')">👁 预览版式</button>
+      <button class="btn sm ghost" onclick="printPaper('${paper.id}')">🖨️ 打印 / 导出 PDF</button>
+      <button class="btn sm ghost" onclick="savePaper('${paper.id}')">💾 保存到试卷库</button>
     </div></div>`;
 }
 /** 获取可打印 HTML：支持未保存的临时试卷（POST paper，不落库）和已保存试卷 id。 */
@@ -1506,16 +1600,18 @@ window.openPaperPreview = async (pid) => {
   const cached = typeof pid === "string" ? getCachedPaper(pid) : pid;
   const target = cached || pid;
   openSheet(`<div class="card"><h3>👁 打印版式预览</h3>
-    <p class="note">下面就是 A4 打印效果。确认无误后点「打印 / 导出 PDF」；在打印对话框选「另存为 PDF」即可保存文件。</p>
+    <p class="note">下面就是 A4 打印效果。想自己改题、改分值或换格式，点「下载 Word」得到可编辑的 .docx；要直接打印，点「打印 / 导出 PDF」并在打印对话框选「另存为 PDF」。</p>
     <div class="row mb8" style="flex-wrap:wrap;gap:6px">
-      <button class="btn sm" id="btnPvPrint">🖨️ 打印 / 导出 PDF</button>
-      ${typeof target === "object" ? `<button class="btn sm sec" id="btnPvSave">💾 保存到试卷库</button>` : ""}
+      <button class="btn sm" id="btnPvWord">⬇️ 下载 Word（可编辑）</button>
+      <button class="btn sm sec" id="btnPvPrint">🖨️ 打印 / 导出 PDF</button>
+      ${typeof target === "object" ? `<button class="btn sm ghost" id="btnPvSave">💾 保存到试卷库</button>` : ""}
       <button class="btn sm ghost" id="btnPvClose">返回修改</button>
     </div>
     <div id="paperPreviewWrap" style="border:1px solid #dde3ea;border-radius:10px;overflow:hidden;background:#fff;min-height:160px">
       <div class="note" style="padding:16px"><span class="spin"></span> 正在排版预览…</div>
     </div></div>`);
   $("btnPvPrint").onclick = () => openPrintPreview(target);
+  if ($("btnPvWord")) $("btnPvWord").onclick = () => downloadPaperWord(target);
   if ($("btnPvClose")) $("btnPvClose").onclick = () => closeSheet();
   if ($("btnPvSave") && typeof target === "object") $("btnPvSave").onclick = () => savePaper(target.id);
   try {
@@ -1554,44 +1650,322 @@ window.savePaper = async (pid) => {
 let metaCache = null;
 api("/api/k12/meta").then(r=>{ metaCache = r; });
 
-/* ============ 批改 ============ */
+/* ============ 批改 2.0 ============ */
+let gradeState = null;
+const GRADE_SAMPLE = [
+  "3 的后面一个数是几？|4|4",
+  "解方程 x + 2 = 5|x = 3|x = 3|移项：x = 5 - 2 = 3",
+  "下列哪个是质数？A. 4 B. 7 C. 9 D. 10|B|B",
+  "计算 1/2 + 1/4|3/4|3/4",
+  "为什么天空是蓝色的？|因为海水是蓝色的|太阳光被大气散射，蓝光更容易被散射到人眼",
+].join("\n");
+
 async function loadGrade() {
-  $("v-grade").innerHTML = `<div class="card"><h3>✅ AI 批改</h3>
-    <p class="note">把学生答案逐题贴进来（或拍照 OCR 后粘贴），对照标准答案自动判分 + 点评 + 整体学情总结。适合老师批量阅卷、家长检查作业。</p>
-    <div class="row mt4"><textarea id="gradeInput" class="inp" rows="10" placeholder="每行一题，格式：&#10;题目|学生答案|标准答案&#10;例如：&#10;3的后面一个数是几？|4|4&#10;解方程 x+2=5|x=3|x=3"></textarea></div>
-    <div class="row mt4"><button class="btn ghost sm" id="btnGradeOcr">📷 拍照 OCR 填充</button>
-      <input type="file" id="gradePhoto" accept="image/*" capture="environment" style="display:none"/>
-      <button class="btn" id="btnGradeGo">✅ 开始批改</button></div>
-    <div class="note mt4" id="gradeStatus"></div>
-    <div id="gradeOut" class="mt8"></div></div>`;
+  $("v-grade").innerHTML = `
+    <div class="card pw-card">
+      <div class="pw-head"><div><span class="pw-eyebrow">智能阅卷</span><h3>✅ 作业 / 试卷批改</h3></div><span class="tag sun">逐题给分 · 错因分析</span></div>
+      <p class="note">把学生答案逐题贴进来，或拍照/多张图片 OCR 后整理。系统按你给的标准答案逐题判分、写点评，并汇总错因和薄弱知识点。内容只用于本次批改，不保存到云端。</p>
+      <div class="grade-format">
+        每行一题，用竖线 <code>|</code> 分隔：<br>
+        <code>题目 | 学生答案 | 标准答案 | 解析或评分标准（可选）</code><br>
+        填空题可简写为：<code>学生答案 | 标准答案</code>；选择题直接写字母，如 <code>B</code>。
+      </div>
+      <div class="grade-step"><span class="num">1</span><b>录入学生作答</b><span class="note">支持拍照 / 多图 / 粘贴</span></div>
+      <textarea id="gradeInput" class="inp" rows="8" placeholder="每行一题，例如：&#10;3 的后面一个数是几？|4|4&#10;解方程 x + 2 = 5|x = 3|x = 3"></textarea>
+      <div class="row mt8" style="flex-wrap:wrap;gap:6px">
+        <button class="btn ghost sm" id="btnGradeOcr" type="button">📷 拍照 / 多图 OCR</button>
+        <input type="file" id="gradePhoto" accept="image/*" multiple capture="environment" style="display:none"/>
+        <button class="btn ghost sm" id="btnGradeSample" type="button">✨ 填入示例</button>
+        <button class="btn ghost sm" id="btnGradeClear" type="button">清空</button>
+      </div>
+      <div class="note mt4" id="gradeStatus"></div>
+      <div class="grade-step mt14"><span class="num">2</span><b>批改标准</b><span class="note">按需调整，默认即可</span></div>
+      <div class="grade-options">
+        <div><label>科目</label><input id="gradeSubject" class="inp" placeholder="如 数学 / 语文 / 英语" value=""></div>
+        <div><label>批改严格度</label><select id="gradeStrict" class="inp"><option value="标准" selected>标准（推荐）</option><option value="宽松">宽松（重思路）</option><option value="严格">严格（按标准答案）</option></select></div>
+        <div><label>总分</label><input id="gradeTotal" class="inp" type="number" min="1" max="1000" step="1" value="100"></div>
+        <div><label>批改引擎</label><select id="gradeEngine" class="inp"><option value="auto" selected>AI 优先（自动回退）</option><option value="rule">仅本地规则（离线）</option></select></div>
+      </div>
+      <div class="mt8"><label>补充评分标准 / 说明（可选）</label><input id="gradeRubric" class="inp" placeholder="如：计算题按步骤给分，单位漏写扣 1 分"></div>
+      <div class="row mt12" style="flex-wrap:wrap;gap:8px">
+        <button class="btn lg" id="btnGradeGo" type="button">开始批改</button>
+        <span class="note" id="gradeGoNote">逐题给分 + 点评 + 错因归类</span>
+      </div>
+      <div id="gradeOut" class="mt12"></div>
+    </div>`;
   $("btnGradeGo").onclick = runGrade;
   $("btnGradeOcr").onclick = () => $("gradePhoto").click();
+  $("btnGradeSample").onclick = () => { $("gradeInput").value = GRADE_SAMPLE; $("gradeStatus").textContent = "已填入示例，可直接点「开始批改」体验"; };
+  $("btnGradeClear").onclick = () => { $("gradeInput").value = ""; $("gradeOut").innerHTML = ""; $("gradeStatus").textContent = ""; gradeState = null; };
   $("gradePhoto").onchange = async (e) => {
-    const f = e.target.files[0]; if (!f) return;
-    $("gradeStatus").textContent = "OCR 识别中…";
-    try { const t = await imageToText(f); $("gradeInput").value = t; $("gradeStatus").textContent = "已填充 OCR 文本，请核对后点开始批改"; }
-    catch (err) { $("gradeStatus").textContent = "OCR 失败：" + err.message; }
+    const files = Array.from(e.target.files || []); e.target.value = "";
+    if (!files.length) return;
+    $("gradeStatus").textContent = `正在识别 0/${files.length} 张图片…（首次需下载中文识别包，请稍候）`;
+    const chunks = [];
+    try {
+      for (let i = 0; i < files.length; i++) {
+        const t = await imageToText(files[i], ({ stage, text }) => {
+          if (text) $("gradeStatus").textContent = `识别第 ${i + 1}/${files.length} 张：${text}`;
+        });
+        chunks.push(t);
+        $("gradeStatus").textContent = `已完成 ${i + 1}/${files.length} 张图片识别…`;
+      }
+      const area = $("gradeInput");
+      area.value = [area.value.trim(), ...chunks].filter(Boolean).join("\n");
+      $("gradeStatus").textContent = "OCR 完成：请把内容整理成「题目|学生答案|标准答案」每行一题，再点开始批改";
+    } catch (err) {
+      $("gradeStatus").textContent = "OCR 失败：" + (err && err.message ? err.message : "请检查网络后重试");
+    }
   };
 }
-async function runGrade() {
-  const raw = $("gradeInput").value.trim();
-  if (!raw) { toast("请粘贴答案"); return; }
-  const answers = raw.split("\n").map(l=>l.trim()).filter(Boolean).map(line=>{
-    const parts = line.split("|");
-    return { question: parts[0]||"", student_answer: parts[1]||"", correct_answer: parts[2]||parts[1]||"", explanation: "" };
-  });
-  $("gradeOut").innerHTML = `<div class="card">AI 批改中…</div>`;
-  const r = await api("/api/ai/grade", POST({ answers }));
-  if (r.error) { $("gradeOut").innerHTML = `<div class="card err">${esc(r.error)}</div>`; return; }
-  let out = `<div class="card"><h4>批改结果</h4>`;
-  for (const x of (r.results||[])) {
-    const ok = x.correct;
-    out += `<div class="card tight mt4"><b>第 ${x.no} 题</b> <span class="tag ${ok?"g":"r"}">${ok?"✓ 对":"✗ 错"}${x.partial!=null&&x.partial<100&&x.partial>0?` · 部分分 ${x.partial}%`:""}</span>
-      <div class="note">${esc(x.comment||"")}</div></div>`;
+function parseGradeLines(raw) {
+  const lines = String(raw || "").split(/\r?\n/).map((l) => l.trim()).filter((l) => l && !l.startsWith("#"));
+  const out = [];
+  for (const line of lines) {
+    const parts = line.split(line.includes("|") ? "|" : (line.includes("｜") ? "｜" : (line.includes("\t") ? "\t" : "|"))).map((x) => x.trim());
+    if (parts.length >= 4) out.push({ question: parts[0] || "", student_answer: parts[1] || "", correct_answer: parts[2] || "", explanation: parts[3] || "", knowledge: parts[4] || "" });
+    else if (parts.length === 3) out.push({ question: parts[0] || "", student_answer: parts[1] || "", correct_answer: parts[2] || "", explanation: "", knowledge: "" });
+    else if (parts.length === 2) out.push({ question: "", student_answer: parts[0] || "", correct_answer: parts[1] || "", explanation: "", knowledge: "" });
+    else out.push({ question: "", student_answer: parts[0] || "", correct_answer: "", explanation: "", knowledge: "" });
   }
-  out += `</div>`;
-  if (r.summary) out += `<div class="card"><h4>📊 整体学情</h4><div class="qtext">${esc(r.summary)}</div></div>`;
-  $("gradeOut").innerHTML = out;
+  return out;
+}
+async function runGrade() {
+  const raw = ($("gradeInput").value || "").trim();
+  if (!raw) { toast("请先录入学生作答"); return; }
+  const answers = parseGradeLines(raw).map((x, i) => ({ ...x, no: i + 1 }));
+  if (!answers.some((x) => x.student_answer || x.correct_answer)) { toast("没有识别到有效答案，请检查每行格式"); return; }
+  const missingCorrect = answers.filter((x) => !x.correct_answer).length;
+  if (missingCorrect === answers.length) { toast("请至少填写每行的标准答案（题目|学生答案|标准答案）"); return; }
+  const btn = $("btnGradeGo"); if (btn) { btn.disabled = true; btn.textContent = "批改中…"; }
+  $("gradeOut").innerHTML = `<div class="card"><span class="spin"></span> 正在逐题批改，请稍候…（AI 优先，不可用会自动切换本地规则）</div>`;
+  let r;
+  try {
+    r = await api("/api/ai/grade", POST({
+      answers, engine: $("gradeEngine")?.value || "auto",
+      strictness: $("gradeStrict")?.value || "标准",
+      subject: $("gradeSubject")?.value.trim() || "综合",
+      total_score: parseFloat($("gradeTotal")?.value) || 100,
+      rubric: $("gradeRubric")?.value.trim() || "",
+    }));
+  } catch (err) { r = { error: err && err.message ? err.message : "网络异常" }; }
+  if (btn) { btn.disabled = false; btn.textContent = "开始批改"; }
+  if (!r || r.error) {
+    $("gradeOut").innerHTML = `<div class="card err"><b>批改失败</b><div class="note mt4">${esc(r && r.error || "请稍后重试")}</div>
+      <button class="btn sm ghost mt8" type="button" onclick="runGrade()">重新批改</button></div>`;
+    return;
+  }
+  gradeState = {
+    engine: r.engine || "rule", provider: r.provider || "", fallback_reason: r.fallback_reason || "",
+    disclaimer: r.disclaimer || "", summary: r.summary || "",
+    results: (r.results || []).map((x) => ({ ...x, addedMistake: false })),
+    subject: $("gradeSubject")?.value.trim() || "综合",
+  };
+  renderGradeOut();
+  setTimeout(() => $("gradeOut")?.scrollIntoView({ behavior: "smooth", block: "start" }), 50);
+}
+function gradeCalcStats(results) {
+  const max = results.reduce((s, x) => s + Number(x.max_score || 0), 0);
+  const got = results.reduce((s, x) => s + Number(x.score || 0), 0);
+  const correct = results.filter((x) => x.correct === true).length;
+  const partial = results.filter((x) => x.correct === false && Number(x.partial || 0) > 0).length;
+  const blank = results.filter((x) => !String(x.student_answer || "").trim()).length;
+  const errors = {}, weak = {};
+  results.forEach((x) => {
+    if (x.correct === true) return;
+    const et = x.error_type || "其他"; errors[et] = (errors[et] || 0) + 1;
+    if (x.knowledge) weak[x.knowledge] = (weak[x.knowledge] || 0) + 1;
+  });
+  const byError = Object.entries(errors).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+  const weakList = Object.entries(weak).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).slice(0, 6);
+  return { max: Math.round(max * 10) / 10, got: Math.round(got * 10) / 10, accuracy: max ? Math.round(got / max * 1000) / 10 : 0,
+    correct, partial, wrong: results.length - correct, pureWrong: results.length - correct - partial - blank, blank, byError, weakList };
+}
+function gradeRecalcTotal() {
+  if (!gradeState) return;
+  for (const x of gradeState.results) x.score = Math.round((Number(x.max_score) || 0) * Math.max(0, Math.min(100, Number(x.partial) || 0)) / 100 * 10) / 10;
+}
+function renderGradeOut() {
+  const box = $("gradeOut");
+  if (!box || !gradeState) return;
+  gradeRecalcTotal();
+  const st = gradeCalcStats(gradeState.results);
+  const engineTxt = gradeState.engine === "ai" ? "AI 智能批改" : "本地规则批改";
+  const engineCls = gradeState.engine === "ai" ? "ai" : "rule";
+  const rows = gradeState.results.map((x, i) => {
+    const partial = Number(x.partial || 0);
+    const cls = x.correct === true ? "ok" : (partial > 0 ? "partial" : (x.correct === null ? "" : "wrong"));
+    const statusTxt = x.correct === true ? "答对" : (partial > 0 ? "部分对" : (x.correct === null ? "待人工复核" : "答错"));
+    const statusCls = x.correct === true ? "ok" : (partial > 0 ? "sun" : (x.correct === null ? "plain" : "coral"));
+    const stuCls = x.correct === true ? "ok" : (partial > 0 ? "" : "wrong");
+    return `<div class="grade-result-card ${cls}">
+      <div class="grade-q-head">
+        <span class="tag ${statusCls}">第 ${x.no} 题 · ${statusTxt}</span>
+        ${x.knowledge ? `<span class="tag ok">${esc(x.knowledge)}</span>` : ""}
+        ${x.error_type && x.correct !== true ? `<span class="tag coral">${esc(x.error_type)}</span>` : ""}
+        <span class="grade-q-score">${Number(x.score || 0)} <small style="font-size:11px;color:var(--mu);font-weight:500">/ ${x.max_score}</small></span>
+      </div>
+      ${x.question ? `<div class="q mt6">${esc(x.question)}</div>` : ""}
+      <div class="grade-answer-grid">
+        <div class="grade-answer-box stu ${stuCls}"><span>学生答案</span>${esc(x.student_answer || "（未作答）")}</div>
+        <div class="grade-answer-box"><span>标准答案</span>${esc(x.correct_answer || "—")}</div>
+      </div>
+      ${x.comment ? `<div class="grade-comment"><b>点评：</b>${esc(x.comment)}</div>` : ""}
+      ${x.suggestion ? `<div class="grade-comment sug">💡 ${esc(x.suggestion)}</div>` : ""}
+      <div class="grade-actions">
+        <span class="lbl">老师改判：</span>
+        <button class="grade-judge ${x.correct === true ? "on ok" : ""}" type="button" onclick="gradeJudge(${i},'ok')">对</button>
+        <button class="grade-judge ${x.correct === false && partial > 0 ? "on partial" : ""}" type="button" onclick="gradeJudge(${i},'partial')">半对</button>
+        <button class="grade-judge ${x.correct === false && partial <= 0 ? "on wrong" : ""}" type="button" onclick="gradeJudge(${i},'wrong')">错</button>
+        <label class="grade-score-edit">得分 <input type="number" min="0" max="${Number(x.max_score) || 0}" step="0.5" value="${Number(x.score || 0)}" onchange="gradeSetScore(${i}, this.value)"> / ${Number(x.max_score) || 0}</label>
+        <span class="sp" style="flex:1"></span>
+        <button class="btn xs ${x.addedMistake ? "ghost" : "sec"}" type="button" onclick="addGradeMistake(${i})" ${x.addedMistake ? "disabled" : ""}>${x.addedMistake ? "✓ 已加入错题本" : "＋ 加入错题本"}</button>
+      </div>
+    </div>`;
+  }).join("");
+  const errorHtml = st.byError.length
+    ? st.byError.map(([k, v]) => `<span class="tag coral">${esc(k)} × ${v}</span>`).join("")
+    : `<span class="tag ok">没有明显错题</span>`;
+  const weakHtml = st.weakList.length
+    ? st.weakList.map(([k, v]) => `<span class="tag sun">${esc(k)}${v > 1 ? ` × ${v}` : ""}</span>`).join("")
+    : `<span class="note">暂无薄弱知识点</span>`;
+  box.innerHTML = `
+    <div class="card grade-summary">
+      <div class="grade-summary-top">
+        <div class="grade-big-score"><b>${st.got}</b><span>/ ${st.max} 分</span></div>
+        <div style="flex:1;min-width:160px">
+          <div class="row" style="gap:6px;flex-wrap:wrap"><b style="font-size:14px">得分率 ${st.accuracy}%</b>
+            <span class="grade-engine-badge ${engineCls}">${engineTxt}</span>
+            ${gradeState.fallback_reason ? `<span class="grade-engine-badge rule">已自动回退</span>` : ""}</div>
+          <div class="note mt4">${esc(gradeState.summary || "已完成逐题批改。")}</div>
+        </div>
+      </div>
+      ${gradeState.fallback_reason ? `<div class="note mt6" style="color:var(--sun-ink)">提示：${esc(gradeState.fallback_reason)}</div>` : ""}
+      <div class="exam-metrics">
+        <div class="exam-metric"><b style="color:var(--ok)">${st.correct}</b><span>答对</span></div>
+        <div class="exam-metric"><b style="color:var(--sun-ink)">${st.partial}</b><span>部分对</span></div>
+        <div class="exam-metric"><b style="color:var(--coral)">${st.pureWrong}</b><span>答错</span></div>
+        <div class="exam-metric"><b>${st.blank}</b><span>未作答</span></div>
+      </div>
+      <div class="exam-breakdown mt12">
+        <div class="grade-panel"><h4>错因分布</h4><div class="chip-row">${errorHtml}</div></div>
+        <div class="grade-panel"><h4>薄弱知识点</h4><div class="chip-row">${weakHtml}</div></div>
+      </div>
+      <div class="grade-total-bar">
+        <button class="btn sm" type="button" id="btnGradeAddWrongAll">＋ 错题全部加入错题本</button>
+        <button class="btn sm sec" type="button" id="btnGradePrint">🖨 导出/打印批改报告</button>
+        <button class="btn sm ghost" type="button" id="btnGradeCopy">📋 复制评语</button>
+      </div>
+      <div class="note mt6">${esc(gradeState.disclaimer || "批改结果仅供学习参考，重要考试请以老师评分标准为准。")}</div>
+    </div>
+    ${rows}
+    <div class="card"><div class="row"><span class="note">共 ${gradeState.results.length} 题 · 可点每题下方「对 / 半对 / 错」改判，总分与统计会实时重算。</span>
+      <span class="sp"></span><button class="btn sm ghost" type="button" onclick="gradeReset()">重新批改</button></div></div>`;
+  $("btnGradeAddWrongAll").onclick = addAllGradeMistakes;
+  $("btnGradePrint").onclick = printGradeReport;
+  $("btnGradeCopy").onclick = copyGradeSummary;
+}
+window.gradeJudge = (i, verdict) => {
+  const x = gradeState && gradeState.results[i];
+  if (!x) return;
+  if (verdict === "ok") { x.correct = true; x.partial = 100; x.comment = "老师改判：答对"; x.suggestion = ""; x.error_type = "其他"; }
+  else if (verdict === "partial") { x.correct = false; x.partial = Number(x.partial) > 0 && Number(x.partial) < 100 ? x.partial : 50; x.comment = x.comment || "老师改判：部分正确"; }
+  else { x.correct = false; x.partial = 0; x.comment = "老师改判：答错，请对照标准答案订正"; x.suggestion = x.suggestion || "把标准答案拆成要点，逐点核对自己漏掉或写错的部分"; }
+  renderGradeOut();
+};
+window.gradeSetScore = (i, raw) => {
+  const x = gradeState && gradeState.results[i];
+  if (!x) return;
+  const max = Number(x.max_score) || 0;
+  const val = Math.max(0, Math.min(max, Math.round((Number(raw) || 0) * 10) / 10));
+  x.score = val;
+  x.partial = max > 0 ? Math.round(val / max * 1000) / 10 : 0;
+  if (x.partial >= 99.5) { x.correct = true; x.partial = 100; x.error_type = "其他"; x.comment = "老师改判：答对"; x.suggestion = ""; }
+  else if (val <= 0) { x.correct = false; x.partial = 0; x.error_type = x.error_type || "其他"; x.comment = "老师改判：答错，请对照标准答案订正"; }
+  else { x.correct = false; if (x.error_type === "其他" || !x.error_type) x.error_type = "其他"; if (!x.comment) x.comment = "老师改判：部分正确"; }
+  renderGradeOut();
+  toast(`第 ${x.no} 题已改为 ${val} / ${max} 分`);
+};
+window.gradeReset = () => {
+  if ($("gradeOut")) $("gradeOut").innerHTML = "";
+  gradeState = null;
+  if ($("gradeInput")) $("gradeInput").focus();
+};
+async function addGradeMistakeToBook(x) {
+  if (!x) return false;
+  const r = await api("/api/mistakes", POST({
+    question: x.question || `批改第 ${x.no} 题：${x.student_answer || "未作答"}`,
+    answer: x.student_answer || "",
+    correct_answer: x.correct_answer || "",
+    explanation: [x.comment, x.suggestion].filter(Boolean).join(" "),
+    reason: x.error_type || "作业批改",
+    subject: gradeState?.subject || "综合",
+    knowledge: x.knowledge || "",
+    stage: "", options: [],
+  }));
+  if (r && r.error) { toast(r.error); return false; }
+  return true;
+}
+window.addGradeMistake = async (i) => {
+  const x = gradeState && gradeState.results[i];
+  if (!x || x.addedMistake) return;
+  if (await addGradeMistakeToBook(x)) {
+    x.addedMistake = true; renderGradeOut(); toast(`第 ${x.no} 题已加入错题本`);
+  }
+};
+async function addAllGradeMistakes() {
+  if (!gradeState) return;
+  const targets = gradeState.results.filter((x) => x.correct !== true && !x.addedMistake);
+  if (!targets.length) { toast("没有需要加入的错题"); return; }
+  let n = 0;
+  for (const x of targets) { if (await addGradeMistakeToBook(x)) { x.addedMistake = true; n++; } }
+  renderGradeOut();
+  toast(n ? `已把 ${n} 道错题加入错题本` : "加入失败，请重试");
+}
+function gradeReportHtml() {
+  if (!gradeState) return "";
+  gradeRecalcTotal();
+  const st = gradeCalcStats(gradeState.results);
+  const items = gradeState.results.map((x) => `
+    <div class="it ${x.correct === true ? "ok" : "wrong"}">
+      <div class="hd"><b>第 ${x.no} 题 · ${x.correct === true ? "答对" : (Number(x.partial) > 0 ? "部分对" : "答错")}</b> <span>${x.score} / ${x.max_score} 分</span></div>
+      ${x.question ? `<div class="q">${esc(x.question)}</div>` : ""}
+      <div class="ans">学生：${esc(x.student_answer || "未作答")}　｜　标准：${esc(x.correct_answer || "—")}</div>
+      ${x.comment ? `<div>点评：${esc(x.comment)}${x.suggestion ? "；" + esc(x.suggestion) : ""}</div>` : ""}
+      ${x.knowledge || x.error_type ? `<div class="tag">${esc([x.knowledge, x.error_type].filter(Boolean).join(" · "))}</div>` : ""}
+    </div>`).join("");
+  return `<!DOCTYPE html><html lang="zh-CN"><head><meta charset="utf-8"><title>批改报告</title><style>
+    body{font-family:-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;color:#22312c;padding:28px;line-height:1.65;max-width:820px;margin:auto}
+    h1{font-size:21px;margin:0 0 4px}.meta{color:#68766f;font-size:12px}.sum{background:#f6f2e8;border-radius:12px;padding:14px;margin:14px 0}
+    .big{font-size:30px;font-weight:800;color:#0f766e}.it{border:1px solid #e8e0d1;border-left:4px solid #df5a54;border-radius:10px;padding:10px 12px;margin:9px 0;page-break-inside:avoid}
+    .it.ok{border-left-color:#1d9467}.hd{display:flex;justify-content:space-between;font-size:13px}.q{font-weight:600;margin:4px 0}
+    .ans{font-size:12.5px;background:#f6f2e8;border-radius:6px;padding:5px 7px;margin:4px 0}.tag{font-size:11px;color:#68766f;margin-top:3px}
+    @media print{body{padding:0}}
+  </style></head><body>
+    <h1>${esc(gradeState.subject)} 作业 / 试卷批改报告</h1>
+    <div class="meta">${new Date().toLocaleString("zh-CN")} · ${gradeState.engine === "ai" ? "AI 智能批改" : "本地规则批改"} · 仅供学习参考</div>
+    <div class="sum"><span class="big">${st.got} / ${st.max} 分</span>（得分率 ${st.accuracy}%）<br>
+      答对 ${st.correct} 题 · 部分对 ${st.partial} 题 · 答错 ${st.pureWrong} 题 · 未作答 ${st.blank} 题<br>
+      ${gradeState.summary ? esc(gradeState.summary) : ""}<br>
+      错因：${st.byError.map(([k, v]) => esc(k) + " × " + v).join("、") || "无"}<br>
+      薄弱知识点：${st.weakList.map(([k, v]) => esc(k)).join("、") || "无"}</div>
+    ${items}</body></html>`;
+}
+function printGradeReport() {
+  const html = gradeReportHtml();
+  if (!html) return;
+  const w = window.open("", "_blank");
+  if (!w) { downloadHtml(html, "批改报告.html"); toast("弹窗被拦截，已下载批改报告"); return; }
+  w.document.open(); w.document.write(html); w.document.close();
+  setTimeout(() => { try { w.focus(); w.print(); } catch (_) {} }, 300);
+}
+async function copyGradeSummary() {
+  if (!gradeState) return;
+  gradeRecalcTotal();
+  const st = gradeCalcStats(gradeState.results);
+  const text = `${gradeState.subject} 批改结果：${st.got}/${st.max} 分（得分率 ${st.accuracy}%），答对 ${st.correct} 题，部分对 ${st.partial} 题，答错 ${st.pureWrong} 题。${gradeState.summary || ""}`;
+  try { await navigator.clipboard.writeText(text); toast("评语已复制"); }
+  catch (_) { toast("复制失败，请手动选择文本"); }
 }
 
 /* ============ 学情报告（学生版 / 家长版） ============ */
@@ -2244,7 +2618,7 @@ function renderPfControls() {
   if (showGrade) {
     const counts = f.grades || {};
     const groups = pf.stage ? GRADE_GROUPS.filter((g) => g.stage === pf.stage) : GRADE_GROUPS;
-    let ghtml = `<option value="">${isK12 ? "全部年级" : "全部年级（选年级会自动切换学段）"}</option>`;
+    let ghtml = `<option value="">全部年级</option>`;
     groups.forEach((g) => {
       ghtml += `<optgroup label="${g.label}">` + g.items.map(([v, l]) => {
         const c = counts[v] || 0;
@@ -2591,20 +2965,58 @@ async function answerFill() {
   await answer(v);
 }
 
-async function explainQuestion(q) {
-  toast("AI 正在讲解…");
-  const d = await api("/api/ai/explain", POST({ question: q.question + "\n选项：" + (q.options || []).join(" ") }));
-  if (d.error) { toast(d.error); return; }
-  openSheet(`<h3>💡 AI 讲解</h3>
+let explainCtx = null;
+function openExplainSheet(q, style) {
+  explainCtx = { q, style: style || "brief" };
+  const userAns = quiz?.answered?.[q.id] && quiz?.ok?.[q.id] === false ? quiz.answered[q.id] : "";
+  const styles = [
+    ["brief", "简明讲解"], ["basic", "更基础"], ["step", "分步详解"],
+    ["wrong", userAns ? "只讲我的错因" : "常见错因"],
+  ];
+  openSheet(`<h3>💡 题目讲解</h3>
     <div class="q-text" style="font-size:14px">${esc(q.question)}</div>
-    <div class="expl ok">${esc(d.content)}</div>
-    <button class="btn full mt8" onclick="closeSheet()">知道了</button>`);
+    <div class="note mt4">标准答案：<b>${esc(q.answer || "—")}</b>${q.knowledge ? ` · 知识点：${esc(q.knowledge)}` : ""}${userAns ? ` · 你的答案：${esc(userAns)}` : ""}</div>
+    <div class="explain-style-row" id="explainStyles">${styles.map(([k, l]) => `<button type="button" data-es="${k}" class="${k === explainCtx.style ? "on" : ""}">${l}</button>`).join("")}</div>
+    <div id="explainOut"><div class="card"><span class="spin"></span> AI 正在准备讲解…</div></div>
+    ${q.explanation ? `<details class="mt8" open><summary class="note" style="cursor:pointer">查看标准解析（不依赖 AI，可先核对）</summary><div class="expl mt8">${esc(q.explanation)}</div></details>` : ""}
+    <div class="row mt8"><button class="btn sm ghost" type="button" onclick="reportQuestionFromSheet()">⚠️ 题目有误</button><span class="sp" style="flex:1"></span><button class="btn sm" type="button" onclick="closeSheet()">知道了</button></div>`);
+  document.querySelectorAll("#explainStyles [data-es]").forEach((b) => (b.onclick = () => {
+    document.querySelectorAll("#explainStyles [data-es]").forEach((x) => x.classList.remove("on"));
+    b.classList.add("on");
+    loadExplain(explainCtx.q, b.dataset.es);
+  }));
+  loadExplain(q, explainCtx.style);
 }
+async function explainQuestion(q) { openExplainSheet(q, "brief"); }
+window.reportQuestionFromSheet = () => { if (explainCtx?.q) reportQuestion(explainCtx.q); };
+async function loadExplain(q, style) {
+  const out = $("explainOut");
+  if (!out) return;
+  out.innerHTML = `<div class="card"><span class="spin"></span> AI 正在讲解…</div>`;
+  const userAns = quiz?.answered?.[q.id] && quiz?.ok?.[q.id] === false ? quiz.answered[q.id] : "";
+  let d;
+  try {
+    d = await api("/api/ai/explain", POST({
+      question: q.question || "", options: q.options || [], answer: q.answer || "",
+      explanation: q.explanation || "", style, user_answer: userAns, subject: q.subject || "",
+    }));
+  } catch (err) { d = { error: err && err.message ? err.message : "网络异常" }; }
+  if (!out.isConnected) return;
+  if (!d || d.error) {
+    out.innerHTML = `<div class="card err"><b>AI 讲解暂时不可用</b><div class="note mt4">${esc(d && d.error || "请稍后再试")}<br>可以先看下面的标准解析，或换「简明讲解」重试。</div>
+      <button class="btn sm ghost mt8" type="button" onclick="loadExplain(explainCtx.q,'${style}')">重试</button></div>`;
+    return;
+  }
+  out.innerHTML = `<div class="expl ok" style="white-space:pre-wrap;line-height:1.75">${esc(d.content || "")}</div>
+    <div class="note mt4">AI 讲解由 ${esc(d.provider || "模型")} 生成，仅作学习参考；如与标准答案或老师讲解不一致，请以教材和老师为准。</div>`;
+}
+window.loadExplain = loadExplain;
 
-/* ---------------- 模考 ---------------- */
+/* ---------------- 模考 2.0 ---------------- */
 let exam = null;
 let ef = { stage: "", grade: "", subject: "", difficulty: 0, _init: false };
 let efFacets = null, efBound = false;
+const EXAM_DRAFT_KEY = "eb_exam_draft_v2";
 
 function efParams() {
   const p = {};
@@ -2612,7 +3024,84 @@ function efParams() {
   if (ef.difficulty) p.difficulty = String(ef.difficulty);
   return p;
 }
+function fmtClock(sec) {
+  sec = Math.max(0, Math.round(sec || 0));
+  const h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60), ss = sec % 60;
+  return h ? `${h}:${String(m).padStart(2, "0")}:${String(ss).padStart(2, "0")}` : `${m}:${String(ss).padStart(2, "0")}`;
+}
+function fmtDur(sec) {
+  sec = Math.max(0, Math.round(sec || 0));
+  const m = Math.floor(sec / 60), ss = sec % 60;
+  return m >= 60 ? `${Math.floor(m / 60)} 小时 ${m % 60} 分` : (m ? `${m} 分 ${ss} 秒` : `${ss} 秒`);
+}
+function readExamDraft() {
+  try {
+    const d = JSON.parse(localStorage.getItem(EXAM_DRAFT_KEY) || "null");
+    if (!d || d.v !== 2 || !Array.isArray(d.list) || !d.list.length) return null;
+    return d;
+  } catch (_) { return null; }
+}
+function saveExamDraft() {
+  if (!exam || exam.submitted) return;
+  try {
+    const remainingMs = exam.paused ? exam.remainingMs : Math.max(0, exam.deadline - Date.now());
+    localStorage.setItem(EXAM_DRAFT_KEY, JSON.stringify({
+      v: 2, savedAt: Date.now(), list: exam.list, answers: exam.answers, marks: exam.marks,
+      idx: exam.idx, elapsedMs: exam.elapsedMs, durationMin: exam.durationMin,
+      meta: exam.meta, remainingMs, paused: !!exam.paused,
+    }));
+  } catch (_) { /* 本地存储满时不影响作答 */ }
+}
+function clearExamDraft() { try { localStorage.removeItem(EXAM_DRAFT_KEY); } catch (_) {} }
+
+function renderExamDraftBanner() {
+  const box = $("examDraftBox");
+  if (!box) return;
+  if (exam && !exam.submitted) { box.innerHTML = ""; return; }
+  const d = readExamDraft();
+  if (!d) { box.innerHTML = ""; return; }
+  const answered = Object.values(d.answers || {}).filter(Boolean).length;
+  const left = d.paused ? (d.remainingMs || 0) : Math.max(0, (d.savedAt || Date.now()) + (d.remainingMs || 0) - Date.now());
+  box.innerHTML = `<div class="exam-draft">
+    <span>📝 检测到未交卷的模考草稿：<b>${esc(d.meta?.title || "模拟考试")}</b>，已答 ${answered}/${d.list.length} 题${left > 0 ? `，约剩 ${fmtClock(left / 1000)}` : "，已超时"}</span>
+    <span class="sp" style="flex:1"></span>
+    <button class="btn xs" type="button" onclick="resumeExamDraft()">继续上次模考</button>
+    <button class="btn xs ghost" type="button" onclick="discardExamDraft()">放弃草稿</button>
+  </div>`;
+}
+window.resumeExamDraft = () => {
+  const d = readExamDraft();
+  if (!d) { toast("没有找到模考草稿"); renderExamDraftBanner(); return; }
+  if (exam && exam.timer) clearInterval(exam.timer);
+  const remaining = Number(d.remainingMs) || 0;
+  exam = {
+    list: d.list, answers: d.answers || {}, marks: d.marks || {}, idx: Math.min(Number(d.idx) || 0, d.list.length - 1),
+    submitted: false, startedAt: Date.now(), elapsedMs: Number(d.elapsedMs) || 0,
+    paused: !!d.paused, remainingMs: Math.max(0, remaining),
+    durationMin: Number(d.durationMin) || 0, meta: d.meta || {},
+    deadline: Date.now() + Math.max(0, remaining),
+  };
+  if ($("examSetup")) $("examSetup").hidden = true;
+  if ($("examHistory")) $("examHistory").hidden = true;
+  if ($("examDraftBox")) $("examDraftBox").innerHTML = "";
+  renderExam();
+  startExamTimer();
+  setTimeout(() => $("examArea")?.scrollIntoView({ behavior: "smooth", block: "start" }), 50);
+  if (!exam.paused && remaining <= 0) setTimeout(() => submitExam(true), 250);
+  else toast("已恢复上次模考");
+};
+window.discardExamDraft = () => {
+  clearExamDraft(); renderExamDraftBanner(); toast("已放弃草稿");
+};
+
 async function loadExamInit() {
+  if (exam && !exam.submitted) {
+    if ($("examSetup")) $("examSetup").hidden = true;
+    if ($("examHistory")) $("examHistory").hidden = true;
+    if ($("examDraftBox")) $("examDraftBox").innerHTML = "";
+    renderExam();
+    return;
+  }
   if (!obProfileData) obProfileData = await api("/api/profile");
   const prof = obProfileData.profile || {};
   if (!ef._init) {
@@ -2626,7 +3115,9 @@ async function loadExamInit() {
     ef._init = true;
   }
   ensureEfBound();
+  renderExamDraftBanner();
   await refreshEfFacets();
+  loadExamHistory();
 }
 function ensureEfBound() {
   if (efBound) return; efBound = true;
@@ -2642,6 +3133,7 @@ function ensureEfBound() {
   };
   $("efDiff").onchange = async () => { ef.difficulty = parseInt($("efDiff").value, 10) || 0; await refreshEfFacets(); };
   $("examCount").onchange = () => updateEfMeta();
+  if ($("examDur")) $("examDur").onchange = () => updateEfMeta();
   $("btnExamStart").onclick = () => startExam();
   $("btnExamOffline").onclick = () => offlineExamPack();
 }
@@ -2680,7 +3172,7 @@ function renderEfControls() {
   $("efGradeLabel").textContent = ["parent", "teacher"].includes((obProfileData?.profile || {}).stage) && isK12
     ? (obProfileData.profile.stage === "parent" ? "孩子年级" : "所教年级") : "年级";
   const subs = Object.entries(f.subjects || {}).filter(([k]) => !ef.stage || k.startsWith(ef.stage + "/"));
-  let shtml = `<option value="">全部科目（混合卷）</option>`;
+  let shtml = `<option value="">全部科目（综合卷）</option>`;
   if (ef.stage) shtml += subs.map(([k, v]) => {
     const su = k.split("/").slice(1).join("/");
     return `<option value="${esc(su)}">${esc(su)}（${v} 题）</option>`;
@@ -2692,177 +3184,508 @@ function renderEfControls() {
   }
   setSelectHtml($("efSubject"), shtml, ef.subject);
   $("efDiff").value = String(ef.difficulty || 0);
-  $("efHint").textContent = `本次范围：${[ef.stage, ef.grade ? gradeLabel(ef.grade) : "", ef.subject || "混合科目", ef.difficulty ? ["", "基础", "提高", "冲刺"][ef.difficulty] : ""].filter(Boolean).join(" · ") || "全部题库"}`;
   updateEfMeta();
 }
 function updateEfMeta() {
   const count = parseInt($("examCount")?.value, 10) || 20;
   const total = Number(efFacets?.total) || 0;
-  const dur = Math.max(3, Math.round(count * 1.2));
+  const autoMin = Math.max(3, Math.round(count * 1.2));
+  const chosen = parseInt($("examDur")?.value, 10) || 0;
+  const dur = chosen > 0 ? chosen : autoMin;
   if ($("efDuration")) $("efDuration").textContent = `约 ${dur} 分钟 · 共 ${count} 题`;
   if ($("efHint") && efFacets) {
     const scope = [ef.stage, ef.grade ? gradeLabel(ef.grade) : "", ef.subject || "混合科目", ef.difficulty ? ["", "基础", "提高", "冲刺"][ef.difficulty] : ""].filter(Boolean).join(" · ") || "全部题库";
-    $("efHint").textContent = `本次范围：${scope}，当前有 ${total} 题可选；交卷后会自动把错题收进错题本。`;
+    const per = Math.round((dur * 60 / Math.max(1, Math.min(count, total || count))) || 0);
+    $("efHint").textContent = `本次范围：${scope}，共 ${total} 题可选 · 预计每题 ${per} 秒 · 交卷后生成得分、用时、知识点正确率与模考趋势。`;
   }
   if ($("btnExamStart")) $("btnExamStart").disabled = total <= 0;
 }
 
 async function startExam() {
+  if (exam && !exam.submitted && exam.timer) {
+    if (!window.confirm("当前有一场未交卷的模考，重新开始会丢弃当前作答，继续吗？")) return;
+    clearInterval(exam.timer); exam = null;
+  }
   const count = parseInt($("examCount").value) || 20;
   const qs = new URLSearchParams(efParams());
   qs.set("count", count);
   const d = await api("/api/questions?" + qs.toString());
   if (!d.questions || !d.questions.length) { toast("当前范围内没有可用题目，请放宽年级或科目"); return; }
+  const n = d.questions.length;
+  const chosenDur = parseInt($("examDur")?.value, 10) || 0;
+  const durMin = chosenDur > 0 ? chosenDur : Math.max(3, Math.round(n * 1.2));
+  const title = [ef.grade ? gradeLabel(ef.grade) : ef.stage, ef.subject || "综合"].filter(Boolean).join("") + " 模拟考试";
   exam = {
-    list: d.questions, answers: {}, idx: 0,
-    deadline: Date.now() + Math.max(3, Math.round(d.questions.length * 1.2)) * 60000,
-    submitted: false,
+    list: d.questions, answers: {}, marks: {}, idx: 0, submitted: false, paused: false,
+    startedAt: Date.now(), elapsedMs: 0, durationMin: durMin, remainingMs: durMin * 60000,
+    deadline: Date.now() + durMin * 60000,
+    meta: { title, subject: ef.subject || "综合", stage: ef.stage || "", grade: ef.grade || "", difficulty: ef.difficulty || 0, duration_min: durMin },
   };
   if ($("examSetup")) $("examSetup").hidden = true;
+  if ($("examHistory")) $("examHistory").hidden = true;
+  if ($("examDraftBox")) $("examDraftBox").innerHTML = "";
   renderExam();
+  startExamTimer();
+  saveExamDraft();
   setTimeout(() => { $("examArea")?.scrollIntoView({ behavior: "smooth", block: "start" }); }, 60);
-  exam.timer = setInterval(renderExamClock, 1000);
 }
-
+function startExamTimer() {
+  if (exam && exam.timer) clearInterval(exam.timer);
+  if (!exam) return;
+  exam.timer = setInterval(() => {
+    if (!exam || exam.submitted) return;
+    if (exam.paused) return;
+    exam.elapsedMs += 1000;
+    if (exam.elapsedMs % 10000 === 0) saveExamDraft();
+    renderExamClock();
+    const left = exam.deadline - Date.now();
+    if (left <= 0) { clearInterval(exam.timer); exam.timer = null; submitExam(true); }
+  }, 1000);
+  renderExamClock();
+}
+function examLeftMs() {
+  if (!exam) return 0;
+  return exam.paused ? Math.max(0, exam.remainingMs || 0) : Math.max(0, exam.deadline - Date.now());
+}
 function renderExamClock() {
   if (!exam || exam.submitted) return;
-  const left = Math.max(0, exam.deadline - Date.now());
-  const m = Math.floor(left / 60000), s = Math.floor((left % 60000) / 1000);
+  const left = examLeftMs();
   const el = $("examClock");
   if (el) {
-    el.textContent = `${m}:${String(s).padStart(2, "0")}`;
-    el.style.color = left < 60000 ? "var(--err)" : "";
+    el.textContent = exam.paused ? "已暂停" : fmtClock(left / 1000);
+    el.classList.toggle("low", !exam.paused && left < 60000);
+    el.classList.toggle("paused", !!exam.paused);
   }
-  if (left === 0) submitExam(true);
+  const el2 = $("examClock2");
+  if (el2) {
+    el2.textContent = exam.paused ? "已暂停" : fmtClock(left / 1000);
+    el2.classList.toggle("low", !exam.paused && left < 60000);
+    el2.classList.toggle("paused", !!exam.paused);
+  }
 }
-
+window.toggleExamPause = () => {
+  if (!exam || exam.submitted) return;
+  if (!exam.paused) {
+    exam.remainingMs = examLeftMs();
+    exam.paused = true;
+  } else {
+    exam.paused = false;
+    exam.deadline = Date.now() + Math.max(0, exam.remainingMs || 0);
+  }
+  saveExamDraft(); renderExam(); renderExamClock();
+};
+window.toggleExamMark = () => {
+  if (!exam || exam.submitted) return;
+  const q = exam.list[exam.idx];
+  exam.marks[q.id] = !exam.marks[q.id];
+  saveExamDraft(); renderExam();
+};
 function renderExam() {
   const area = $("examArea");
+  if (!area) return;
   if (!exam) { area.innerHTML = ""; return; }
   const q = exam.list[exam.idx];
+  const answeredN = exam.list.filter((it) => String(exam.answers[it.id] ?? "").trim() !== "").length;
+  const markedN = exam.list.filter((it) => exam.marks[it.id]).length;
+  const isMarked = !!exam.marks[q.id];
   const opts = (q.options || []).map((op, i) => {
     const L = /^[A-F][..、)）]/.test(op.trim()) ? op.trim()[0].toUpperCase() : String.fromCharCode(65 + i);
     const sel = exam.answers[q.id] === L ? " sel" : "";
-    return `<button class="opt${sel}" data-l="${L}"><span class="lt">${L}</span>
+    return `<button class="opt${sel}" data-l="${L}" type="button" ${exam.paused ? "disabled" : ""}><span class="lt">${L}</span>
       <span class="tx">${esc(op.replace(/^\s*[A-F]\s*[..、)）]\s*/, ""))}</span></button>`;
   }).join("");
-  const nav = exam.list.map((it, i) =>
-    `<button class="btn xs ${i === exam.idx ? "" : "ghost"}" style="${exam.answers[it.id] ? "background:var(--p);color:#fff" : ""}"
-      onclick="examJump(${i})">${i + 1}</button>`).join(" ");
+  const nav = exam.list.map((it, i) => {
+    const ans = String(exam.answers[it.id] ?? "").trim() !== "";
+    const cls = ["qcard"];
+    if (ans) cls.push("answered");
+    if (exam.marks[it.id]) cls.push("marked");
+    if (i === exam.idx) cls.push("cur");
+    return `<button class="${cls.join(" ")}" type="button" onclick="examJump(${i})" aria-label="第 ${i + 1} 题">${i + 1}</button>`;
+  }).join("");
+  const progress = Math.round((answeredN / exam.list.length) * 100);
+  const qMeta = [q.subject, q.knowledge, q.difficulty ? ["", "★ 基础", "★★ 提高", "★★★ 冲刺"][q.difficulty] : "", q.type].filter(Boolean);
+  const pausedHtml = exam.paused ? `<div class="exam-paused"><b>⏸ 考试已暂停</b><div class="note">暂停期间不计时，可以安心处理其他事情。点击下方按钮继续作答。</div>
+    <button class="btn mt8" type="button" onclick="toggleExamPause()">▶ 继续考试</button></div>` : "";
   area.innerHTML = `
-    <div class="card">
-      <div class="row">
-        <span class="tag">${exam.idx + 1} / ${exam.list.length}</span>
+    <div class="card exam-running">
+      <div class="row exam-toolbar">
+        <span class="tag">第 ${exam.idx + 1} / ${exam.list.length} 题</span>
+        <span class="exam-clock ${exam.paused ? "paused" : ""}" id="examClock2">--:--</span>
         <span class="sp"></span>
+        <button class="btn xs ghost" type="button" onclick="toggleExamPause()">${exam.paused ? "▶ 继续" : "⏸ 暂停"}</button>
         <button class="btn xs ghost" type="button" onclick="resetExamSetup()">⚙️ 改范围</button>
-        <span class="note">剩余 <b class="mono" id="examClock">--:--</b></span>
       </div>
-      <div class="q-text">${esc(q.question)}</div>
-      <div class="opts">${opts}</div>
-      ${(q.options && q.options.length) ? "" : `<div class="mt8"><label>${q.type === "诗句接龙" ? "接下一句" : "作答"}</label>
-        <input class="inp" id="examFill" placeholder="输入答案（交卷后统一判分）" value="${esc(String(exam.answers[q.id] || ""))}"></div>`}
-      <div class="row mt14">
-        <button class="btn sm ghost" onclick="examJump(${exam.idx - 1})" ${exam.idx === 0 ? "disabled" : ""}>← 上一题</button>
-        <button class="btn sm ghost" onclick="examJump(${exam.idx + 1})" ${exam.idx >= exam.list.length - 1 ? "disabled" : ""}>下一题 →</button>
-        <span class="sp"></span>
-        <button class="btn sm err" onclick="submitExam(false)">交卷</button>
+      <div class="qprog mt8"><i style="width:${progress}%"></i></div>
+      <div class="row" style="justify-content:space-between;font-size:11.5px;color:var(--mu);margin-bottom:8px">
+        <span>已答 ${answeredN} / ${exam.list.length} 题${markedN ? ` · ★ 标记 ${markedN} 题` : ""}</span>
+        <span>${exam.paused ? "已暂停，不计时" : "时间到会自动交卷"}</span>
+      </div>
+      ${pausedHtml}
+      <div class="${exam.paused ? "exam-content-paused" : ""}" ${exam.paused ? 'style="display:none"' : ""}>
+        <div class="q-text">${esc(q.question)}</div>
+        <div class="opts">${opts}</div>
+        ${(q.options && q.options.length) ? "" : `<div class="mt8"><label>${q.type === "诗句接龙" ? "接下一句" : "作答"}</label>
+          <textarea class="inp" id="examFill" rows="2" placeholder="输入答案（交卷后统一判分）">${esc(String(exam.answers[q.id] || ""))}</textarea></div>`}
+        <div class="exam-qmeta">${qMeta.map((m) => `<span class="tag plain">${esc(m)}</span>`).join("")}
+          ${isMarked ? `<span class="tag sun">★ 已标记</span>` : ""}</div>
+        <div class="row mt14">
+          <button class="btn sm ghost" type="button" onclick="examJump(${exam.idx - 1})" ${exam.idx === 0 ? "disabled" : ""}>← 上一题</button>
+          <button class="btn sm ghost" type="button" onclick="toggleExamMark()">${isMarked ? "★ 取消标记" : "☆ 标记本题"}</button>
+          <span class="sp"></span>
+          <button class="btn sm ghost" type="button" onclick="examJump(${exam.idx + 1})" ${exam.idx >= exam.list.length - 1 ? "disabled" : ""}>下一题 →</button>
+          <button class="btn sm coral" type="button" onclick="submitExam(false)">交卷</button>
+        </div>
       </div>
     </div>
-    <div class="card tight"><h3>答题卡</h3><div class="row" style="gap:6px">${nav}</div></div>`;
+    <div class="card tight">
+      <div class="row"><h3 style="margin:0">🗂 答题卡</h3><span class="sp"></span>
+        <button class="btn sm ${answeredN === exam.list.length ? "" : "sec"}" type="button" onclick="submitExam(false)">交卷（已答 ${answeredN}/${exam.list.length}）</button></div>
+      <div class="exam-legend"><span><i class="ans"></i>已答</span><span><i></i>未答</span><span><i class="mark"></i>已标记</span><span><i class="cur"></i>当前题</span></div>
+      <div class="qcard-grid">${nav}</div>
+    </div>`;
   area.querySelectorAll(".opt").forEach((b) => (b.onclick = () => {
-    exam.answers[q.id] = b.dataset.l; renderExam(); renderExamClock();
+    if (!exam || exam.paused) return;
+    exam.answers[q.id] = b.dataset.l; saveExamDraft(); renderExam();
   }));
   const ef = $("examFill");
-  if (ef) ef.addEventListener("input", () => { exam.answers[q.id] = ef.value; });
+  if (ef) ef.addEventListener("input", () => { if (exam) { exam.answers[q.id] = ef.value; saveExamDraft(); } });
   renderExamClock();
 }
-window.examJump = (i) => { if (exam && i >= 0 && i < exam.list.length) { exam.idx = i; renderExam(); } };
+window.examJump = (i) => {
+  if (!exam || exam.submitted) return;
+  if (exam.paused) { toast("考试已暂停，继续后再答题"); return; }
+  if (i >= 0 && i < exam.list.length) { exam.idx = i; saveExamDraft(); renderExam(); }
+};
 window.resetExamSetup = () => {
-  if (exam && exam.timer) clearInterval(exam.timer);
-  exam = null;
+  if (exam && !exam.submitted && exam.timer) {
+    if (!window.confirm("确定放弃当前模考吗？当前作答不会保存到成绩记录。")) return;
+    clearInterval(exam.timer);
+  }
+  exam = null; clearExamDraft();
   if ($("examSetup")) $("examSetup").hidden = false;
+  if ($("examHistory")) $("examHistory").hidden = false;
   if ($("examArea")) $("examArea").innerHTML = "";
-  refreshEfFacets();
+  if ($("examDraftBox")) $("examDraftBox").innerHTML = "";
+  refreshEfFacets(); loadExamHistory();
   setTimeout(() => $("examSetup")?.scrollIntoView({ behavior: "smooth", block: "start" }), 40);
 };
-
+function examConfirmSubmit() {
+  const blank = exam.list.filter((q) => String(exam.answers[q.id] ?? "").trim() === "").length;
+  const marked = exam.list.filter((q) => exam.marks[q.id]).length;
+  openSheet(`<h3>📝 确认交卷</h3>
+    <p class="note">还有 <b>${blank}</b> 题未作答${marked ? `，<b>${marked}</b> 题被标记为疑难题` : ""}。交卷后会立即判分并生成模考分析，未作答按失分计入。</p>
+    <div class="row mt8">
+      <button class="btn ghost sm" type="button" onclick="closeSheet()">继续检查</button>
+      <button class="btn sm" type="button" id="examForceSubmit">确认交卷</button>
+    </div>`);
+  $("examForceSubmit").onclick = () => { closeSheet(); exam._forceSubmit = true; submitExam(false); };
+}
 async function submitExam(auto) {
   if (!exam || exam.submitted) return;
+  if (!auto && !exam._forceSubmit) {
+    const blank = exam.list.filter((q) => String(exam.answers[q.id] ?? "").trim() === "").length;
+    const marked = exam.list.filter((q) => exam.marks[q.id]).length;
+    if (blank > 0 || marked > 0) { examConfirmSubmit(); return; }
+  }
   exam.submitted = true;
-  clearInterval(exam.timer);
+  if (exam.timer) { clearInterval(exam.timer); exam.timer = null; }
   const payload = exam.list.map((q) => ({ id: q.id, answer: exam.answers[q.id] || "" }));
-  const d = await api("/api/answer-batch", POST({ answers: payload }));
+  const meta = Object.assign({}, exam.meta, {
+    elapsed_sec: Math.max(1, Math.round((exam.elapsedMs || 0) / 1000)),
+    duration_min: exam.durationMin,
+    marked_count: exam.list.filter((q) => exam.marks[q.id]).length,
+  });
+  let d;
+  try { d = await api("/api/answer-batch", POST({ answers: payload, exam: meta })); }
+  catch (err) { d = { error: err && err.message ? err.message : "网络异常" }; }
   if (!d || d.error) {
-    exam.submitted = false;
-    if (exam.remaining !== undefined) { /* timer already stopped; user can still retry submission */ }
-    toast((d && d.error) || "交卷失败，请检查本地服务后重试");
+    exam.submitted = false; exam._forceSubmit = false;
+    if (!auto) startExamTimer(); else { exam.paused = true; exam.remainingMs = 0; }
+    toast((d && d.error) || "交卷失败，请检查服务后重试");
+    renderExam();
     return;
   }
+  exam._forceSubmit = false;
+  clearExamDraft();
+  renderExamResult(d, auto);
+  loadExamHistory();
+}
+function renderExamResult(d, auto) {
+  const log = d.exam_log || {};
   const gradedMap = new Map((d.results || []).map((r) => [r.id, r.correct]));
-  const okOf = (q) => {
-    const a = exam.answers[q.id];
-    if (!a) return null;
-    if (gradedMap.has(q.id)) return gradedMap.get(q.id) === true;
-    return String(a).trim().toUpperCase() === String(q.answer || "").trim().toUpperCase();
+  const score = Number(log.score ?? 0);
+  const ringCls = score >= 85 ? "good" : score >= 60 ? "mid" : "low";
+  const gradeTitle = score >= 90 ? "太稳了，继续保持！" : score >= 80 ? "发挥不错，再补薄弱点" : score >= 60 ? "基础尚可，重点补漏" : "别灰心，先把错题吃透";
+  const comp = log.comparison || {};
+  let deltaHtml = "";
+  if (comp.prev_id !== undefined) {
+    const delta = Number(comp.score_delta || 0);
+    const cls = delta > 0 ? "up" : delta < 0 ? "down" : "";
+    const txt = delta > 0 ? `↑ 较上次 +${delta} 分` : delta < 0 ? `↓ 较上次 ${delta} 分` : "与上次持平";
+    deltaHtml = `<span class="exam-delta ${cls}">${txt}</span>`;
+  }
+  const metric = (v, l) => `<div class="exam-metric"><b>${v}</b><span>${l}</span></div>`;
+  const panel = (title, rows, limit) => {
+    const list = (rows || []).slice(0, limit || 8);
+    if (!list.length) return "";
+    return `<div class="exam-panel"><h4>${title}</h4>${list.map((x) => {
+      const nm = String(x.name || ""); const short = nm.length > 16 ? nm.slice(0, 16) + "…" : nm;
+      return hBar(`${short}（${x.correct}/${x.total}）`, x.accuracy);
+    }).join("")}</div>`;
   };
-  const right = gradedMap.size ? (Number.isFinite(d.correct) ? d.correct : exam.list.filter((q) => okOf(q) === true).length)
-    : exam.list.filter((q) => okOf(q) === true).length;
-  const blank = exam.list.filter((q) => !exam.answers[q.id]).length;
-  const detail = exam.list.map((q, i) => {
-    const a = exam.answers[q.id];
-    const ok = okOf(q);
-    const tagCls = ok === null ? "plain" : (ok ? "ok" : "err");
-    const tagTxt = ok === null ? "未答" : (ok ? "✓" : "✗");
-    return `<div class="item"><div class="row"><span class="tag ${tagCls}">${i + 1} ${tagTxt}</span>
-      <span class="note">${esc(q.subject || "")} ${esc(q.knowledge || "")}</span></div>
+  const weak = (log.weak_points || []).length
+    ? `<div class="exam-panel"><h4>🎯 优先补强</h4><div class="chip-row">${log.weak_points.map((w) => `<span class="tag coral">${esc(w.name)} · ${w.accuracy}%</span>`).join("")}</div><p class="note mt8">建议先回到错题本，把对应知识点的题重做一遍，再刷新题巩固。</p></div>`
+    : `<div class="exam-panel"><h4>🎯 优先补强</h4><p class="note">本次没有明显低于 80% 的知识点。保持节奏，可以尝试提高难度或缩短用时。</p></div>`;
+  const detailsHtml = exam.list.map((q, i) => {
+    let ok = gradedMap.has(q.id) ? gradedMap.get(q.id) : null;
+    const a = exam.answers[q.id] || "";
+    if (!gradedMap.has(q.id) && a) ok = String(a).trim().toUpperCase() === String(q.answer || "").trim().toUpperCase();
+    if (!String(q.answer || "").trim()) ok = null;
+    const cls = ok === true ? "right" : ok === false ? "wrong" : "blank";
+    const tagTxt = ok === true ? "✓ 答对" : ok === false ? "✗ 答错" : "— 未答/未计分";
+    return `<div class="exam-detail-item ${cls}">
+      <div class="row"><span class="tag ${cls === "right" ? "ok" : cls === "wrong" ? "coral" : "plain"}">${i + 1} · ${tagTxt}</span>
+        <span class="sp"></span><span class="note">${esc([q.subject, q.knowledge, q.difficulty ? ["", "基础", "提高", "冲刺"][q.difficulty] : ""].filter(Boolean).join(" · "))}</span></div>
       <div class="q" style="margin-top:7px">${esc(q.question)}</div>
-      <div class="meta">你的答案：${esc(a || "未作答")} · 正确：${esc(q.answer)}</div>
-      ${q.explanation ? `<div class="expl ${ok === null ? "" : (ok ? "ok" : "err")}" style="margin-top:8px">${esc(q.explanation)}</div>` : ""}</div>`;
+      <div class="meta" style="margin-top:5px">你的答案：<b>${esc(a || "未作答")}</b> · 正确答案：<b>${esc(q.answer || "—")}</b></div>
+      ${q.explanation ? `<div class="expl ${ok === true ? "ok" : ok === false ? "err" : ""}" style="margin-top:7px">${esc(q.explanation)}</div>` : ""}
+    </div>`;
   }).join("");
+  const wrongCount = (log.wrong ?? 0);
   $("examArea").innerHTML = `
-    <div class="card hero"><h3 style="color:#fff">${auto ? "⏰ 时间到，已自动交卷" : "📝 交卷完成"}</h3>
-      <div class="grid c3" style="margin-top:10px">
-        <div class="stat"><div class="n">${right}</div><div class="l">答对</div></div>
-        <div class="stat"><div class="n err">${exam.list.length - right - blank}</div><div class="l">答错</div></div>
-        <div class="stat"><div class="n warn">${blank}</div><div class="l">未作答</div></div>
+    <div class="card exam-result-hero">
+      <div class="exam-score-row">
+        <div class="exam-score-ring ${ringCls}"><b>${score}</b><span>满分 100</span></div>
+        <div class="exam-score-main">
+          <h3>${auto ? "⏰ 时间到，已自动交卷" : "📝 交卷完成"} · ${gradeTitle}</h3>
+          <div class="note">${esc(log.title || exam.meta.title)} · ${esc((log.created || "").slice(0, 16).replace("T", " "))}</div>
+          <div class="row mt8" style="gap:6px">${deltaHtml}${log.marked ? `<span class="exam-delta">★ 标记 ${log.marked} 题</span>` : ""}</div>
+        </div>
       </div>
-      <p class="mt8">正确率 ${Math.round(right / exam.list.length * 100)}%，错题已自动进错题本与复习队列。</p>
-      <div class="row mt8"><button class="btn sm sec" type="button" onclick="resetExamSetup()">🔄 再考一套（重新选范围）</button></div>
+      <div class="exam-metrics">
+        ${metric(`${log.correct ?? 0}`, "答对")}${metric(`${Math.max(0, (log.wrong ?? 0) - (log.blank ?? 0))}`, "答错")}${metric(`${log.blank ?? 0}`, "未作答")}
+        ${metric(`${log.accuracy ?? score}%`, "正确率")}${metric(`${fmtDur(log.elapsed_sec || 0)}`, "总用时")}${metric(`${log.total_scored ?? log.total ?? exam.list.length}`, "计分题")}
+      </div>
+      <div class="row mt8" style="flex-wrap:wrap;gap:6px">
+        ${wrongCount > 0 ? `<button class="btn sm sec" type="button" onclick="examRedoWrong()">🔁 只重做失分题（${wrongCount}）</button>` : ""}
+        <button class="btn sm sec" type="button" onclick="downloadExamWord()">⬇️ 导出本次试卷 Word</button>
+        <button class="btn sm ghost" type="button" onclick="go('mistakes')">📕 去错题本</button>
+        <button class="btn sm ghost" type="button" onclick="go('report')">📊 查看学情报告</button>
+        <button class="btn sm ghost" type="button" onclick="resetExamSetup()">🔄 再考一套</button>
+      </div>
     </div>
-    <div class="card"><h3>逐题解析</h3>${detail}</div>`;
-  toast("成绩已记录");
+    <div class="card"><h3>📊 这次考得怎么样</h3>
+      <div class="exam-breakdown">
+        ${panel("按难度", log.by_difficulty, 4)}
+        ${panel("按知识点", log.by_knowledge, 8)}
+        ${panel("按章节", log.by_chapter, 6)}
+        ${panel("按题型", log.by_type, 5)}
+        ${weak}
+      </div>
+    </div>
+    <div class="card"><h3>📖 逐题解析</h3>${detailsHtml}</div>`;
+  const detailMap = new Map((log.details || []).map((x) => [x.id, x]));
+  window.__examLastWrong = exam.list.filter((q) => {
+    const dt = detailMap.get(q.id);
+    if (dt) return dt.has_answer !== false && dt.correct !== true;
+    const ok = gradedMap.has(q.id) ? gradedMap.get(q.id) : null;
+    return ok === false || (ok === null && !String(q.answer || "").trim());
+  });
+  setTimeout(() => $("examArea")?.scrollIntoView({ behavior: "smooth", block: "start" }), 40);
+  toast("成绩已记录，错题已自动加入错题本");
+}
+window.downloadExamWord = () => {
+  if (!exam || !Array.isArray(exam.list) || !exam.list.length) { toast("当前没有可导出的试卷"); return; }
+  downloadWordQuiz((exam.meta && exam.meta.title) || "模拟试卷", (exam.meta && exam.meta.subject) || "综合", exam.list, {
+    includeAnswers: true, showMeta: true, note: "模拟考原题 · 可编辑 Word",
+  });
+};
+window.examRedoWrong = () => {
+  const wrong = (window.__examLastWrong || []).filter((q) => q && q.id);
+  if (!wrong.length) { toast("本次没有失分题"); return; }
+  closeSheet();
+  quiz = { list: wrong, idx: 0, answered: {}, ok: {}, mode: "exam_redo" };
+  go("practice");
+  renderQuestion();
+  toast(`已载入 ${wrong.length} 道失分题`);
+};
+async function loadExamHistory() {
+  const box = $("examHistory");
+  if (!box) return;
+  const d = await api("/api/exam/logs");
+  if (!d || d.error || !(d.logs || []).length) { box.innerHTML = ""; return; }
+  const logs = d.logs || [];
+  const vals = logs.slice(0, 8).reverse().map((x) => Number(x.score) || 0);
+  const labels = logs.slice(0, 8).reverse().map((x) => String(x.created || "").slice(5, 10));
+  const items = logs.slice(0, 6).map((x) => `
+    <div class="exam-history-item">
+      <div class="exam-history-score ${Number(x.score) < 60 ? "low" : ""}">${Number(x.score) || 0}</div>
+      <div class="exam-history-main"><b>${esc(x.title || "模拟考试")}</b>
+        <div class="note">${esc(String(x.created || "").slice(0, 16).replace("T", " "))} · 正确率 ${x.accuracy ?? x.score}% · 用时 ${fmtDur(x.elapsed_sec || 0)} · ${x.answered ?? 0}/${x.total ?? 0} 题${(x.weak_points || [])[0] ? ` · 薄弱：${esc(x.weak_points[0].name)}` : ""}</div></div>
+      <button class="btn xs ghost" type="button" onclick="openExamLogDetail('${esc(x.id || "")}')">查看详情</button>
+    </div>`).join("");
+  box.innerHTML = `<div class="card">
+    <div class="row"><h3 style="margin:0">📈 模考记录</h3><span class="sp"></span>
+      <span class="note">共 ${d.total || logs.length} 次 · 平均 ${d.average || 0} 分 · 最高 ${d.best || 0} 分</span></div>
+    ${vals.length >= 2 ? `<div class="mt8">${chartSvg(vals, labels, { height: 120 })}</div>` : ""}
+    ${items}
+  </div>`;
 }
 
+window.openExamLogDetail = async (id) => {
+  if (!id) return;
+  const d = await api("/api/exam/logs?id=" + encodeURIComponent(id));
+  if (!d || d.error || !d.log) { toast((d && d.error) || "没有找到这条模考记录"); return; }
+  const log = d.log;
+  const score = Number(log.score ?? 0);
+  const ringCls = score >= 85 ? "good" : score >= 60 ? "mid" : "low";
+  const panel = (title, rows, limit) => {
+    const list = (rows || []).slice(0, limit || 8);
+    if (!list.length) return "";
+    return `<div class="exam-panel"><h4>${title}</h4>${list.map((x) => {
+      const nm = String(x.name || ""); const short = nm.length > 16 ? nm.slice(0, 16) + "…" : nm;
+      return hBar(`${short}（${x.correct}/${x.total}）`, x.accuracy);
+    }).join("")}</div>`;
+  };
+  const items = (log.details || []).map((dt, i) => {
+    const a = String(dt.user_answer || "");
+    const ok = dt.correct === true ? true : dt.correct === false ? false : null;
+    let tag = "— 未计分", cls = "blank";
+    if (dt.has_answer !== false) {
+      if (!a.trim()) { tag = "— 未作答"; cls = "blank"; }
+      else if (ok === true) { tag = "✓ 答对"; cls = "right"; }
+      else { tag = "✗ 答错"; cls = "wrong"; }
+    }
+    return `<div class="exam-detail-item ${cls}">
+      <div class="row"><span class="tag ${cls === "right" ? "ok" : cls === "wrong" ? "coral" : "plain"}">${i + 1} · ${tag}</span>
+        <span class="sp"></span><span class="note">${esc([dt.subject, dt.knowledge, dt.difficulty ? ["", "基础", "提高", "冲刺"][dt.difficulty] : ""].filter(Boolean).join(" · "))}</span></div>
+      <div class="q" style="margin-top:7px">${esc(dt.question || "（此题为旧版本记录，未保存题干）")}</div>
+      ${(dt.options || []).length ? `<div class="note" style="margin-top:4px">${(dt.options || []).map((o) => esc(o)).join("　")}</div>` : ""}
+      <div class="meta" style="margin-top:5px">你的答案：<b>${esc(a || "未作答")}</b> · 正确答案：<b>${esc(dt.answer || "—")}</b></div>
+      ${dt.explanation ? `<div class="expl ${cls === "right" ? "ok" : cls === "wrong" ? "err" : ""}" style="margin-top:7px">${esc(dt.explanation)}</div>` : ""}
+    </div>`;
+  }).join("");
+  const weak = (log.weak_points || []).length
+    ? `<div class="exam-panel"><h4>🎯 当时优先补强</h4><div class="chip-row">${log.weak_points.map((w) => `<span class="tag coral">${esc(w.name)} · ${w.accuracy}%</span>`).join("")}</div></div>` : "";
+  openSheet(`<div class="card">
+    <div class="exam-score-row">
+      <div class="exam-score-ring ${ringCls}"><b>${score}</b><span>满分 100</span></div>
+      <div class="exam-score-main"><h3>${esc(log.title || "模拟考试")} · 历史记录</h3>
+        <div class="note">${esc(String(log.created || "").slice(0, 16).replace("T", " "))} · 正确率 ${log.accuracy ?? score}% · 用时 ${fmtDur(log.elapsed_sec || 0)} · 计分题 ${log.total_scored ?? log.total ?? 0}</div>
+        <div class="note" style="margin-top:4px">答对 ${log.correct ?? 0} · 答错 ${log.wrong ?? 0} · 未作答 ${log.blank ?? 0}${log.marked ? ` · 标记 ${log.marked} 题` : ""}</div></div>
+    </div>
+    <div class="exam-breakdown mt12">${panel("按难度", log.by_difficulty, 4)}${panel("按知识点", log.by_knowledge, 8)}${panel("按章节", log.by_chapter, 6)}${panel("按题型", log.by_type, 5)}${weak}</div>
+  </div>
+  <div class="card"><h3>📖 当时的逐题作答${items ? `（${(log.details || []).length} 题）` : ""}</h3>
+    ${items || `<p class="note">这条记录来自旧版本，仅保存了分数与统计，没有逐题题干。之后的模考会自动保存逐题详情。</p>`}
+    <div class="row mt12"><button class="btn sm ghost" type="button" onclick="closeSheet()">关闭</button></div>
+  </div>`);
+};
+
 async function offlineExamPack() {
-  toast("正在组卷…");
+  toast("正在组卷并生成 Word…");
   const f = efParams();
   const qs = new URLSearchParams(f);
   qs.set("count", "30");
   const d = await api("/api/questions?" + qs.toString());
   if (!d.questions || !d.questions.length) { toast("当前范围内没有可用题目"); return; }
-  const g = await api("/api/generate-tool", POST({
-    title: [ef.grade ? gradeLabel(ef.grade) : ef.stage, ef.subject].filter(Boolean).join("") + " 练习卷" || "综合练习卷",
-    subject: ef.subject || ef.stage || "综合",
-    questions: d.questions,
-  }));
-  if (g.error) { toast(g.error); return; }
-  downloadHtml(g.html, g.title + ".html");
-  toast(`已生成 ${g.count} 题离线包`);
+  const title = ([ef.grade ? gradeLabel(ef.grade) : ef.stage, ef.subject].filter(Boolean).join("") + " 练习卷").trim() || "综合练习卷";
+  downloadWordQuiz(title, ef.subject || ef.stage || "综合", d.questions, {
+    includeAnswers: true, showMeta: true, note: "Word 练习卷 · 可自由修改",
+  });
 }
 
 /* ---------------- 错题本 ---------------- */
 let mistakeFilter = "";
+let mistakeAll = [];
+let mistakeKeyword = "";
+let mistakeKwTimer = null;
+const MISTAKE_REASONS = ["未分类", "概念不清", "粗心审题", "计算失误", "方法不会", "记忆模糊", "时间不够", "知识漏洞", "概念混淆", "审题偏差", "表达不规范", "未作答", "作业批改"];
+
 async function loadMistakes() {
-  const qs = mistakeFilter ? "?status=" + encodeURIComponent(mistakeFilter) : "";
-  const d = await api("/api/mistakes" + qs);
+  const d = await api("/api/mistakes");
+  if (!d || d.error) { mistakeAll = []; renderMistakes(); toast((d && d.error) || "错题本加载失败，请稍后重试"); return; }
+  mistakeAll = (d.mistakes || []).slice();
+  // 兼容旧逻辑：加载后顺便绑定筛选工具
+  bindMistakeTools();
+  renderMistakes();
+}
+function bindMistakeTools() {
+  const subj = $("mkSubject"), reason = $("mkReason"), sort = $("mkSort"), kw = $("mkKeyword");
+  if (subj && !subj._bound) {
+    subj._bound = true;
+    subj.onchange = () => { renderMistakes(); };
+    reason.onchange = () => { renderMistakes(); };
+    sort.onchange = () => { renderMistakes(); };
+    kw.oninput = () => { clearTimeout(mistakeKwTimer); mistakeKwTimer = setTimeout(() => { mistakeKeyword = kw.value.trim(); renderMistakes(); }, 180); };
+  }
+  const redo = $("btnMkRedoAll"), printBtn = $("btnMkPrint"), wordBtn = $("btnMkWord");
+  if (redo && !redo._bound) { redo._bound = true; redo.onclick = redoPendingMistakes; }
+  if (printBtn && !printBtn._bound) { printBtn._bound = true; printBtn.onclick = printMistakeSheet; }
+  if (wordBtn && !wordBtn._bound) { wordBtn._bound = true; wordBtn.onclick = downloadMistakeWord; }
+}
+function currentMistakes() {
+  const subj = $("mkSubject")?.value || "", reason = $("mkReason")?.value || "", sort = $("mkSort")?.value || "recent";
+  const kw = mistakeKeyword.toLowerCase();
+  let items = mistakeAll.filter((m) => {
+    if (mistakeFilter && (m.status || "待复习") !== mistakeFilter) return false;
+    if (subj && (m.subject || m.stage || "未分类") !== subj) return false;
+    if (reason && (m.reason || "未分类") !== reason) return false;
+    if (kw && !`${m.question || ""} ${m.knowledge || ""} ${m.note || ""} ${m.subject || ""}`.toLowerCase().includes(kw)) return false;
+    return true;
+  });
+  if (sort === "count") items.sort((a, b) => (Number(b.count) || 1) - (Number(a.count) || 1) || String(b.created || "").localeCompare(String(a.created || "")));
+  else if (sort === "subject") items.sort((a, b) => String(a.subject || a.stage || "").localeCompare(String(b.subject || b.stage || ""), "zh") || String(b.created || "").localeCompare(String(a.created || "")));
+  else items.sort((a, b) => String(b.created || "").localeCompare(String(a.created || "")));
+  return items;
+}
+function renderMistakes() {
+  const all = mistakeAll;
+  const total = all.length;
+  const pending = all.filter((m) => (m.status || "待复习") !== "已消灭").length;
+  const cleared = total - pending;
+  const rate = total ? Math.round(cleared / total * 100) : 0;
+  const reasonCount = {};
+  all.forEach((m) => { if ((m.status || "待复习") !== "已消灭") { const r = m.reason || "未分类"; reasonCount[r] = (reasonCount[r] || 0) + 1; } });
+  const topReasons = Object.entries(reasonCount).sort((a, b) => b[1] - a[1]).slice(0, 4);
+  if ($("mkSummary")) {
+    $("mkSummary").innerHTML = `
+      <div class="mk-summary">
+        <div class="mk-sum"><b>${total}</b><span>全部错题</span></div>
+        <div class="mk-sum warn"><b>${pending}</b><span>待消灭</span></div>
+        <div class="mk-sum ok"><b>${cleared}</b><span>已消灭</span></div>
+        <div class="mk-sum sun"><b>${rate}%</b><span>消灭率</span></div>
+      </div>
+      <div class="note mk-summary-note">${total ? (topReasons.length ? `待消灭错因：${topReasons.map(([k, v]) => `${esc(k)} × ${v}`).join(" · ")}` : "待消灭错题已清空，可以挑战新题了") : "每次做错的题会自动收进这里，消灭一道就少一个知识漏洞。"}</div>`;
+  }
+  const subjSel = $("mkSubject"), reasonSel = $("mkReason");
+  if (subjSel) {
+    const cur = subjSel.value;
+    const subjects = [...new Set(all.map((m) => m.subject || m.stage || "未分类"))].sort((a, b) => a.localeCompare(b, "zh"));
+    subjSel.innerHTML = `<option value="">全部科目</option>` + subjects.map((x) => `<option value="${esc(x)}">${esc(x)}</option>`).join("");
+    subjSel.value = subjects.includes(cur) ? cur : "";
+  }
+  if (reasonSel) {
+    const cur = reasonSel.value;
+    const reasons = [...new Set([...MISTAKE_REASONS, ...all.map((m) => m.reason || "未分类")])];
+    reasonSel.innerHTML = `<option value="">全部错因</option>` + reasons.map((x) => `<option value="${esc(x)}">${esc(x)}</option>`).join("");
+    reasonSel.value = reasons.includes(cur) ? cur : "";
+  }
+  document.querySelectorAll("#mkFilter button").forEach((b) => {
+    b.className = "btn xs " + ((b.dataset.f || "") === mistakeFilter ? "" : "sec");
+  });
+  const items = currentMistakes();
+  window.__mistakes = items;
   const list = $("mistakeList");
-  const items = (d.mistakes || []).slice().reverse();
-  if (!items.length) {
-    list.innerHTML = `<div class="card"><div class="empty"><div class="big">🎉</div>这里没有错题${mistakeFilter ? "（当前筛选）" : ""}</div></div>`;
+  if (!all.length) {
+    list.innerHTML = `<div class="card"><div class="empty"><div class="big">🌱</div>错题本还是空的。<br><span class="note">刷题或模考做错的题会自动收进这里，也可以拍照批改后把错题一键加入。</span><br><button class="btn sm mt8" onclick="go('practice')">去刷题</button></div></div>`;
     return;
   }
-  window.__mistakes = items;
-  list.innerHTML = items.map((m, mi) => {
+  if (!items.length) {
+    list.innerHTML = `<div class="card"><div class="empty"><div class="big">🔍</div>当前筛选条件下没有错题。<br><button class="btn sm sec mt8" onclick="resetMistakeFilters()">清除全部筛选</button></div></div>`;
+    return;
+  }
+  list.innerHTML = `<div class="note" style="margin-bottom:8px">共显示 ${items.length} 道错题（全部 ${total} 道）</div>` + items.map((m, mi) => {
     const opts = (m.options || []).map((op) => {
       const L = /^[A-F][..、)）]/.test(String(op).trim()) ? String(op).trim()[0].toUpperCase() : "";
       let cls = "opt";
@@ -2872,24 +3695,90 @@ async function loadMistakes() {
         <span class="tx">${esc(String(op).replace(/^\s*[A-F]\s*[..、)）]\s*/, ""))}</span></div>`;
     }).join("");
     return `<div class="item">
-      <div class="row"><span class="tag plain">${esc(m.subject || m.stage || "错题")}</span>
+      <div class="row" style="flex-wrap:wrap;gap:5px"><span class="tag plain">${esc(m.subject || m.stage || "错题")}</span>
         ${m.knowledge ? `<span class="tag ok">${esc(m.knowledge)}</span>` : ""}
-        ${m.count > 1 ? `<span class="tag err">错 ${m.count} 次</span>` : ""}
-        <span class="tag ${m.status === "已消灭" ? "ok" : "warn"}">${esc(m.status)}</span></div>
+        ${m.count > 1 ? `<span class="tag coral">错 ${m.count} 次</span>` : ""}
+        <span class="tag ${m.status === "已消灭" ? "ok" : "sun"}">${esc(m.status || "待复习")}</span>
+        ${m.reason ? `<span class="tag berry">${esc(m.reason)}</span>` : ""}</div>
       <div class="q mt8">${esc(m.question)}</div>
       ${opts ? `<div class="opts mt8">${opts}</div>` : ""}
       ${m.explanation ? `<div class="expl err">${esc(m.explanation)}</div>` : ""}
-      ${m.note ? `<div class="note mt4">📝 ${esc(m.note)}</div>` : ""}
+      ${m.note ? `<div class="mk-note-box">📝 ${esc(m.note)}</div>` : ""}
       <div class="meta">你的答案：${esc(m.answer || "—")} · 正确：${esc(m.correct_answer || "—")} · 错因：${esc(m.reason || "未分类")}
         · ${esc((m.created || "").slice(0, 10))}</div>
       <div class="acts">
         <button class="btn xs sec" onclick="relearn('${esc(m.qid || "")}','${esc(m.id)}')">重做这题</button>
         <button class="btn xs ghost" onclick="editMistake(${mi})">✏️ 错因/笔记</button>
-        <button class="btn xs" onclick="genVariant(${mi})">🔁 变式练习（举一反三）</button>
-        <button class="btn xs ghost" onclick="clearMistake('${esc(m.id)}')">${m.status === "已消灭" ? "恢复为待消灭" : "标记已掌握"}</button>
+        <button class="btn xs" onclick="genVariant(${mi})">🔁 变式练习</button>
+        <button class="btn xs ghost" onclick="clearMistake('${esc(m.id)}')">${m.status === "已消灭" ? "恢复待消灭" : "标记已掌握"}</button>
       </div></div>`;
   }).join("");
 }
+window.resetMistakeFilters = () => {
+  mistakeFilter = ""; mistakeKeyword = "";
+  if ($("mkSubject")) $("mkSubject").value = "";
+  if ($("mkReason")) $("mkReason").value = "";
+  if ($("mkSort")) $("mkSort").value = "recent";
+  if ($("mkKeyword")) $("mkKeyword").value = "";
+  renderMistakes();
+};
+async function redoPendingMistakes() {
+  const pending = mistakeAll.filter((m) => (m.status || "待复习") !== "已消灭");
+  if (!pending.length) { toast("全部错题都已消灭，太棒了！"); return; }
+  const subj = $("mkSubject")?.value || "";
+  const kw = mistakeKeyword.toLowerCase();
+  const qs = new URLSearchParams({ mode: "mistakes", count: "200" });
+  const d = await api("/api/questions?" + qs.toString());
+  let list = (d.questions || []);
+  if (subj) list = list.filter((q) => (q.subject || q.stage || "") === subj);
+  if (kw) list = list.filter((q) => `${q.question || ""} ${q.knowledge || ""}`.toLowerCase().includes(kw));
+  list = list.slice(0, 60);
+  if (!list.length) { toast(pending.length ? "当前筛选下没有可重做的题库错题，可点单题「重做这题」" : "全部错题都已消灭，太棒了！"); return; }
+  quiz = { list, idx: 0, answered: {}, ok: {}, mode: "mistakes_redo" };
+  go("practice");
+  renderQuestion();
+  toast(`已载入 ${list.length} 道待复习错题`);
+}
+window.downloadMistakeWord = () => {
+  if (!wordReady()) return;
+  const items = window.__mistakes || [];
+  if (!items.length) { toast("当前筛选下没有可导出的错题"); return; }
+  try {
+    const bytes = window.EBWord.buildMistakesBytes(items, { title: "错题重练卷", date: todayStr() });
+    window.EBWord.downloadDocx(bytes, `错题重练卷-${todayStr()}.docx`);
+    toast(`已导出 ${items.length} 道错题的 Word 文档`);
+  } catch (err) {
+    toast("Word 生成失败：" + (err?.message || "请重试"));
+  }
+};
+window.printMistakeSheet = () => {
+  const items = window.__mistakes || [];
+  if (!items.length) { toast("当前列表没有可打印的错题"); return; }
+  const qHtml = items.map((m, i) => `
+    <div class="qitem"><div class="qtitle"><b>${i + 1}.</b> ${esc(m.question)}</div>
+      ${(m.options || []).length ? `<div class="qopts">${(m.options || []).map((o) => `<span>${esc(o)}</span>`).join("　　")}</div>` : `<div class="blank"></div>`}
+      <div class="qfoot">科目：${esc(m.subject || "—")}${m.knowledge ? "　知识点：" + esc(m.knowledge) : ""}　错因：${esc(m.reason || "—")}</div>
+    </div>`).join("");
+  const ansHtml = items.map((m, i) => `<div class="aitem"><b>${i + 1}.</b> 正确答案：${esc(m.correct_answer || "—")}
+    ${m.explanation ? `<div>解析：${esc(m.explanation)}</div>` : ""}${m.note ? `<div>笔记：${esc(m.note)}</div>` : ""}</div>`).join("");
+  const html = `<!DOCTYPE html><html lang="zh-CN"><head><meta charset="utf-8"><title>错题重练卷</title><style>
+    @page{size:A4;margin:16mm 14mm}body{font-family:-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;color:#22312c;line-height:1.7;max-width:820px;margin:auto;padding:20px}
+    h1{font-size:20px;margin:0 0 2px}.meta{color:#66756f;font-size:12px;margin-bottom:12px}.qitem{page-break-inside:avoid;margin:12px 0;padding-bottom:8px;border-bottom:1px dashed #ddd}
+    .qtitle{font-size:14px}.qopts{font-size:13px;color:#33433d;margin:4px 0 4px 14px}.blank{height:42px;border-bottom:1px solid #bbb;margin:8px 14px 4px}.qfoot{font-size:11px;color:#68766f;margin-top:4px}
+    .answers{page-break-before:always}.aitem{font-size:13px;margin:8px 0;padding:7px 9px;background:#f6f2e8;border-radius:7px;page-break-inside:avoid}
+    @media print{body{padding:0}}
+  </style></head><body>
+    <h1>错题重练卷（${items.length} 题）</h1>
+    <div class="meta">日期：${todayStr()}　姓名：____________　用时：______ 分钟　（先独立重做，再对答案）</div>
+    ${qHtml}
+    <div class="answers"><h1>参考答案与解析</h1>${ansHtml}</div>
+  </body></html>`;
+  const w = window.open("", "_blank");
+  if (!w) { downloadHtml(html, `错题重练卷-${todayStr()}.html`); toast("弹窗被拦截，已下载错题重练卷"); return; }
+  w.document.open(); w.document.write(html); w.document.close();
+  setTimeout(() => { try { w.focus(); w.print(); } catch (_) {} }, 300);
+};
+
 window.genVariant = async (mi) => {
   const m = (window.__mistakes || [])[mi];
   if (!m) { toast("题目数据丢失"); return; }
@@ -3007,7 +3896,15 @@ window.gradeCard = async (id, quality) => {
 /* ---------------- 计划 ---------------- */
 async function loadPlan() {
   const d = await api("/api/plan");
-  if (d.plan) renderPlan(d.plan);
+  loadTodayTasks();
+  if (d.plan) {
+    renderPlan(d.plan);
+    if ($("planDate") && !$("planDate").value) $("planDate").value = d.plan.exam_date || "";
+    if ($("planHours") && d.plan.daily_hours) $("planHours").value = d.plan.daily_hours;
+    if ($("planSubject") && d.plan.subject) $("planSubject").value = d.plan.subject;
+  } else if ($("planArea")) {
+    $("planArea").innerHTML = `<div class="card"><div class="empty"><div class="big">📅</div>还没有学习计划。<br><span class="note">填下面的考试日期和每天可用时间，30 秒生成基础 → 强化 → 冲刺三阶段计划，并给出每日时间分配。</span></div></div>`;
+  }
 }
 async function genPlan() {
   const d = await api("/api/plan", POST({
@@ -3017,20 +3914,26 @@ async function genPlan() {
   }));
   if (d.error) { toast(d.error); return; }
   renderPlan(d.plan);
+  loadTodayTasks();
   toast("计划已生成并保存");
 }
 function renderPlan(p) {
-  const phases = p.phases.map((x) => `
-    <div class="card" style="border-left:4px solid var(--p)">
+  const phases = (p.phases || []).map((x, idx) => `
+    <div class="card" style="border-left:4px solid ${["var(--p)", "var(--sun)", "var(--coral)"][idx % 3]}">
       <h3>${esc(x.name)}<span class="sp"></span><span class="tag plain">${x.days} 天 · ${x.hours} 小时</span></h3>
       <div class="note">${esc(x.start)} ~ ${esc(x.end)}</div>
       <p class="mt8">${esc(x.focus)}</p>
       <ul style="margin:8px 0 0 18px;font-size:13px;color:var(--mu);line-height:1.8">
-        ${x.tasks.map((t) => `<li>${esc(t)}</li>`).join("")}</ul>
+        ${(x.tasks || []).map((t) => `<li>${esc(t)}</li>`).join("")}</ul>
     </div>`).join("");
   const weeks = (p.weekly || []).slice(0, 12).map((w) =>
     `<div class="kv"><span>第 ${w.week} 周 · ${esc(w.phase)} <span class="note">${esc(w.start)}</span></span>
      <b>${w.hours}h</b></div>`).join("");
+  const blocks = (p.daily_blocks || []).length ? `<div class="card"><h3>⏱ 每日时间分配（建议）</h3>
+    <div class="plan-blocks">${p.daily_blocks.map((b) => `<div class="plan-block"><b>${esc(b.name)}</b><div class="mins">${b.minutes}<small style="font-size:11px;font-weight:500"> 分钟</small></div><div class="note">${esc(b.desc)}</div></div>`).join("")}</div></div>` : "";
+  const milestones = (p.milestones || []).length ? `<div class="card"><h3>🚩 阶段验收标准</h3>
+    ${p.milestones.map((m, i) => `<div class="milestone-row"><span class="milestone-dot">${i + 1}</span><div class="milestone-main"><b>${esc(m.phase)} · ${esc(m.goal)}</b><div class="note">截止 ${esc(m.date)} · 验收：${esc(m.measure)}</div></div></div>`).join("")}</div>` : "";
+  const tips = (p.tips || []).length ? `<div class="card"><h3>💡 执行小贴士</h3><ul class="tips-list">${p.tips.map((t) => `<li>${esc(t)}</li>`).join("")}</ul></div>` : "";
   $("planArea").innerHTML = `
     <div class="card hero"><h3 style="color:#fff">📅 ${esc(p.subject)} 冲刺计划</h3>
       <div class="grid c3" style="margin-top:10px">
@@ -3039,8 +3942,8 @@ function renderPlan(p) {
         <div class="stat"><div class="n">${p.total_hours}</div><div class="l">总时长</div></div>
       </div>
       <p class="mt8">考试日 ${esc(p.exam_date)}。按基础 → 强化 → 冲刺推进，每周末回看错题本清零。</p>
-    </div>${phases}
-    <div class="card"><h3>🗓 每周里程碑</h3>${weeks || '<div class="note">周期太短，无需按周拆分</div>'}</div>`;
+    </div>${blocks}${milestones}${phases}
+    <div class="card"><h3>🗓 每周里程碑</h3>${weeks || '<div class="note">周期太短，无需按周拆分</div>'}</div>${tips}`;
 }
 
 /* ---------------- AI 助手 ---------------- */
@@ -3114,8 +4017,9 @@ async function genFromText() {
   $("genResult").innerHTML = `
     <div class="alert ok">✅ 已生成 ${d.count} 道题（模型：${esc(d.provider || "—")}）</div>
     <div class="row">
-      <button class="btn sm" onclick="downloadGen()">⬇️ 下载离线刷题包</button>
-      <button class="btn sm sec" onclick="saveGenToBank()">存进我的题库</button>
+      <button class="btn sm" onclick="downloadGenWord()">⬇️ 下载 Word 习题册</button>
+      <button class="btn sm sec" onclick="downloadGen()">⬇️ 离线刷题包</button>
+      <button class="btn sm ghost" onclick="saveGenToBank()">存进我的题库</button>
       <button class="btn sm ghost" onclick="previewGen()">预览题目</button>
     </div>`;
 }
@@ -3124,6 +4028,11 @@ function downloadGen() {
   if (!d) return;
   downloadHtml(d.html, (d.title || "试卷") + ".html");
   toast("已下载，双击即可离线刷题");
+}
+function downloadGenWord() {
+  const d = window.__lastGen;
+  if (!d) return;
+  downloadWordQuiz(d.title || "练习册", d.subject || "综合", d.questions || [], { includeAnswers: true, showMeta: true });
 }
 async function saveGenToBank() {
   const d = window.__lastGen;
@@ -3168,13 +4077,56 @@ async function importJson(makeQuiz) {
   if (r.error) { $("genJsonResult").innerHTML = `<div class="alert err">${esc(r.error)}</div>`; return; }
   let msg = `<div class="alert ok">✅ 入库 ${r.added} 题，跳过 ${r.skipped} 题</div>`;
   if (makeQuiz) {
-    const g = await api("/api/generate-tool", POST({
-      title: $("genTitle").value || "手动组卷", subject: $("genSubject").value || "综合", questions: items,
-    }));
-    if (g.html) { downloadHtml(g.html, (g.title || "试卷") + ".html"); msg += `<div class="note">离线包已下载（${g.count} 题）</div>`; }
-    else msg += `<div class="alert err">${esc(g.error || "生成失败")}</div>`;
+    if (window.EBWord) {
+      downloadWordQuiz($("genTitle").value || "手动组卷", $("genSubject").value || "综合", items, { includeAnswers: true, showMeta: true });
+      msg += `<div class="note">Word 试卷已下载（可编辑，共 ${items.length} 题）</div>`;
+    } else msg += `<div class="alert err">Word 导出组件未加载，请刷新页面后重试</div>`;
   }
   $("genJsonResult").innerHTML = msg;
+}
+function wordReady() {
+  if (window.EBWord) return true;
+  toast("Word 导出组件未加载，请刷新页面后重试");
+  return false;
+}
+function downloadWordQuiz(title, subject, questions, opts) {
+  if (!wordReady()) return false;
+  const list = Array.isArray(questions) ? questions.filter((q) => q && String(q.question || "").trim()) : [];
+  if (!list.length) { toast("当前没有可导出的题目"); return false; }
+  try {
+    const bytes = window.EBWord.buildQuizBytes(title || "练习册", subject || "综合", list, Object.assign({ includeAnswers: true, showMeta: true }, opts || {}));
+    const filename = window.EBWord.safeName(title || "练习册") + ".docx";
+    window.EBWord.downloadDocx(bytes, filename);
+    toast("Word 文档已下载，可用 Word / WPS 直接修改");
+    return true;
+  } catch (err) {
+    toast("Word 生成失败：" + (err?.message || "请重试"));
+    return false;
+  }
+}
+async function downloadPaperWord(target) {
+  if (!wordReady()) return;
+  let paper = null;
+  if (typeof target === "string") {
+    paper = getCachedPaper(target);
+    if (!paper || !Array.isArray(paper.sections)) {
+      const r = await api("/api/paper/" + encodeURIComponent(target));
+      if (r && !r.error) {
+        paper = Array.isArray(r.sections) ? r : r.paper;
+        if (paper) cachePaper(paper);
+      }
+    }
+  } else if (target && Array.isArray(target.sections)) {
+    paper = target;
+  }
+  if (!paper || !Array.isArray(paper.sections) || !paper.sections.length) { toast("试卷不存在或已被删除"); return; }
+  try {
+    const bytes = window.EBWord.buildPaperBytes(paper);
+    window.EBWord.downloadDocx(bytes, window.EBWord.filenameForPaper(paper));
+    toast("Word 试卷已下载，可用 Word / WPS 直接修改");
+  } catch (err) {
+    toast("Word 生成失败：" + (err?.message || "请重试"));
+  }
 }
 function downloadHtml(html, filename) {
   const blob = new Blob([html], { type: "text/html;charset=utf-8" });
@@ -3345,7 +4297,7 @@ async function clearMyBank() {
 }
 function about() {
   openSheet(`<h3>ℹ️ 关于 ExamBoost</h3>
-    <p class="note">综合备考学习引擎 v4.3.0 · MIT 开源</p>
+    <p class="note">综合备考学习引擎 v4.4.0 · MIT 开源</p>
     <div class="mt8">
       <div class="kv"><span>形态</span><b>独立软件 + Skill + DSH 原生插件（dshGo 扩展点）</b></div>
       <div class="kv"><span>数据</span><b>按主站账号隔离，持久化到 Supabase</b></div>
@@ -3426,7 +4378,7 @@ function renderHomeDaily() {
     <div class="row nowrap">
       <div class="hero-avatar" style="background:linear-gradient(135deg,#f59e0b,#ef4444)">📅</div>
       <div style="flex:1"><h3>每日一练</h3>
-        <div class="note">每天 10 题，优先薄弱科目 · 已连续打卡 <b>${st.count || 0}</b> 天</div></div>
+        <div class="note">每天 10 题，优先薄弱科目 · 每日一练已连续 <b>${st.count || 0}</b> 天</div></div>
       <button class="btn sm" id="btnGoDaily">${rec && rec.date === today && rec.done ? "看结果" : "开始"}</button>
     </div>
     <div class="mt8">${info}</div>
@@ -3575,23 +4527,44 @@ window.practiceOne = (i) => {
 };
 
 /* ---------- 题目报错 ---------- */
+let reportCtx = null;
 function reportQuestion(q) {
+  reportCtx = { q, picked: "题干有误" };
   const reasons = ["题干有误", "答案/解析错误", "选项缺失", "重复题", "其他"];
-  openSheet(`<h3>⚠️ 题目报错</h3>
-    <div class="note">题目 ID：${esc(q.id || "")}。反馈只保存在本机，方便你整理后统一反馈。</div>
-    <div class="row mt8" style="flex-wrap:wrap;gap:6px">${reasons.map((r) => `<button class="btn xs ghost" data-rr="${esc(r)}">${esc(r)}</button>`).join("")}</div>
-    <textarea id="qReportText" class="inp mt8" rows="3" placeholder="补充说明（可选）"></textarea>
-    <div class="row mt8"><button class="btn sm" id="qReportSave">提交报错</button><button class="btn sm ghost" onclick="closeSheet()">取消</button></div>`);
-  let picked = reasons[0];
+  openSheet(`<h3>⚠️ 题目报错与复核</h3>
+    <div class="note">题目 ID：${esc(q.id || "")}。反馈只保存在本机；可以先让 AI 教研员帮你复核，再决定是否报错。</div>
+    <div class="q-text mt8" style="font-size:13.5px">${esc(String(q.question || "").slice(0, 240))}${String(q.question || "").length > 240 ? "…" : ""}</div>
+    <div class="note mt4">标准答案：<b>${esc(q.answer || "—")}</b></div>
+    <div class="row mt8" style="flex-wrap:wrap;gap:6px">${reasons.map((r, i) => `<button class="btn xs ${i === 0 ? "" : "ghost"}" data-rr="${esc(r)}" type="button">${esc(r)}</button>`).join("")}</div>
+    <textarea id="qReportText" class="inp mt8" rows="2" placeholder="补充说明（可选）：你认为哪里有问题？"></textarea>
+    <div class="row mt8" style="flex-wrap:wrap;gap:6px">
+      <button class="btn sm sec" id="qAiReview" type="button">🤖 AI 复核这道题</button>
+      <button class="btn sm" id="qReportSave" type="button">提交报错</button>
+      <button class="btn sm ghost" type="button" onclick="closeSheet()">取消</button>
+    </div>
+    <div id="qAiReviewOut"></div>`);
   document.querySelectorAll("[data-rr]").forEach((b) => (b.onclick = () => {
-    picked = b.dataset.rr;
-    document.querySelectorAll("[data-rr]").forEach((x) => x.classList.add("ghost"));
-    b.classList.remove("ghost");
+    reportCtx.picked = b.dataset.rr;
+    document.querySelectorAll("[data-rr]").forEach((x) => x.className = "btn xs ghost");
+    b.className = "btn xs";
   }));
+  $("qAiReview").onclick = async () => {
+    const out = $("qAiReviewOut");
+    out.innerHTML = `<div class="ai-review-box"><span class="spin"></span> AI 教研员正在核对题干、选项与答案…</div>`;
+    let d;
+    try {
+      d = await api("/api/ai/explain", POST({
+        question: q.question || "", options: q.options || [], answer: q.answer || "",
+        explanation: q.explanation || "", style: "verify", subject: q.subject || "",
+      }));
+    } catch (err) { d = { error: err && err.message ? err.message : "网络异常" }; }
+    if (d && d.ok) out.innerHTML = `<div class="ai-review-box">${esc(d.content || "")}\n\n<span style="opacity:.75">复核结果仅供参考；如仍认为有误，请点「提交报错」并写明理由。</span></div>`;
+    else out.innerHTML = `<div class="note mt8" style="color:var(--err)">AI 复核暂不可用：${esc(d && d.error || "请稍后再试")}。你仍可以提交报错。</div>`;
+  };
   $("qReportSave").onclick = () => {
     try {
       const arr = JSON.parse(localStorage.getItem("eb_reports_v1") || "[]");
-      arr.push({ id: q.id, reason: picked, text: ($("qReportText").value || "").trim(), at: Date.now() });
+      arr.push({ id: q.id, reason: reportCtx.picked, text: ($("qReportText").value || "").trim(), at: Date.now() });
       localStorage.setItem("eb_reports_v1", JSON.stringify(arr.slice(-200)));
     } catch (e) { }
     closeSheet(); toast("已记录报错，感谢反馈");
@@ -3656,7 +4629,7 @@ function last14Days() {
 window.editMistake = (mi) => {
   const m = (window.__mistakes || [])[mi];
   if (!m) { toast("数据丢失"); return; }
-  const reasons = ["未分类", "概念不清", "粗心审题", "计算失误", "方法不会", "记忆模糊", "时间不够"];
+  const reasons = [...new Set([...MISTAKE_REASONS, "概念不清", "粗心审题", "计算失误", "方法不会", "记忆模糊", "时间不够"])];
   openSheet(`<h3>✏️ 错因归类与笔记</h3>
     <div class="note q">${esc(String(m.question || "").slice(0, 100))}</div>
     <label class="mt8">错误原因</label>
@@ -3792,6 +4765,22 @@ function bind() {
   }));
   document.addEventListener("keydown", (e) => {
     if (e.key === "Escape") closeSheet();
+    if (currentView === "exam" && exam && !exam.submitted && !e.target.matches("input,textarea,select")) {
+      const k = String(e.key || "").toLowerCase();
+      if (k === "m") { e.preventDefault(); window.toggleExamMark(); return; }
+      if (e.key === "ArrowLeft") { e.preventDefault(); window.examJump(exam.idx - 1); return; }
+      if (e.key === "ArrowRight") { e.preventDefault(); window.examJump(exam.idx + 1); return; }
+      if (!exam.paused && /^[1-6a-f]$/.test(k)) {
+        const q = exam.list[exam.idx];
+        const idx = /^\d$/.test(k) ? (+k - 1) : (k.charCodeAt(0) - 97);
+        const op = (q.options || [])[idx];
+        if (op != null) {
+          const L = /^[A-F][..、)）]/.test(String(op).trim()) ? String(op).trim()[0].toUpperCase() : String.fromCharCode(65 + idx);
+          exam.answers[q.id] = L; saveExamDraft(); renderExam();
+        }
+        return;
+      }
+    }
     if (/^[1-6]$/.test(e.key) && currentView === "practice" && !e.target.matches("input,textarea,select")) {
       const q = quiz.list[quiz.idx];
       if (q && !quiz.answered[q.id]) {

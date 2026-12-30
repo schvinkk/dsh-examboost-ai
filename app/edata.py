@@ -317,6 +317,156 @@ def sm2_review(repetitions: int, interval: int, ease: float, quality: int):
     return repetitions, interval, round(ease, 2)
 
 
+def _exam_bucket(rows, key_fn):
+    """按维度统计正确率（未作答但有标准答案的题按答错计入，符合考试计分口径）。"""
+    buckets = {}
+    for row in rows:
+        if not row.get("has_answer", True):
+            continue
+        key = key_fn(row)
+        if not key:
+            continue
+        bucket = buckets.setdefault(key, {"name": key, "total": 0, "correct": 0})
+        bucket["total"] += 1
+        if row.get("correct") is True:
+            bucket["correct"] += 1
+    out = []
+    for bucket in buckets.values():
+        bucket["accuracy"] = round(bucket["correct"] / bucket["total"] * 100, 1) if bucket["total"] else 0.0
+        out.append(bucket)
+    return out
+
+
+def build_exam_log(details, meta=None, previous=None, now=None):
+    """把一次模考的逐题结果整理成可持久化、可对比的学情记录。
+
+    纯函数，方便 Python 服务端与 Supabase Edge 保持同一结构。
+    - details: [{id, answered, correct(bool|None), has_answer, user_answer, subject,
+                 knowledge, chapter, difficulty, type, stage}]
+    - 未作答 / 答错但题目有标准答案的，计为失分（blank 单独统计）
+    - 无标准答案的题不计分，避免把自评题误判为错题
+    """
+    meta = meta if isinstance(meta, dict) else {}
+    details = [d for d in (details or []) if isinstance(d, dict)]
+    now = now or datetime.now().isoformat(timespec="seconds")
+    total = len(details)
+    answered = sum(1 for d in details if d.get("answered"))
+    scored = [d for d in details if d.get("has_answer", True)]
+    total_scored = len(scored)
+    correct = sum(1 for d in scored if d.get("correct") is True)
+    wrong = total_scored - correct
+    blank = total - answered
+    score = round(correct / total_scored * 100, 1) if total_scored else 0.0
+
+    by_difficulty = _exam_bucket(scored, lambda d: {
+        1: "基础", 2: "提高", 3: "冲刺"
+    }.get(int(d.get("difficulty") or 0), "未分级"))
+    order = {"基础": 1, "提高": 2, "冲刺": 3, "未分级": 4}
+    by_difficulty.sort(key=lambda x: order.get(x["name"], 9))
+
+    by_knowledge = _exam_bucket(scored, lambda d: str(d.get("knowledge") or "").strip())
+    by_knowledge.sort(key=lambda x: (x["accuracy"], -x["total"], x["name"]))
+    by_subject = _exam_bucket(scored, lambda d: str(d.get("subject") or "").strip())
+    by_subject.sort(key=lambda x: (x["accuracy"], -x["total"], x["name"]))
+    by_chapter = _exam_bucket(scored, lambda d: str(d.get("chapter") or "").strip())
+    by_chapter.sort(key=lambda x: (x["accuracy"], -x["total"], x["name"]))
+    by_type = _exam_bucket(scored, lambda d: str(d.get("type") or "").strip())
+    by_type.sort(key=lambda x: (x["accuracy"], -x["total"], x["name"]))
+
+    weak_points = [
+        {"name": x["name"], "accuracy": x["accuracy"], "total": x["total"], "correct": x["correct"]}
+        for x in by_knowledge if x["accuracy"] < 80
+    ][:5]
+
+    try:
+        elapsed = max(0, min(86400, int(meta.get("elapsed_sec") or 0)))
+    except (TypeError, ValueError):
+        elapsed = 0
+    try:
+        duration_min = max(0, min(1440, int(meta.get("duration_min") or 0)))
+    except (TypeError, ValueError):
+        duration_min = 0
+    try:
+        marked = max(0, int(meta.get("marked") or meta.get("marked_count") or 0))
+    except (TypeError, ValueError):
+        marked = 0
+
+    comparison = {}
+    if isinstance(previous, dict) and previous.get("score") is not None:
+        prev_score = float(previous.get("score") or 0)
+        prev_elapsed = float(previous.get("elapsed_sec") or 0)
+        comparison = {
+            "prev_id": previous.get("id", ""),
+            "prev_score": prev_score,
+            "prev_accuracy": float(previous.get("accuracy") or prev_score),
+            "prev_elapsed_sec": prev_elapsed,
+            "score_delta": round(score - prev_score, 1),
+            "accuracy_delta": round(score - float(previous.get("accuracy") or prev_score), 1),
+            "duration_delta": round(elapsed - prev_elapsed),
+            "prev_created": previous.get("created", ""),
+        }
+
+    compact_details = []
+    for d in details[:150]:
+        compact_details.append({
+            "id": str(d.get("id") or ""),
+            "answered": bool(d.get("answered")),
+            "correct": d.get("correct") if d.get("correct") in (True, False) else None,
+            "has_answer": bool(d.get("has_answer", True)),
+            "user_answer": str(d.get("user_answer") or "")[:200],
+            "question": str(d.get("question") or "")[:240],
+            "options": [str(x)[:120] for x in (d.get("options") if isinstance(d.get("options"), list) else [])[:6]],
+            "answer": str(d.get("answer") or "")[:80],
+            "explanation": str(d.get("explanation") or "")[:240],
+            "subject": str(d.get("subject") or "")[:60],
+            "knowledge": str(d.get("knowledge") or "")[:80],
+            "chapter": str(d.get("chapter") or "")[:80],
+            "difficulty": int(d.get("difficulty") or 0) if str(d.get("difficulty") or "0").isdigit() else 0,
+            "type": str(d.get("type") or "")[:40],
+            "stage": str(d.get("stage") or "")[:40],
+        })
+
+    return {
+        "id": "exam_" + now.replace("-", "").replace(":", "").replace("T", "_")[:15] + "_" + str(int(time.time() * 1000) % 100000),
+        "created": now,
+        "title": str(meta.get("title") or "模拟考试").strip()[:80] or "模拟考试",
+        "subject": str(meta.get("subject") or "综合").strip()[:60] or "综合",
+        "stage": str(meta.get("stage") or "").strip()[:40],
+        "grade": str(meta.get("grade") or "").strip()[:20],
+        "difficulty": int(meta.get("difficulty") or 0) if str(meta.get("difficulty") or "0").isdigit() else 0,
+        "duration_min": duration_min,
+        "elapsed_sec": elapsed,
+        "marked": marked,
+        "total": total,
+        "total_scored": total_scored,
+        "answered": answered,
+        "correct": correct,
+        "wrong": wrong,
+        "blank": blank,
+        "score": score,
+        "accuracy": score,
+        "by_difficulty": by_difficulty,
+        "by_knowledge": by_knowledge[:20],
+        "by_subject": by_subject[:12],
+        "by_chapter": by_chapter[:12],
+        "by_type": by_type[:12],
+        "weak_points": weak_points,
+        "details": compact_details,
+        "comparison": comparison,
+    }
+
+
+def exam_log_brief(log):
+    """列表/历史页使用的精简版（不返回逐题明细，减少体积）。"""
+    if not isinstance(log, dict):
+        return None
+    keep = ("id", "created", "title", "subject", "stage", "grade", "difficulty",
+            "duration_min", "elapsed_sec", "marked", "total", "total_scored",
+            "answered", "correct", "wrong", "blank", "score", "accuracy",
+            "weak_points", "comparison")
+    return {k: log.get(k) for k in keep if k in log}
+
+
 def bkt_update(prob: float, correct: bool, p_learn=0.25, p_guess=0.2, p_slip=0.1) -> float:
     """BKT 掌握度更新，返回新的 P(learned)。"""
     prob = min(0.99, max(0.01, float(prob)))

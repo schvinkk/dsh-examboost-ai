@@ -1,8 +1,20 @@
 # ExamBoost AI
 
-> A full-audience study and exam-prep engine for **students, parents and teachers**: AI-assisted lesson prep, question generation, paper assembly, drilling, question search, spaced review, grading and learning reports. Built-in K-12 curriculum knowledge graph + civil-service / postgraduate question banks (**31,033 questions**), zero-config free LLM access, QR-code model setup and a plugin market. Three interoperable forms — **standalone web app**, **DSH native plugin** and **Skill** — share the same engine and data. Open source, free, non-profit.
+> A full-audience study and exam-prep engine for **students, parents and teachers**: AI-assisted lesson prep, question generation, paper assembly, drilling, question search, spaced review, grading and learning reports. Built-in K-12 curriculum knowledge graph + civil-service / postgraduate question banks (**31,033 questions**), zero-config free LLM access, QR-code model setup and a plugin market. v4.4 adds **pro mock exams 2.0, grading center 2.0 with offline rule fallback, mistake book 2.0, study plans 2.0** and **editable Word (.docx) export** for papers, workbooks and mistake books. Three interoperable forms — **standalone web app**, **DSH native plugin** and **Skill** — share the same engine and data. Open source, free, non-profit.
 
 **English | [中文](README.md)**
+
+## Screenshots
+
+| First run · 30-second profile setup | Home · today's tasks detected automatically |
+| --- | --- |
+| ![Onboarding](docs/assets/onboarding.png) | ![Console](docs/assets/console.png) |
+| **Practice · one question at a time with explanations** | **Paper workshop · upload/scan, assemble, export Word** |
+| ![Practice](docs/assets/practice.png) | ![Paper workshop](docs/assets/paper.png) |
+| **Grading center 2.0 · offline rules + teacher override** | **Mistake book 2.0 · filter, redo, Word mistake book** |
+| ![Grading](docs/assets/grading.png) | ![Mistakes](docs/assets/mistakes.png) |
+
+<sub>Real running UI (v4.4.0 "Morning Notes" theme, Chromium 1440×900 viewport). 31,033 built-in questions · 4,422 K-12 knowledge points · 7,077 prerequisite edges · 13 subjects.</sub>
 
 ---
 
@@ -32,17 +44,17 @@ One local-first study engine covering primary school through graduate and civil-
 ### Study loop
 - **31,033 questions**: 13,177 built-in (Xingce 7,724 + Shenlun 417 + postgraduate English 1,730 + classical poetry 2,983 + original/mock banks 323) + 17,856 K-12 graph questions, all with answers and explanations.
 - **Filtered drawing**: stage / subject / type / difficulty / knowledge point / keyword, with de-duplication across consecutive draws; all question types supported (single choice, multi choice, fill-in, solution, true/false).
-- **Mistake book**: automatic capture, error-cause tagging, repeat tracking, mastered marking, **variant questions** and Markdown export.
+- **Mistake book 2.0**: 4-card overview, filters by subject / error cause / date / keyword, draft-aware redo, mastered marking, **variant questions**, and **editable Word (.docx) mistake-book export**.
 - **Spaced repetition**: SM-2 / FSRS-5 scheduling; wrong answers enter the queue automatically; self-rated recall adjusts intervals.
 - **Mastery tracking**: BKT mastery probability per knowledge point; weak items under 60% can be drilled specifically.
-- **Mock exams**: timed full paper, answer sheet, batch normalised grading, per-question explanations, offline exam pack.
-- **Study plan**: exam date and daily time split into base / intensive / sprint phases.
+- **Pro mock exams 2.0**: choose duration / question count / grade / subject / difficulty; live answer-sheet states, marking, pause, keyboard shortcuts, draft restore after refresh, auto-submit + confirmation; 100-point score ring, comparison with the previous attempt, breakdowns by difficulty / knowledge point / chapter / type, per-question explanations, redo-wrong-only, history details and trend chart.
+- **Study plan 2.0**: exam date and daily hours split into base / intensive / sprint phases; daily time blocks (minutes sum to the daily total), phase acceptance criteria and tips; home "today tasks" are derived from real study data.
 - **Daily practice, favourites, full-bank search and answer sheet**: 10 questions per day with streak/check-in; save good questions; full-text search and practise in one tap; question navigator with keyboard shortcuts.
 - **Learning reports**: levels/XP, 14-day trend chart, subject accuracy, error-cause distribution, 8 achievements and Markdown export, in student and parent views.
 - **Smart paper blueprints**: recommend blueprints from real question-type distribution for the selected stage/subject; edit rows, scores and counts; clear missing-question hints.
 
 ### AI capabilities
-- **Tutoring chat**, **photo/text question search** (OCR → exact bank match → step-by-step AI solution tied to knowledge points), **question generation from materials** with per-item provenance, **knowledge-point review sheets**, **AI grading**, **variant questions**, **AI paper generation** and **paper-template recognition**.
+- **Tutoring chat**, **photo/text question search** (OCR → exact bank match → step-by-step AI solution tied to knowledge points), **question generation from materials** with per-item provenance, **knowledge-point review sheets**, **grading center 2.0** (line-based paste or multi-image OCR; subject / strictness / total score / AI-or-offline-rule engine; deterministic local rule fallback when AI is unavailable or skips an item; teacher override correct/partial/wrong and custom score input with live recalculation; error distribution, weak knowledge points, add-all-to-mistakes, printable report), **variant questions**, **AI paper generation** and **paper-template recognition**.
 - Settings support custom OpenAI-compatible endpoints, connection tests, provider switching, QR-code setup and config import/export.
 
 ### Paper workshop
@@ -50,6 +62,7 @@ One local-first study engine covering primary school through graduate and civil-
 - **Restore the original paper**: AI reconstructs title, instructions, school/exam notes, sections, questions, inline options, sub-questions, answer key and layout (seal line, 1/2 columns, answer spaces, answer card, score box); automatically falls back to a **deterministic offline rule parser**; preview the A4 result, print/export PDF, or save to the paper library.
 - **Template extraction + same-style generation**: saves only layout/structure (never raw text); supports **bank-first + AI fill (recommended)**, bank-only and AI-only modes, with adjustable seal line, answer card, answer key, score box, columns, knowledge points and difficulty.
 - Saved paper library; A4 printable HTML with `@page`, seal line, score box, section notes, single/double choice columns, answer spaces, OMR answer card, answer-key page and transient-paper print/preview.
+- **Editable Word (.docx) export (v4.4)**: available from paper result cards, paper library, A4 preview sheet, reconstructed-paper results, mock-exam practice paper, mock-exam result paper, material question workbook and mistake book. A zero-dependency browser OOXML generator produces native Word elements (A4 layout, seal line, candidate/score table, columns, writing lines, answer-card tables, answer-key page); edit questions/scores freely in Word or WPS, print or save as PDF.
 
 ### Resource hub & plugin market
 - Official exam portals, recommended/open learning resources, keyword link builder, cloud-drive search services with favourites, and a plugin market with real setup guides.
@@ -94,7 +107,7 @@ dsh plugin --profile web add /absolute/path/to/dsh-examboost-ai/dsh-go-plugin
 
 `docs/LEARNING-SCIENCE.md` maps every core learning feature to its evidence base (retrieval practice, mastery learning, spacing/FSRS, interleaving, feedback, cognitive load, OER). `app/open_resources.json` lists 53 open education / academic / learning-science sources, and `/api/open-resources/search` provides multi-platform search links plus live OpenAlex results.
 
-`supabase/functions/examboost-data/` contains the Supabase Edge Function mirror (device-scoped local data or account-scoped cloud data). Version `4.3.0`; tests include a Node contract harness with mocked PostgREST/RPC/AI gateway.
+`supabase/functions/examboost-data/` contains the Supabase Edge Function mirror (device-scoped local data or account-scoped cloud data). Version `4.4.0`; tests include a Node contract harness with mocked PostgREST/RPC/AI gateway.
 
 ## Data & privacy
 
@@ -106,9 +119,9 @@ dsh plugin --profile web add /absolute/path/to/dsh-examboost-ai/dsh-go-plugin
 
 ```bash
 cd repos/dsh-examboost-ai
-python3 -m unittest discover -s tests        # 26 tests
-node tests/examboost-edge-harness.mjs         # 66 hosted Edge contract checks
-node --test tests/examboost-domain.test.mjs   # 30 domain tests
+python3 -m unittest discover -s tests        # 80 tests
+node tests/examboost-edge-harness.mjs         # 74 hosted Edge contract checks
+node --test tests/*.test.mjs                  # 49 Node tests (domain, papers, DOCX, v4.4 learning loop)
 npx --yes deno@latest check supabase/functions/examboost-data/index.ts
 python3 tools/validate_bank.py                # built-in bank validation (PASS, 0 errors)
 python3 scripts/validate_backup.py <backup.json>
@@ -152,6 +165,7 @@ dsh-examboost-ai/
 - [docs/install.md](docs/install.md) — installation details
 - [docs/architecture.md](docs/architecture.md) — modules and design
 - [docs/changelog.md](docs/changelog.md) — release history
+- [docs/BENCHMARK-v44.md](docs/BENCHMARK-v44.md) — v4.4 product benchmark, learning-science basis and verification record (Chinese)
 - [CREDITS.md](CREDITS.md) — upstream open-source data credits
 
 ## License

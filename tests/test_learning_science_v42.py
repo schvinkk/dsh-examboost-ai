@@ -179,9 +179,9 @@ class MasteryReportTests(unittest.TestCase):
         self.assertEqual(report["next_steps"][0]["cta"], "来一组交错练习")
 
     def test_version_and_docs_exist(self):
-        self.assertEqual(server.VERSION, "4.3.0")
+        self.assertEqual(server.VERSION, "4.4.0")
         js = (ROOT / "app" / "static" / "app.js").read_text(encoding="utf-8")
-        self.assertIn("v4.3.0", js)
+        self.assertIn("v4.4.0", js)
         self.assertTrue((ROOT / "docs" / "LEARNING-SCIENCE.md").is_file())
         doc = (ROOT / "docs" / "LEARNING-SCIENCE.md").read_text(encoding="utf-8")
         self.assertIn("Roediger", doc)

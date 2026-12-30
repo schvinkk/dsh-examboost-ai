@@ -195,7 +195,7 @@ function check(name, condition, detail = "") {
 {
   const health = await call("GET", "/api/health", { token: null, origin: null });
   const data = await readJson(health);
-  check("health 200 + version 4.3.0", health.status === 200 && data.ok === true && data.version === "4.3.0" && data.backend === "supabase", JSON.stringify(data));
+  check("health 200 + version 4.4.0", health.status === 200 && data.ok === true && data.version === "4.4.0" && data.backend === "supabase", JSON.stringify(data));
   const badOrigin = await call("GET", "/api/config", { origin: "https://evil.example" });
   check("disallowed origin 403", badOrigin.status === 403);
   const noAuth = await call("GET", "/api/stats", { token: null });
@@ -203,9 +203,9 @@ function check(name, condition, detail = "") {
   const badKey = await call("GET", "/api/stats", { token: "wrong-key" });
   check("protected route rejects wrong key", badKey.status === 401);
   const cfg = await readJson(await call("GET", "/api/config"));
-  check("config version 4.3.0", cfg.version === "4.3.0" && cfg.backend === "supabase" && cfg.k12 === true, JSON.stringify(cfg));
+  check("config version 4.4.0", cfg.version === "4.4.0" && cfg.backend === "supabase" && cfg.k12 === true, JSON.stringify(cfg));
   const status = await readJson(await call("GET", "/api/status"));
-  check("status initialized with bank", status.initialized === true && status.version === "4.3.0" && status.total_questions > 20 && status.builtin_questions === status.total_questions, JSON.stringify(status));
+  check("status initialized with bank", status.initialized === true && status.version === "4.4.0" && status.total_questions > 20 && status.builtin_questions === status.total_questions, JSON.stringify(status));
   const bankStats = await readJson(await call("GET", "/api/bank/stats"));
   check("bank stats", bankStats.builtin > 20 && bankStats.user === 0 && bankStats.total === bankStats.builtin, JSON.stringify(bankStats));
 }
@@ -280,6 +280,31 @@ let mistakeQid = null, mistakeId = null;
   const batchBlank = await call("POST", "/api/answer-batch", { body: { answers: [{ id: q.id, answer: "" }, { id: q.id, answer: q.answer }] } });
   const batchBlankData = await readJson(batchBlank);
   check("answer-batch skips blanks & returns graded results", batchBlank.status === 200 && batchBlankData.ok === true && batchBlankData.recorded === 1 && batchBlankData.correct === 1 && Array.isArray(batchBlankData.results) && batchBlankData.results.length === 2 && batchBlankData.results[0].correct === null && batchBlankData.results[1].correct === true, JSON.stringify(batchBlankData).slice(0, 300));
+  const examBatch = await call("POST", "/api/answer-batch", { body: {
+    answers: [{ id: q.id, answer: q.answer }, { id: "__missing__", answer: "x" }],
+    exam: { title: "契约模考", subject: "测试", elapsed_sec: 60, duration_min: 10, marked_count: 1 },
+  } });
+  const examBatchData = await readJson(examBatch);
+  check("answer-batch exam log v4.4", examBatch.status === 200 && examBatchData.exam_log && examBatchData.exam_log.score === 100 && examBatchData.exam_log.total === 1 && examBatchData.exam_log.correct === 1 && Array.isArray(examBatchData.exam_log.by_knowledge), JSON.stringify(examBatchData.exam_log || {}).slice(0, 260));
+  const examLogs = await readJson(await call("GET", "/api/exam/logs"));
+  check("exam logs list v4.4", examLogs.total === 1 && examLogs.logs.length === 1 && examLogs.logs[0].title === "契约模考" && !("details" in examLogs.logs[0]), JSON.stringify(examLogs).slice(0, 260));
+  const examDetail = await readJson(await call("GET", `/api/exam/logs?id=${encodeURIComponent(examBatchData.exam_log.id)}`));
+  check("exam log detail v4.4", examDetail.log && examDetail.log.id === examBatchData.exam_log.id && Array.isArray(examDetail.log.details) && examDetail.log.details[0].question === String(q.question || "").slice(0, 240) && examDetail.log.details[0].answer === String(q.answer || "").slice(0, 80), JSON.stringify(examDetail).slice(0, 260));
+  const examDetailMissing = await call("GET", "/api/exam/logs?id=exam_missing");
+  check("exam log detail missing 404", examDetailMissing.status === 404);
+  const gradeRule = await call("POST", "/api/ai/grade", { body: {
+    answers: [
+      { question: "1+1=?", student_answer: "2", correct_answer: "2", knowledge: "加法" },
+      { question: "x+2=5", student_answer: "x=2", correct_answer: "x=3", knowledge: "方程" },
+    ], engine: "rule", total_score: 100,
+  } });
+  const gradeRuleData = await readJson(gradeRule);
+  check("ai/grade local rule v4.4", gradeRule.status === 200 && gradeRuleData.engine === "rule" && gradeRuleData.stats.score === 50 && gradeRuleData.results.map((r) => r.correct).join(",") === "true,false", JSON.stringify(gradeRuleData).slice(0, 300));
+  const gradeAuto = await call("POST", "/api/ai/grade", { body: {
+    answers: [{ question: "1+1=?", student_answer: "2", correct_answer: "2" }], engine: "auto", total_score: 10,
+  } });
+  const gradeAutoData = await readJson(gradeAuto);
+  check("ai/grade auto fallback v4.4", gradeAuto.status === 200 && gradeAutoData.ok === true && gradeAutoData.engine === "rule" && Boolean(gradeAutoData.fallback_reason) && gradeAutoData.stats.score === 10, JSON.stringify(gradeAutoData).slice(0, 300));
 
   // review queue: wrong answers enqueue FSRS cards
   const review = await readJson(await call("GET", "/api/review"));

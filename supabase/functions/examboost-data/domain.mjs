@@ -383,11 +383,37 @@ export function generatePlan(payload = {}, today = new Date(), now = new Date())
         "考前 3 天回归基础与考纲，停止熬夜", "准备好证件、文具与考试路线"],
     },
   ];
+  const totalMinutes = Math.max(15, Math.round(daily * 60));
+  const mReview = Math.max(1, Math.round(totalMinutes * 0.20));
+  const mLearn = Math.max(1, Math.round(totalMinutes * 0.40));
+  const mPractice = Math.max(1, Math.round(totalMinutes * 0.30));
+  const mWrap = Math.max(0, totalMinutes - mReview - mLearn - mPractice);
+  const dailyBlocks = [
+    { name: "复习旧知", minutes: mReview, desc: "先清到期复习卡，再看昨天的错题笔记（最高优先级）" },
+    { name: "专项学习", minutes: mLearn, desc: "按考纲推进一个小节，或补最薄弱的 1 个知识点" },
+    { name: "练习巩固", minutes: mPractice, desc: "限时做题：基础阶段按章节，强化阶段专项，冲刺阶段整卷" },
+    { name: "复盘整理", minutes: mWrap, desc: "把今天错的题写清错因，记下明天要解决的 1 个问题" },
+  ];
+  const milestones = [
+    { phase: "基础阶段", date: phases[0].end, goal: "过完考纲，建立知识框架",
+      measure: "基础题正确率 ≥ 70%；每个章节至少完成 5 道基础题；错题当天录入" },
+    { phase: "强化阶段", date: phases[1].end, goal: "突破薄弱专项，提升做题速度",
+      measure: "阶段模考正确率较初始提升 ≥ 10%；错题消灭率 ≥ 60%；完成至少 1 次限时整卷" },
+    { phase: "冲刺阶段", date: examDate, goal: "整卷模拟，稳定发挥",
+      measure: "最近 2 次模考平均分达到目标；错题本清零；按真实考试时间完成 2 套整卷" },
+  ];
+  const tips = [
+    "先复习再学新内容：到期复习卡的收益通常高于刷新题。",
+    "错题不是抄一遍，而是写清「错因 + 正确思路 + 下次如何避免」。",
+    "每 7 天做一次小复盘：看正确率、错因分布和最薄弱知识点是否变化。",
+    "考前 3 天回归基础与错题本，保证睡眠，不临时熬夜刷偏题。",
+  ];
   return {
     plan: {
       subject, exam_date: examDate, days_left: daysLeft, daily_hours: daily,
       total_hours: pythonRound(daily * daysLeft), focus, phases,
       weekly: buildWeekly(s1, daysLeft, daily, subject),
+      daily_blocks: dailyBlocks, milestones, tips,
       generated: now.toISOString().slice(0, 19),
     },
   };
@@ -2016,6 +2042,301 @@ export function mutatePanFavorites(items = [], body = {}, now = new Date().toISO
     created: now,
   };
   return { items: [...items, item], item, ok: true };
+}
+
+
+// ================= v4.4：模考学情记录 + 批改本地规则（与 Python 服务端同构） =================
+function asNumberRound1(value) {
+  const n = Number(value || 0);
+  return Number.isFinite(n) ? Math.round(n * 10) / 10 : 0;
+}
+
+function examBucket(rows, keyFn) {
+  const buckets = new Map();
+  for (const row of rows) {
+    if (row.has_answer === false) continue;
+    const key = keyFn(row);
+    if (!key) continue;
+    if (!buckets.has(key)) buckets.set(key, { name: key, total: 0, correct: 0 });
+    const bucket = buckets.get(key);
+    bucket.total += 1;
+    if (row.correct === true) bucket.correct += 1;
+  }
+  return [...buckets.values()].map((item) => ({
+    ...item, accuracy: item.total ? asNumberRound1(item.correct / item.total * 100) : 0,
+  }));
+}
+
+export function buildExamLog(details = [], meta = {}, previous = null, now = new Date()) {
+  const list = (Array.isArray(details) ? details : []).filter((item) => item && typeof item === "object");
+  const m = meta && typeof meta === "object" ? meta : {};
+  const iso = now.toISOString().slice(0, 19);
+  const total = list.length;
+  const answered = list.filter((d) => d.answered).length;
+  const scored = list.filter((d) => d.has_answer !== false);
+  const totalScored = scored.length;
+  const correct = scored.filter((d) => d.correct === true).length;
+  const wrong = totalScored - correct;
+  const blank = total - answered;
+  const score = totalScored ? asNumberRound1(correct / totalScored * 100) : 0;
+
+  const diffOrder = { "基础": 1, "提高": 2, "冲刺": 3, "未分级": 4 };
+  const difficultyLabel = (value) => ({ 1: "基础", 2: "提高", 3: "冲刺" }[Number(value)] || "未分级");
+  const byDifficulty = examBucket(scored, (d) => difficultyLabel(d.difficulty))
+    .sort((a, b) => (diffOrder[a.name] || 9) - (diffOrder[b.name] || 9));
+  const sortGroup = (items) => items.sort((a, b) => a.accuracy - b.accuracy || b.total - a.total || a.name.localeCompare(b.name));
+  const byKnowledge = sortGroup(examBucket(scored, (d) => String(d.knowledge || "").trim()));
+  const bySubject = sortGroup(examBucket(scored, (d) => String(d.subject || "").trim()));
+  const byChapter = sortGroup(examBucket(scored, (d) => String(d.chapter || "").trim()));
+  const byType = sortGroup(examBucket(scored, (d) => String(d.type || "").trim()));
+  const weakPoints = byKnowledge.filter((x) => x.accuracy < 80).slice(0, 5)
+    .map((x) => ({ name: x.name, accuracy: x.accuracy, total: x.total, correct: x.correct }));
+
+  const elapsed = Math.max(0, Math.min(86400, Number.parseInt(String(m.elapsed_sec ?? 0), 10) || 0));
+  const durationMin = Math.max(0, Math.min(1440, Number.parseInt(String(m.duration_min ?? 0), 10) || 0));
+  const marked = Math.max(0, Number.parseInt(String(m.marked ?? m.marked_count ?? 0), 10) || 0);
+  let comparison = {};
+  if (previous && typeof previous === "object" && previous.score !== undefined && previous.score !== null) {
+    const prevScore = Number(previous.score) || 0;
+    const prevAccuracy = Number(previous.accuracy ?? prevScore) || 0;
+    const prevElapsed = Number(previous.elapsed_sec) || 0;
+    comparison = {
+      prev_id: previous.id || "",
+      prev_score: prevScore,
+      prev_accuracy: prevAccuracy,
+      prev_elapsed_sec: prevElapsed,
+      score_delta: asNumberRound1(score - prevScore),
+      accuracy_delta: asNumberRound1(score - prevAccuracy),
+      duration_delta: Math.round(elapsed - prevElapsed),
+      prev_created: previous.created || "",
+    };
+  }
+  const compactDetails = list.slice(0, 150).map((d) => ({
+    id: String(d.id || ""),
+    answered: Boolean(d.answered),
+    correct: d.correct === true ? true : (d.correct === false ? false : null),
+    has_answer: d.has_answer !== false,
+    user_answer: String(d.user_answer || "").slice(0, 200),
+    question: String(d.question || "").slice(0, 240),
+    options: (Array.isArray(d.options) ? d.options : []).slice(0, 6).map((x) => String(x).slice(0, 120)),
+    answer: String(d.answer || "").slice(0, 80),
+    explanation: String(d.explanation || "").slice(0, 240),
+    subject: String(d.subject || "").slice(0, 60),
+    knowledge: String(d.knowledge || "").slice(0, 80),
+    chapter: String(d.chapter || "").slice(0, 80),
+    difficulty: Number.parseInt(String(d.difficulty || 0), 10) || 0,
+    type: String(d.type || "").slice(0, 40),
+    stage: String(d.stage || "").slice(0, 40),
+  }));
+  return {
+    id: `exam_${iso.replace(/[-:T]/g, "").slice(0, 15)}_${Date.now() % 100000}`,
+    created: iso,
+    title: String(m.title || "模拟考试").trim().slice(0, 80) || "模拟考试",
+    subject: String(m.subject || "综合").trim().slice(0, 60) || "综合",
+    stage: String(m.stage || "").trim().slice(0, 40),
+    grade: String(m.grade || "").trim().slice(0, 20),
+    difficulty: Number.parseInt(String(m.difficulty || 0), 10) || 0,
+    duration_min: durationMin, elapsed_sec: elapsed, marked,
+    total, total_scored: totalScored, answered, correct, wrong, blank,
+    score, accuracy: score,
+    by_difficulty: byDifficulty, by_knowledge: byKnowledge.slice(0, 20),
+    by_subject: bySubject.slice(0, 12), by_chapter: byChapter.slice(0, 12),
+    by_type: byType.slice(0, 12), weak_points: weakPoints,
+    details: compactDetails, comparison,
+  };
+}
+
+export function examLogBrief(log) {
+  if (!log || typeof log !== "object") return null;
+  const keep = ["id", "created", "title", "subject", "stage", "grade", "difficulty",
+    "duration_min", "elapsed_sec", "marked", "total", "total_scored", "answered",
+    "correct", "wrong", "blank", "score", "accuracy", "weak_points", "comparison"];
+  const out = {};
+  for (const key of keep) if (Object.prototype.hasOwnProperty.call(log, key)) out[key] = log[key];
+  return out;
+}
+
+function normGradeText(value) {
+  return String(value || "").normalize("NFKC").trim().toLowerCase()
+    .replace(/[\s，。,.；;：:！!？?、（）()【】\[\]"'“”‘’]/g, "");
+}
+
+function parseGradeNumber(value) {
+  let text = String(value || "").normalize("NFKC").trim().toLowerCase();
+  text = text.replace(/\s+/g, "").replace(/％/g, "%").replace(/[。;；,，]+$/g, "");
+  if (!text) return null;
+  if (/^-?\d+(?:\.\d+)?\/-?\d+(?:\.\d+)?$/.test(text)) {
+    const [a, b] = text.split("/");
+    const denominator = Number(b);
+    return denominator === 0 ? null : Number(a) / denominator;
+  }
+  if (text.endsWith("%") && /^[-+]?\d+(?:\.\d+)?%$/.test(text)) return Number(text.slice(0, -1)) / 100;
+  if (/^[-+]?\d+(?:\.\d+)?$/.test(text)) return Number(text);
+  return null;
+}
+
+function ruleSingleGrade(item, strictness = "标准") {
+  const student = String(item.student_answer || "").trim();
+  const correct = String(item.correct_answer || "").trim();
+  const knowledge = String(item.knowledge || "");
+  if (!correct) {
+    return { correct: null, partial: 0, comment: "缺少标准答案，无法自动判定，请补充标准答案或人工复核",
+      suggestion: "补充参考答案后再批改", error_type: "其他", confidence: 0, knowledge };
+  }
+  if (!student) {
+    return { correct: false, partial: 0, comment: "未作答", suggestion: "先读题，尝试写出已知条件和第一步",
+      error_type: "未作答", confidence: 1, knowledge };
+  }
+  const sNorm = normGradeText(student);
+  const cNorm = normGradeText(correct);
+  const sLetters = sNorm.replace(/[^a-f]/g, "");
+  const cLetters = cNorm.replace(/[^a-f]/g, "");
+  const isChoice = /^[a-f]+$/.test(sLetters) && /^[a-f]+$/.test(cLetters) && sNorm.length <= 12 && cNorm.length <= 12;
+  if (isChoice) {
+    const ok = [...new Set(sLetters)].sort().join("") === [...new Set(cLetters)].sort().join("");
+    return { correct: ok, partial: ok ? 100 : 0,
+      comment: ok ? "选项正确" : "选项与标准答案不一致",
+      suggestion: ok ? "" : "逐项排除干扰项，再核对题干关键词",
+      error_type: ok ? "其他" : "概念混淆", confidence: ok ? 0.92 : 0.82, knowledge };
+  }
+  const sNum = parseGradeNumber(student);
+  const cNum = parseGradeNumber(correct);
+  if (sNum !== null && cNum !== null) {
+    const tol = strictness === "严格" ? 0 : (strictness === "宽松" ? 0.05 : 0.01);
+    const ok = Math.abs(sNum - cNum) <= tol * Math.max(1, Math.abs(cNum));
+    return { correct: ok, partial: ok ? 100 : 0,
+      comment: ok ? "数值正确" : "数值与标准答案不一致",
+      suggestion: ok ? "" : "检查计算步骤和单位，重新代入验算",
+      error_type: ok ? "其他" : "计算失误", confidence: ok ? 0.9 : 0.82, knowledge };
+  }
+  if (sNorm === cNorm) {
+    return { correct: true, partial: 100, comment: "与标准答案一致", suggestion: "",
+      error_type: "其他", confidence: 0.92, knowledge };
+  }
+  if (strictness !== "严格" && cNorm.length >= 2 && (sNorm.includes(cNorm) || (strictness === "宽松" && sNorm.length >= 2 && cNorm.includes(sNorm)))) {
+    return { correct: true, partial: 100, comment: "要点与标准答案一致", suggestion: "",
+      error_type: "其他", confidence: 0.78, knowledge };
+  }
+  return { correct: false, partial: 0, comment: "与标准答案不一致，请对照参考答案检查",
+    suggestion: "把标准答案拆成要点，逐点核对自己漏掉或写错的部分",
+    error_type: "知识漏洞", confidence: 0.72, knowledge };
+}
+
+export function gradePayload(results, totalScore, summary = "") {
+  const maxScore = asNumberRound1(totalScore);
+  const got = asNumberRound1(results.reduce((sum, item) => sum + Number(item.score || 0), 0));
+  const correctCount = results.filter((x) => x.correct === true).length;
+  const partialCount = results.filter((x) => x.correct === false && Number(x.partial || 0) > 0).length;
+  const blankCount = results.filter((x) => !String(x.student_answer || "").trim()).length;
+  const wrongCount = results.length - correctCount;
+  const errors = new Map();
+  const weak = new Map();
+  for (const item of results) {
+    if (item.correct === true || item.correct === null) continue;
+    const et = item.error_type || "其他";
+    errors.set(et, (errors.get(et) || 0) + 1);
+    const kn = String(item.knowledge || "").trim();
+    if (kn) weak.set(kn, (weak.get(kn) || 0) + 1);
+  }
+  const byError = [...errors.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+    .map(([name, count]) => ({ name, count }));
+  const weakKnowledge = [...weak.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+    .slice(0, 6).map(([name, count]) => ({ name, count }));
+  return {
+    results, summary,
+    stats: {
+      total: results.length, max_score: maxScore, score: got,
+      accuracy: maxScore ? asNumberRound1(got / maxScore * 100) : 0,
+      correct_count: correctCount, partial_count: partialCount,
+      wrong_count: wrongCount, blank_count: blankCount,
+      by_error_type: byError, weak_knowledge: weakKnowledge,
+    },
+  };
+}
+
+export function allocateScoreCaps(totalScore = 100, n = 0) {
+  if (!n || n <= 0) return [];
+  const tenths = Math.max(0, Math.round((Number(totalScore) || 0) * 10));
+  const base = Math.floor(tenths / n);
+  const rem = tenths % n;
+  return Array.from({ length: n }, (_, i) => (base + (i < rem ? 1 : 0)) / 10);
+}
+
+export function ruleGradePayload(clean = [], totalScore = 100, strictness = "标准") {
+  const caps = allocateScoreCaps(totalScore, clean.length);
+  const results = clean.map((item, idx) => {
+    const perMax = caps[idx] ?? 0;
+    const g = ruleSingleGrade(item, strictness);
+    const partial = Math.max(0, Math.min(100, Number(g.partial) || 0));
+    return {
+      no: item.no, question: item.question || "", student_answer: item.student_answer || "",
+      correct_answer: item.correct_answer || "",
+      correct: g.correct === true ? true : (g.correct === false ? false : null),
+      partial, score: Math.min(perMax, asNumberRound1(perMax * partial / 100)), max_score: perMax,
+      comment: g.comment || "", suggestion: g.suggestion || "",
+      knowledge: g.knowledge || item.knowledge || "", error_type: g.error_type || "其他",
+      confidence: Number(g.confidence ?? 0.7),
+    };
+  });
+  return gradePayload(results, totalScore, "本地规则逐题比对：选择题按字母、填空题/计算题按标准化结果与数值容差判定；主观题请人工复核。");
+}
+
+export function mergeAiGradeResults(clean = [], aiResults = [], summary = "", totalScore = 100, strictness = "标准") {
+  const caps = allocateScoreCaps(totalScore, clean.length);
+  const byNo = new Map();
+  (Array.isArray(aiResults) ? aiResults : []).forEach((item, idx) => {
+    if (!item || typeof item !== "object") return;
+    const no = item.no === undefined || item.no === null ? idx + 1 : (Number.parseInt(String(item.no), 10) || idx + 1);
+    byNo.set(no, item);
+  });
+  const allowed = new Set(["知识漏洞", "概念混淆", "审题偏差", "计算失误", "方法不当", "表达不规范", "粗心漏答", "未作答", "其他"]);
+  const results = clean.map((item, idx) => {
+    const perMax = caps[idx] ?? 0;
+    const rule = ruleSingleGrade(item, strictness);
+    const ai = byNo.get(item.no) || (idx < aiResults.length && aiResults[idx] && typeof aiResults[idx] === "object" ? aiResults[idx] : {});
+    let partial, correctVal, confidence, errorType, comment, suggestion, knowledge;
+    if (!ai || Object.keys(ai).length === 0) {
+      partial = rule.correct === true ? 100 : 0;
+      correctVal = rule.correct === true;
+      confidence = Number(rule.confidence ?? 0.7);
+      errorType = correctVal ? "其他" : (rule.error_type || "其他");
+      comment = rule.comment || "";
+      suggestion = rule.suggestion || "";
+      knowledge = item.knowledge || "";
+    } else {
+      let partialRaw = ai.partial;
+      if (partialRaw === undefined || partialRaw === null) partial = ai.correct === true ? 100 : 0;
+      else if (typeof partialRaw === "string" && partialRaw.endsWith("%")) partial = Number(partialRaw.slice(0, -1));
+      else partial = Number(partialRaw);
+      if (!Number.isFinite(partial)) partial = ai.correct === true ? 100 : 0;
+      partial = Math.max(0, Math.min(100, partial));
+      if (partial <= 0 && ai.correct === true) partial = 100;
+      correctVal = ai.correct;
+      if (correctVal === undefined || correctVal === null) correctVal = partial >= 99.5;
+      else if (typeof correctVal === "string") correctVal = ["true", "yes", "1", "对", "正确"].includes(correctVal.trim().toLowerCase());
+      else correctVal = Boolean(correctVal);
+      if (partial >= 99.5) correctVal = true;
+      else if (partial <= 0 && ai.correct === false) correctVal = false;
+      else if (partial > 0 && partial < 99.5) correctVal = false;
+      confidence = Number(ai.confidence ?? 0.8);
+      if (!Number.isFinite(confidence)) confidence = 0.8;
+      confidence = Math.max(0, Math.min(1, confidence));
+      errorType = String(ai.error_type || "").trim();
+      if (!allowed.has(errorType)) errorType = correctVal ? "其他" : (rule.error_type || "其他");
+      comment = String(ai.comment || rule.comment || "").trim().slice(0, 240);
+      suggestion = String(ai.suggestion || rule.suggestion || "").trim().slice(0, 240);
+      knowledge = String(ai.knowledge || item.knowledge || "").trim().slice(0, 80);
+    }
+    return {
+      no: item.no, question: item.question || "", student_answer: item.student_answer || "",
+      correct_answer: item.correct_answer || "", correct: Boolean(correctVal),
+      partial: Math.round(partial * 10) / 10, score: Math.min(perMax, asNumberRound1(perMax * partial / 100)),
+      max_score: perMax,
+      comment, suggestion, knowledge,
+      error_type: errorType, confidence: Math.round(confidence * 100) / 100,
+    };
+  });
+  return gradePayload(results, totalScore, summary || "已完成逐题批改，请结合每题点评查看薄弱点。");
 }
 
 export function marketPayload(installed = []) {

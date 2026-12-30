@@ -14,6 +14,7 @@ import {
   buildLearningReport, OFFICIAL_SOURCES, RESOURCE_SEARCH, recommendedOfficialSources,
   makeSource, mutatePanFavorites, marketPayload,
   aiSectionPrompt, paperTemplatePrompt,
+  buildExamLog, examLogBrief, ruleGradePayload, mergeAiGradeResults,
 } from "./domain.mjs";
 import {
   EXAMBOOST_AI_SYSTEM_PROMPT, groundedSystemPrompt, buildGroundedGeneratePrompt,
@@ -502,7 +503,7 @@ Deno.serve(async (req: Request) => {
   // Public, non-sensitive health probe. User data routes still require the main-site account key.
   if (req.method === "GET" && route === "/api/health") {
     const configured = Boolean(supabaseUrl && serviceKey);
-    return json({ ok: configured, app: "ExamBoost", version: "4.3.0", backend: "supabase",
+    return json({ ok: configured, app: "ExamBoost", version: "4.4.0", backend: "supabase",
       time: new Date().toISOString() }, configured ? 200 : 503, origin);
   }
 
@@ -519,7 +520,7 @@ Deno.serve(async (req: Request) => {
   if (req.method === "GET" && route) {
     try {
       if (route === "/api/config") {
-        return json({ api_base: "", version: "4.3.0", backend: "supabase", k12: true, k12_version: "v2026.12.11" }, 200, origin);
+        return json({ api_base: "", version: "4.4.0", backend: "supabase", k12: true, k12_version: "v2026.12.11" }, 200, origin);
       }
       if (route === "/api/export") {
         const names = [...DATASETS].sort();
@@ -551,7 +552,7 @@ Deno.serve(async (req: Request) => {
         ]);
         const mine = await loadUserQuestions(supabaseUrl, serviceKey, accountId);
         return json({
-          initialized: true, version: "4.3.0", backend: "supabase", total_questions: allQuestions.length,
+          initialized: true, version: "4.4.0", backend: "supabase", total_questions: allQuestions.length,
           builtin_questions: Math.max(0, allQuestions.length - mine.length),
           user_questions: mine.length,
           total_mistakes: Array.isArray(mistakes) ? mistakes.length : 0,
@@ -988,6 +989,23 @@ Deno.serve(async (req: Request) => {
         ]);
         return json(buildStats(stats || {}, knowledge || {}, mistakes || [], cards || []), 200, origin);
       }
+      if (route === "/api/exam/logs") {
+        const rawLogs = await readUserDataset(supabaseUrl, serviceKey, accountId, "exam_log", []);
+        const logs = Array.isArray(rawLogs) ? rawLogs.filter((item) => item && typeof item === "object") : [];
+        const logId = url.searchParams.get("id") || "";
+        if (logId) {
+          const found = logs.slice().reverse().find((item) => item.id === logId);
+          if (!found) return json({ error: "模考记录不存在" }, 404, origin);
+          return json({ log: found }, 200, origin);
+        }
+        const scores = logs.map((item) => Number(item.score) || 0);
+        return json({
+          logs: logs.slice().reverse().slice(0, 30).map(examLogBrief),
+          total: logs.length,
+          best: scores.length ? Math.max(...scores) : 0,
+          average: scores.length ? Math.round(scores.reduce((a, b) => a + b, 0) / scores.length * 10) / 10 : 0,
+        }, 200, origin);
+      }
       if (route === "/api/fsrs/status") {
         const cards = await readUserDataset(supabaseUrl, serviceKey, accountId, "cards", []);
         return json({ total: cards.length, due: fsrsDueCount(cards), algorithm: "FSRS-5 (py-fsrs 官方公式)" }, 200, origin);
@@ -1085,13 +1103,35 @@ Deno.serve(async (req: Request) => {
         return json({ ok: true, content: result.content, provider: result.provider, fallbacks: result.fallbacks }, 200, origin);
       }
       if (route === "/api/ai/explain") {
-        const question = String(body.question || "").trim();
-        if (!question) return json({ error: "question 必填" }, 400, origin);
-        const prompt = "请用中文简明讲解下面这道题的解题思路（不超过 300 字，分点说清关键步骤，不要直接只给答案）：\n\n" + question.slice(0, 3000);
+        const q = String(body.question || "").trim();
+        if (!q) return json({ error: "question 必填" }, 400, origin);
+        const style = String(body.style || "brief").trim().toLowerCase();
+        const options = Array.isArray(body.options) ? body.options : [];
+        const answer = String(body.answer || "").trim();
+        const explanation = String(body.explanation || "").trim();
+        const userAnswer = String(body.user_answer || "").trim();
+        const subject = String(body.subject || "").trim().slice(0, 40);
+        let ctx = `题目：${q.slice(0, 1800)}`;
+        if (options.length) ctx += "\n选项：" + options.slice(0, 8).map((x: any) => String(x).slice(0, 300)).join("；");
+        if (subject) ctx += `\n科目：${subject}`;
+        if (answer) ctx += `\n标准答案：${answer.slice(0, 300)}`;
+        if (explanation) ctx += `\n标准解析（仅供参考，如发现错误请指出）：${explanation.slice(0, 900)}`;
+        if (userAnswer) ctx += `\n学生这次选的答案：${userAnswer.slice(0, 200)}`;
+        const styleMap: Record<string, string> = {
+          brief: "请用中文简明讲解这道题（不超过 320 字）：先给答案结论，再分点说清关键步骤和易错点，最后用一句话总结方法。",
+          basic: "请面向基础薄弱的学生讲解这道题（不超过 450 字）：先用生活化比喻或最简单的话讲清题目涉及的概念，再列出每一步，不要跳步，不要用没解释过的术语。",
+          step: "请分步骤详细讲解这道题（不超过 500 字）：用 1. 2. 3. 编号，每一步写出依据（公式/定理/题干关键词）和容易出错的地方，最后检查答案。",
+          wrong: userAnswer
+            ? "请只针对学生的错误答案讲解（不超过 350 字）：先指出他的答案错在哪一步/哪个概念，再给出正确思路，最后提醒下次遇到同类题如何避免，不要泛泛而谈。"
+            : "请讲解这道题最容易掉进的 2 个错误思路（不超过 350 字）：说明错误原因、正确思路和下次如何避免。",
+          verify: "你是一名严谨的教研员，请复核这道题（不超过 350 字）：检查题干是否完整、选项是否有歧义、标准答案和解析是否正确一致。请明确输出「结论：题目无误」或「结论：可能有问题」，并逐条说明理由；如果没有标准答案，请自己推导答案并指出可能性。",
+        };
+        const instruction = styleMap[style] || styleMap.brief;
         const result = await accountChat(supabaseUrl, serviceKey, accountId, req,
-          [{ role: "user", content: prompt }], { temperature: 0.5, timeout_ms: 90000 });
+          [{ role: "user", content: instruction + "\n\n" + ctx.slice(0, 4200) }],
+          { temperature: style === "verify" ? 0.15 : 0.35, timeout_ms: 105000 });
         if (!result.ok) return json({ error: "讲解失败：" + result.error }, 502, origin);
-        return json({ ok: true, content: result.content, provider: result.provider }, 200, origin);
+        return json({ ok: true, content: result.content, provider: result.provider, style }, 200, origin);
       }
       if (route === "/api/ai/generate") {
         const text = String(body.text || "").trim();
@@ -1130,24 +1170,55 @@ Deno.serve(async (req: Request) => {
         return json({ ok: true, points, raw: points.length ? "" : result.content, provider: result.provider }, 200, origin);
       }
       if (route === "/api/ai/grade") {
-        const answers = Array.isArray(body.answers) ? (body.answers as any[]).slice(0, 60) : [];
-        if (!answers.length) return json({ error: "answers 为空，格式 [{question, student_answer, correct_answer, explanation}]" }, 400, origin);
-        const clean = answers.filter((item) => item && typeof item === "object").map((item, index) => ({
+        const rawAnswers = Array.isArray(body.answers) ? (body.answers as any[]).slice(0, 80) : [];
+        if (!rawAnswers.length) return json({ error: "answers 为空，格式 [{question, student_answer, correct_answer, explanation}]" }, 400, origin);
+        const clean = rawAnswers.filter((item) => item && typeof item === "object").map((item, index) => ({
           no: index + 1, question: String(item.question || "").slice(0, 600),
-          student_answer: String(item.student_answer || "").slice(0, 300),
-          correct_answer: String(item.correct_answer || "").slice(0, 300),
-          explanation: String(item.explanation || "").slice(0, 400),
+          student_answer: String(item.student_answer || "").slice(0, 400),
+          correct_answer: String(item.correct_answer || "").slice(0, 400),
+          explanation: String(item.explanation || "").slice(0, 500),
+          knowledge: String(item.knowledge || "").slice(0, 80),
         }));
         if (!clean.length) return json({ error: "没有有效答案" }, 400, origin);
-        const prompt = "你是阅卷老师。逐题批改下面学生答案，判定对错并给分（每题满分按答案条数均摊为 1 分计）。严格输出 JSON 对象（不要代码块）：{\"results\":[{\"no\":1,\"correct\":true/false,\"partial\":0-100 给分百分比,\"comment\":\"一句话点评\"}],\"summary\":\"整体学情总结\"}\n判定规则：选择题答案字母一致即对；填空题语义等价即可；解答题按关键步骤给部分分。\n\n题目：\n" + JSON.stringify(clean);
+        const engine = String(body.engine || "auto").trim().toLowerCase();
+        const strictness = String(body.strictness || "标准").trim().slice(0, 10);
+        const subject = String(body.subject || "综合").trim().slice(0, 40);
+        let totalScore = Number(body.total_score ?? 100);
+        if (!Number.isFinite(totalScore)) totalScore = 100;
+        totalScore = Math.max(1, Math.min(1000, totalScore));
+        const rubric = String(body.rubric || "").trim().slice(0, 600);
+        if (engine === "rule") {
+          const payload = ruleGradePayload(clean, totalScore, strictness);
+          return json({ ok: true, ...payload, engine: "rule", provider: "local-rule",
+            disclaimer: "本地规则批改（离线可用），适合选择/填空等答案明确的题；主观题建议配合 AI 或老师复核。" }, 200, origin);
+        }
+        const prompt = `你是资深${subject}阅卷老师。请逐题批改下面学生作答，判定对错并给分。\n` +
+          `批改严格度：${strictness}；本次总分 ${totalScore} 分，按题目数量均摊到每题（每题满分 = 总分 / 题数）。\n` +
+          "判定规则：选择题字母一致即对；填空题语义等价即可（如 2/3 与 0.667 视题目要求）；解答题按关键步骤给部分分；未作答判错并归为「未作答」。\n" +
+          "错因 type 必须从以下选一个：知识漏洞、概念混淆、审题偏差、计算失误、方法不当、表达不规范、粗心漏答、未作答、其他。\n" +
+          "严格输出 JSON 对象（不要代码块、不要额外文字）：\n" +
+          "{\"results\":[{\"no\":1,\"correct\":true/false,\"partial\":0-100给分百分比,\"comment\":\"简短点评，指出得分点或失分点\",\"suggestion\":\"一句话改进建议\",\"knowledge\":\"考查知识点\",\"error_type\":\"错因\",\"confidence\":0-1}],\"summary\":\"2-3 句整体学情：优势 + 最需补的薄弱点 + 下一步\"}\n" +
+          (rubric ? `老师提供的评分标准/说明：${rubric}\n` : "") +
+          "\n题目与学生作答：\n" + JSON.stringify(clean).slice(0, 14000);
         const result = await accountChat(supabaseUrl, serviceKey, accountId, req,
-          [{ role: "user", content: prompt.slice(0, 14000) }], {
-            temperature: 0.2, timeout_ms: 110000, max_tokens: Math.min(12000, 400 + clean.length * 200),
+          [{ role: "user", content: prompt }], {
+            temperature: 0.2, timeout_ms: 110000, max_tokens: Math.min(12000, 500 + clean.length * 260),
           });
-        if (!result.ok) return json({ error: "批改失败：" + result.error }, 502, origin);
-        const data = parseJsonObject(result.content);
-        if (!data) return json({ error: "批改结果解析失败", raw: result.content.slice(0, 1200) }, 502, origin);
-        return json({ ok: true, results: data.results || [], summary: data.summary || "", provider: result.provider }, 200, origin);
+        let fallbackReason = "";
+        if (!result.ok) {
+          fallbackReason = `AI 暂不可用（${String(result.error || "").slice(0, 120)}），已用本地规则完成批改`;
+        } else {
+          const data = parseJsonObject(result.content);
+          if (data && Array.isArray((data as any).results) && (data as any).results.length) {
+            const payload = mergeAiGradeResults(clean, (data as any).results, String((data as any).summary || ""), totalScore, strictness);
+            return json({ ok: true, ...payload, engine: "ai", provider: result.provider,
+              disclaimer: "AI 批改结果仅供学习参考；重要考试请以老师/标准评分细则为准。" }, 200, origin);
+          }
+          fallbackReason = "AI 返回格式异常，已用本地规则完成批改";
+        }
+        const payload = ruleGradePayload(clean, totalScore, strictness);
+        return json({ ok: true, ...payload, engine: "rule", provider: "local-rule", fallback_reason: fallbackReason,
+          disclaimer: "AI 暂不可用，已用本地规则批改；主观题结果请人工复核。" }, 200, origin);
       }
       if (route === "/api/ai/search-solve") {
         const text = String(body.text || "").trim();
@@ -1496,16 +1567,18 @@ Deno.serve(async (req: Request) => {
           ]);
           for (const question of [...builtin, ...userQuestions, ...k12.allQuestions]) questionIndex.set(question.id, question);
         }
-        const [stats, knowledge, mistakes, cards] = await Promise.all([
+        const [stats, knowledge, mistakes, cards, examLogs] = await Promise.all([
           readUserDataset(supabaseUrl, serviceKey, accountId, "stats", {}),
           readUserDataset(supabaseUrl, serviceKey, accountId, "knowledge", {}),
           readUserDataset(supabaseUrl, serviceKey, accountId, "mistakes", []),
           readUserDataset(supabaseUrl, serviceKey, accountId, "cards", []),
+          readUserDataset(supabaseUrl, serviceKey, accountId, "exam_log", []),
         ]);
-        let current = { stats: stats || {}, knowledge: knowledge || {}, mistakes: mistakes || [], cards: cards || [] };
+        let current = { stats: stats || {}, knowledge: knowledge || {}, mistakes: mistakes || [], cards: cards || [], exam_log: Array.isArray(examLogs) ? examLogs : [] };
         let right = 0;
         let recorded = 0;
         const results: Array<{ id: string; correct: boolean | null }> = [];
+        const examDetails: any[] = [];
         if (route === "/api/answer") {
           const qid = String(body.id || body.qid || "").trim();
           let question = qid ? await getQuestionById(qid, supabaseUrl, serviceKey, accountId) : null;
@@ -1543,27 +1616,56 @@ Deno.serve(async (req: Request) => {
 
         const answers = Array.isArray(body.answers) ? body.answers : [];
         if (!answers.length) return json({ error: "answers 为空" }, 400, origin);
-        for (const item of answers) {
+        for (const item of answers.slice(0, 150)) {
           if (!item || typeof item !== "object") continue;
           const qid = String(item.id || "").trim();
           const question = questionIndex.get(qid);
           if (!question) continue;
           const rawAnswer = String(item.answer || "").trim();
-          if (!rawAnswer) { results.push({ id: qid, correct: null }); continue; }
+          const baseDetail = {
+            id: qid, answered: Boolean(rawAnswer), question: question.question || "",
+            options: Array.isArray(question.options) ? question.options : [],
+            answer: question.answer || "", explanation: question.explanation || "",
+            subject: question.subject || "", knowledge: question.knowledge || "",
+            chapter: question.chapter || "", difficulty: question.difficulty || 0,
+            type: question.type || "", stage: question.stage || "",
+            has_answer: Boolean(String(question.answer || "").trim()),
+          };
+          if (!rawAnswer) {
+            results.push({ id: qid, correct: null });
+            examDetails.push({ ...baseDetail, correct: null, user_answer: "" });
+            continue;
+          }
           const graded = gradeAnswer(question, rawAnswer);
-          if (graded.is_correct === null) { results.push({ id: qid, correct: null }); continue; }
+          if (graded.is_correct === null) {
+            results.push({ id: qid, correct: null });
+            examDetails.push({ ...baseDetail, has_answer: false, correct: null,
+              user_answer: graded.chosen ?? rawAnswer });
+            continue;
+          }
           recorded += 1;
           results.push({ id: qid, correct: graded.is_correct === true });
+          examDetails.push({ ...baseDetail, correct: graded.is_correct === true,
+            user_answer: graded.chosen ?? rawAnswer });
           if (graded.is_correct) right += 1;
           const result = applyAnswer(question, graded.chosen, graded.is_correct, current,
             new Date().toISOString().slice(0, 10), new Date().toISOString().slice(0, 19),
             String(item.reason || "未分类").trim());
           if (result.datasets) current = result.datasets as typeof current;
         }
+        let examLog: any = null;
+        if (body.exam && typeof body.exam === "object" && !Array.isArray(body.exam)) {
+          const logs = Array.isArray(current.exam_log) ? [...current.exam_log] : [];
+          const prev = logs.length ? logs[logs.length - 1] : null;
+          examLog = buildExamLog(examDetails, body.exam, prev, new Date());
+          logs.push(examLog);
+          current.exam_log = logs.slice(-80);
+        }
         await writeUserDatasets(supabaseUrl, serviceKey, accountId, current);
         return json({
           ok: true, recorded, correct: right, results,
           stats: buildStats(current.stats, current.knowledge, current.mistakes, current.cards),
+          ...(examLog ? { exam_log: examLog, comparison: examLog.comparison || {} } : {}),
         }, 200, origin);
       }
       if (route === "/api/review/submit") {
