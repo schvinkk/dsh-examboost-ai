@@ -195,7 +195,7 @@ function check(name, condition, detail = "") {
 {
   const health = await call("GET", "/api/health", { token: null, origin: null });
   const data = await readJson(health);
-  check("health 200 + version 4.2.0", health.status === 200 && data.ok === true && data.version === "4.2.0" && data.backend === "supabase", JSON.stringify(data));
+  check("health 200 + version 4.3.0", health.status === 200 && data.ok === true && data.version === "4.3.0" && data.backend === "supabase", JSON.stringify(data));
   const badOrigin = await call("GET", "/api/config", { origin: "https://evil.example" });
   check("disallowed origin 403", badOrigin.status === 403);
   const noAuth = await call("GET", "/api/stats", { token: null });
@@ -203,9 +203,9 @@ function check(name, condition, detail = "") {
   const badKey = await call("GET", "/api/stats", { token: "wrong-key" });
   check("protected route rejects wrong key", badKey.status === 401);
   const cfg = await readJson(await call("GET", "/api/config"));
-  check("config version 4.2.0", cfg.version === "4.2.0" && cfg.backend === "supabase" && cfg.k12 === true, JSON.stringify(cfg));
+  check("config version 4.3.0", cfg.version === "4.3.0" && cfg.backend === "supabase" && cfg.k12 === true, JSON.stringify(cfg));
   const status = await readJson(await call("GET", "/api/status"));
-  check("status initialized with bank", status.initialized === true && status.version === "4.2.0" && status.total_questions > 20 && status.builtin_questions === status.total_questions, JSON.stringify(status));
+  check("status initialized with bank", status.initialized === true && status.version === "4.3.0" && status.total_questions > 20 && status.builtin_questions === status.total_questions, JSON.stringify(status));
   const bankStats = await readJson(await call("GET", "/api/bank/stats"));
   check("bank stats", bankStats.builtin > 20 && bankStats.user === 0 && bankStats.total === bankStats.builtin, JSON.stringify(bankStats));
 }

@@ -46,7 +46,10 @@ One local-first study engine covering primary school through graduate and civil-
 - Settings support custom OpenAI-compatible endpoints, connection tests, provider switching, QR-code setup and config import/export.
 
 ### Paper workshop
-- Bank assembly, AI generation and **template-matching generation** from a teacher's original paper layout; saved paper library; A4 printable layout with seal line, answer card and answer-key options; opens print/PDF in a device-scoped local session or exported HTML.
+- **Upload & scan a past paper (v4.3)**: drag/drop, paste or pick **multiple photos (with camera capture)**, **PDF** (text layer, or automatic page rendering + OCR for scanned PDFs), **Word (.docx)** and **TXT**; parsing happens locally in the browser and **original files are never uploaded, nor is raw paper text persisted to the cloud**.
+- **Restore the original paper**: AI reconstructs title, instructions, school/exam notes, sections, questions, inline options, sub-questions, answer key and layout (seal line, 1/2 columns, answer spaces, answer card, score box); automatically falls back to a **deterministic offline rule parser**; preview the A4 result, print/export PDF, or save to the paper library.
+- **Template extraction + same-style generation**: saves only layout/structure (never raw text); supports **bank-first + AI fill (recommended)**, bank-only and AI-only modes, with adjustable seal line, answer card, answer key, score box, columns, knowledge points and difficulty.
+- Saved paper library; A4 printable HTML with `@page`, seal line, score box, section notes, single/double choice columns, answer spaces, OMR answer card, answer-key page and transient-paper print/preview.
 
 ### Resource hub & plugin market
 - Official exam portals, recommended/open learning resources, keyword link builder, cloud-drive search services with favourites, and a plugin market with real setup guides.
@@ -87,11 +90,11 @@ cp -r skills/examboost ~/.agents/skills/     # Codex
 dsh plugin --profile web add /absolute/path/to/dsh-examboost-ai/dsh-go-plugin
 ```
 
-> Built for the DeepSeek Harness (DSH) ecosystem: the native panels use DSH's `dshGo` extension point and work on any DSH client that implements it (DSH Go, KK Go Mobile, ...). Clients without that extension point can use the Skill / web app forms with the same data and rules. The directory name `dsh-go-plugin/` is kept only for backwards-compatible install commands.
-
 ### Hosted / Edge mode
 
-`supabase/functions/examboost-data/` contains the Supabase Edge Function mirror (device-scoped local data or account-scoped cloud data). Version `4.0.3`; tests include a Node contract harness with mocked PostgREST/RPC/AI gateway.
+`docs/LEARNING-SCIENCE.md` maps every core learning feature to its evidence base (retrieval practice, mastery learning, spacing/FSRS, interleaving, feedback, cognitive load, OER). `app/open_resources.json` lists 53 open education / academic / learning-science sources, and `/api/open-resources/search` provides multi-platform search links plus live OpenAlex results.
+
+`supabase/functions/examboost-data/` contains the Supabase Edge Function mirror (device-scoped local data or account-scoped cloud data). Version `4.3.0`; tests include a Node contract harness with mocked PostgREST/RPC/AI gateway.
 
 ## Data & privacy
 

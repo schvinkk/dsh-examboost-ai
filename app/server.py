@@ -38,7 +38,7 @@ import fsrs
 
 APP_DIR = Path(__file__).resolve().parent
 DATA_DIR = APP_DIR / "data"
-VERSION = "4.2.0"
+VERSION = "4.3.0"
 K12_VERSION = "v2026.12.11 (cn-math-taxonomy)"
 DEFAULT_PORT = 3000
 
@@ -1036,6 +1036,8 @@ class Handler(SimpleHTTPRequestHandler):
                 self.handle_paper_render(body)
             elif p == "/api/paper/recognize-template":
                 self.handle_recognize_template(body)
+            elif p == "/api/paper/reconstruct":
+                self.handle_paper_reconstruct(body)
             elif p == "/api/templates":
                 self.handle_save_template(body)
             elif p == "/api/templates/delete":
@@ -1696,22 +1698,42 @@ class Handler(SimpleHTTPRequestHandler):
 
     # ---------- 试卷模板识别 / 保存 / 复用 ----------
     def handle_recognize_template(self, body):
-        """老师粘贴/OCR 原卷文本 → AI 提取卷面结构 → 返回模板（未落库）。"""
+        """原卷文字 → 提取版式模板。隐私：text 只用于本次识别，不写入模板/磁盘。"""
         text = str(body.get("text") or "").strip()
         if len(text) < 30:
-            self.send_json({"error": "原卷内容太短（至少 30 字），请粘贴完整试卷或先 OCR 识别图片"}, 400)
+            self.send_json({"error": "原卷内容太短（至少 30 字），请上传完整试卷或先在校对区补齐文字"}, 400)
             return
-        ok, raw, used, errs = ellm.chat_chain(
-            provider_chain(), [{"role": "user", "content": epaper.template_prompt(text)}],
-            temperature=0.2, timeout=180)
-        if not ok:
-            self.send_json({"error": "模板识别失败：" + "；".join(errs[-2:])}, 502)
-            return
-        tpl = epaper.parse_template(raw)
-        if not tpl:
-            self.send_json({"error": "无法从内容中解析出卷面结构，请确认粘贴的是完整试卷",
-                            "raw": raw[:800]}, 502)
-            return
+        engine = str(body.get("engine") or "ai").strip().lower()
+        warnings = []
+        used = "rule"
+        tpl = None
+        if engine == "rule":
+            parsed = epaper.parse_paper_text(text)
+            if parsed:
+                tpl = parsed["template"]
+                warnings = parsed.get("warnings") or []
+            else:
+                self.send_json({"error": "本地规则未能识别出大题/题号，请检查原文格式，或切换「AI 智能」引擎"}, 400)
+                return
+        else:
+            ok, raw, used_ai, errs = ellm.chat_chain(
+                provider_chain(), [{"role": "user", "content": epaper.template_prompt(text)}],
+                temperature=0.2, timeout=180)
+            if ok:
+                tpl = epaper.parse_template(raw)
+                if tpl:
+                    used = used_ai
+            if not tpl:
+                parsed = epaper.parse_paper_text(text)
+                if parsed:
+                    tpl = parsed["template"]
+                    warnings = parsed.get("warnings") or []
+                    warnings.append("AI 暂不可用，已用本地规则识别，请重点校对大题与分值")
+                    used = "rule(兜底)"
+                else:
+                    msg = "模板识别失败：" + ("；".join(errs[-2:]) if not ok else "无法解析卷面结构")
+                    self.send_json({"error": msg, "raw": raw[:800] if ok else ""}, 502)
+                    return
         if not tpl.get("stage"):
             head = text[:120]
             for kw, st in (("小学", "小学"), ("初中", "初中"), ("七年级", "初中"), ("八年级", "初中"),
@@ -1721,15 +1743,53 @@ class Handler(SimpleHTTPRequestHandler):
                     tpl["stage"] = st
                     break
         tpl["id"] = f"tpl_{int(time.time() * 1000)}"
-        tpl["name"] = str(body.get("name") or "").strip() or (tpl.get("title_style") or "识别的试卷模板")[:30]
-        tpl["source_text"] = text[:2000]
+        tpl["name"] = str(body.get("name") or "").strip() or (tpl.get("title_example") or tpl.get("title_style") or "识别的试卷模板")[:30]
         tpl["created"] = edata.now_iso()
         tpl["provider"] = used
-        self.send_json({"ok": True, "template": tpl})
+        tpl = epaper.sanitize_template(tpl)
+        self.send_json({"ok": True, "template": tpl, "engine": used, "warnings": warnings,
+                        "privacy": "原卷文字仅用于本次识别，未保存"})
+
+    def handle_paper_reconstruct(self, body):
+        """原卷文字 → 保留原题的规范可打印试卷（AI 优先，失败自动退回本地规则；原文不保存）。"""
+        text = str(body.get("text") or "").strip()
+        if len(text) < 30:
+            self.send_json({"error": "原卷内容太短（至少 30 字），请上传完整试卷或先在校对区补齐文字"}, 400)
+            return
+        engine = str(body.get("engine") or "ai").strip().lower()
+        overrides = {k: str(body.get(k) or "").strip() for k in ("title", "subject", "stage")}
+        warnings = []
+        provider = "rule"
+        paper = None
+        if engine != "rule":
+            ok, raw, used, errs = ellm.chat_chain(
+                provider_chain(), [{"role": "user", "content": epaper.reconstruct_prompt(text)}],
+                temperature=0.1, timeout=240, max_tokens=18000)
+            if ok:
+                paper = epaper.parse_reconstructed(raw, text)
+                if paper and 'meta' in paper:
+                    provider = used if "AI" in str(paper.get("meta", {}).get("source", "")) else "rule"
+            if not paper:
+                warnings.append("AI 未返回可用结构，已用本地规则还原，请在打印前逐题校对")
+        if not paper:
+            paper = epaper.reconstruct_from_text(text, overrides)
+            provider = "rule"
+        if not paper:
+            self.send_json({"error": "无法从内容中还原题目，请检查文字是否包含题号（如 1. / 一、选择题）或切换引擎"}, 400)
+            return
+        if overrides:
+            for k in ("title", "subject", "stage"):
+                if overrides.get(k):
+                    paper["meta"][k] = overrides[k]
+        paper["meta"]["engine"] = provider
+        paper_warnings = (paper.get("warnings") or []) + warnings
+        self.send_json({"ok": True, "paper": paper, "provider": provider,
+                        "warnings": paper_warnings[:10],
+                        "privacy": "原卷文字仅用于本次还原，未保存原文；仅在你点「保存到试卷库」时保存还原后的试卷"})
 
     def handle_save_template(self, body):
-        tpl = body.get("template") or {}
-        if not tpl or not tpl.get("sections"):
+        tpl = epaper.sanitize_template(body.get("template") or {})
+        if not tpl.get("sections"):
             self.send_json({"error": "模板内容为空"}, 400)
             return
         tid = tpl.get("id") or f"tpl_{int(time.time() * 1000)}"
@@ -1739,10 +1799,11 @@ class Handler(SimpleHTTPRequestHandler):
         tpls = [x for x in tpls if x.get("id") != tid]
         tpls.append(tpl)
         STORE.save(edata.F_TEMPLATES, tpls)
-        self.send_json({"ok": True, "id": tid, "total": len(tpls)})
+        self.send_json({"ok": True, "id": tid, "total": len(tpls), "template": tpl,
+                        "privacy": "模板只保存题型/分值/版式，不保存原文与原题"})
 
     def handle_paper_from_template(self, body):
-        """按已识别模板出同款新卷：source=bank 题库抽取 / ai 模型生成。"""
+        """按已识别模板出同款新卷：source=bank 题库抽取 / ai 模型生成 / mixed 题库优先+AI 补足。"""
         tid = str(body.get("id") or "").strip()
         tpls = STORE.load(edata.F_TEMPLATES, [])
         tpl = next((x for x in tpls if x.get("id") == tid), None)
@@ -1750,82 +1811,113 @@ class Handler(SimpleHTTPRequestHandler):
             self.send_json({"error": "模板不存在"}, 404)
             return
         blueprint = epaper.blueprint_from_template(tpl, str(body.get("stage") or "通用"))
-        source = str(body.get("source") or "bank").strip()
-        title = str(body.get("title") or "").strip() or f"{tpl.get('name', '同款卷')}"
+        source = str(body.get("source") or "bank").strip().lower()
+        if source not in ("bank", "ai", "mixed"):
+            source = "bank"
+        title = str(body.get("title") or "").strip() or f"{tpl.get('name', '同款卷')} · 同款新卷"
+        layout = epaper._norm_layout(dict(tpl.get("layout") or {}))
+        for k in ("seal_line", "answer_card", "include_answers", "score_table", "columns", "answer_space"):
+            if k in body and body[k] is not None:
+                layout[k] = body[k]
+        layout = epaper._norm_layout(layout)
         meta = {
             "title": title,
-            "subject": str(body.get("subject") or "").strip(),
+            "subject": str(body.get("subject") or tpl.get("subject") or "").strip(),
             "stage": str(body.get("stage") or tpl.get("stage") or "").strip(),
             "duration": tpl.get("duration") or 90,
             "created": edata.now_iso(),
             "source": f"模板组卷（{tpl.get('name', '')}）",
             "template_id": tid,
-            "show_source": True,
-            "include_answers": bool((tpl.get("layout") or {}).get("include_answers", True)),
-            "answer_card": bool((tpl.get("layout") or {}).get("answer_card", False)),
-            "seal_line": bool((tpl.get("layout") or {}).get("seal_line", True)),
-            "school": str(body.get("school") or "").strip(),
+            "show_source": bool(body.get("show_source", True)),
+            "include_answers": layout["include_answers"],
+            "answer_card": layout["answer_card"],
+            "seal_line": layout["seal_line"],
+            "score_table": layout["score_table"],
+            "school": str(body.get("school") or tpl.get("school") or "").strip(),
+            "exam_note": str(body.get("exam_note") or tpl.get("exam_note") or "").strip(),
+            "instructions": tpl.get("instructions") or [],
+            "layout": layout,
         }
-        if source == "bank":
-            subject = meta["subject"]
-            stage = meta["stage"]
+        knowledge = str(body.get("knowledge") or "").strip()
+        difficulty = str(body.get("difficulty") or "").strip()
+
+        def ai_fill(section_req):
+            prompt = epaper.ai_section_prompt(section_req, meta["subject"] or "综合",
+                                              meta["stage"] or "通用", knowledge, difficulty)
+            ok, raw, used, errs = ellm.chat_chain(
+                provider_chain(), [{"role": "user", "content": prompt}],
+                temperature=0.4, timeout=200,
+                max_tokens=min(16000, 600 + int(section_req["count"]) * 500))
+            if not ok:
+                return [], "", "；".join(errs[-2:])
+            return epaper.parse_ai_questions(raw), used, ""
+
+        sections, missing, warnings, provider = [], [], [], ""
+        if source in ("bank", "mixed"):
+            subject, stage = meta["subject"], meta["stage"]
             pool = BANK.all_questions()
             if subject:
                 pool = [q for q in pool if q["subject"] == subject]
             if stage:
                 pool = [q for q in pool if q["stage"] == stage]
             sections, missing = epaper.assemble_from_bank(blueprint, pool, seed=body.get("seed"))
-            if missing:
-                self.send_json({"ok": True, "paper": None, "sections": None,
-                                "missing": missing,
+            if source == "bank" and missing:
+                self.send_json({"ok": True, "paper": None, "sections": None, "missing": missing,
                                 "error": f"题库不足以填满模板（缺 {sum(m['need'] for m in missing)} 题），"
-                                         f"建议改用 AI 生成或降低题量"}, 200)
+                                         f"建议改用「混合同款」或「AI 生成」"}, 200)
                 return
-            paper = {"id": epaper.make_paper_id(), "meta": meta, "sections": sections}
-            self.send_json({"ok": True, "paper": paper,
-                            "count": sum(len(x["questions"]) for x in sections),
-                            "score": sum(q.get("score", 0) for x in sections for q in x["questions"])})
-            return
-        # AI 生成
-        prompt_parts = [epaper.ai_section_prompt(sec, meta["subject"] or "综合",
-                                                 meta["stage"] or "通用",
-                                                 str(body.get("knowledge") or ""),
-                                                 str(body.get("difficulty") or ""))
-                        for sec in blueprint]
-        prompt = "\n\n".join(prompt_parts)
-        prompt += ("\n\n全部输出为一个 JSON 对象，形如 {\"sections\":[{\"section\":...,\"type\":...,"
-                   "\"questions\":[...]}]}。不要代码块标记。")
-        ok, raw, used, errs = ellm.chat_chain(
-            provider_chain(), [{"role": "user", "content": prompt}],
-            temperature=0.4, timeout=240,
-            max_tokens=min(20000, 1200 + sum(x["count"] for x in blueprint) * 500))
-        if not ok:
-            self.send_json({"error": "AI 组卷失败：" + "；".join(errs[-3:])}, 502)
-            return
-        raw = raw.replace("```json", "").replace("```", "").strip()
-        m = re.search(r"\{.*\}", raw, flags=re.S)
-        try:
-            data = json.loads(m.group(0) if m else raw)
-        except json.JSONDecodeError:
-            self.send_json({"error": "模型返回无法解析，请减少题量后重试", "raw": raw[:1200]}, 502)
-            return
-        sections = []
-        for sec in data.get("sections", []):
-            qs = epaper.parse_ai_questions(json.dumps(sec.get("questions", [])))
-            if qs:
-                sections.append({"section": str(sec.get("section") or "大题"),
-                                 "type": str(sec.get("type") or "选择题"),
-                                 "score": max(1, min(60, int(sec.get("score") or 3))),
-                                 "questions": qs})
-        if not sections:
-            self.send_json({"error": "AI 未产出可用试卷", "raw": raw[:1200]}, 502)
-            return
+            if source == "mixed":
+                for i, sec in enumerate(sections):
+                    need = blueprint[i]["count"] - len(sec["questions"])
+                    if need <= 0:
+                        continue
+                    req = dict(blueprint[i]); req["count"] = need
+                    qs, used, err = ai_fill(req)
+                    if qs:
+                        for q in qs[:need]:
+                            q["score"] = sec["score"]; q["type"] = sec["type"]
+                            sec["questions"].append(q)
+                        provider = used or provider
+                    if len(sec["questions"]) < blueprint[i]["count"]:
+                        warnings.append(f"{sec['section']} 还差 {blueprint[i]['count'] - len(sec['questions'])} 题（AI 补题失败{('：' + err) if err else ''}）")
+                missing = [{"section": sec["section"], "type": sec["type"],
+                            "need": blueprint[i]["count"] - len(sec["questions"]), "score": sec["score"]}
+                           for i, sec in enumerate(sections) if len(sec["questions"]) < blueprint[i]["count"]]
+                if not any(s["questions"] for s in sections):
+                    self.send_json({"error": "题库缺题且 AI 补题失败：" + ("；".join(warnings[-3:]) or "请检查 AI 配置"),
+                                    "missing": missing, "warnings": warnings}, 502)
+                    return
+        else:  # ai：逐个大题生成，单节失败不影响其它大题
+            for bp in blueprint:
+                qs, used, err = ai_fill(bp)
+                if qs:
+                    sections.append({
+                        "section": bp["section"], "type": bp["type"], "score": bp["score"],
+                        "note": bp.get("note", ""), "answer_space": bp.get("answer_space"),
+                        "questions": qs[:bp["count"]],
+                    })
+                    provider = used or provider
+                if len(qs) < bp["count"]:
+                    warnings.append(f"{bp['section']} 只生成 {min(len(qs), bp['count'])}/{bp['count']} 题"
+                                    + (f"（{err}）" if err else ""))
+            if not sections:
+                self.send_json({"error": "AI 组卷失败：" + ("；".join(warnings[-3:]) or "未产出可用题目")}, 502)
+                return
+            missing = [{"section": bp["section"], "type": bp["type"],
+                        "need": bp["count"] - min(bp["count"], len(next(
+                            (x for x in sections if x["section"] == bp["section"]), {}).get("questions", []))),
+                        "score": bp["score"]} for bp in blueprint]
+            missing = [m for m in missing if m["need"] > 0]
+        if source == "mixed":
+            meta["source"] = f"混合同款组卷（题库 + AI 补题 ⚠️）"
+        elif source == "ai":
+            meta["source"] = f"AI 同款组卷 ⚠️（{provider}）"
         paper = {"id": epaper.make_paper_id(), "meta": meta, "sections": sections}
-        self.send_json({"ok": True, "paper": paper, "provider": used,
-                        "count": sum(len(x["questions"]) for x in sections),
-                        "score": sum(q.get("score", 0) for x in sections for q in x["questions"])})
+        count = sum(len(x["questions"]) for x in sections)
+        score = sum(q.get("score", 0) for x in sections for q in x["questions"])
+        self.send_json({"ok": True, "paper": paper, "count": count, "score": score,
+                        "provider": provider, "missing": missing, "warnings": warnings})
 
-    # ---------- AI 批改 ----------
     def handle_ai_grade(self, body):
         """学生答案（文本）对照标准答案逐题批改。"""
         answers = body.get("answers") or []
@@ -2125,7 +2217,11 @@ class Handler(SimpleHTTPRequestHandler):
         return {"plugins": out, "total": len(out)}
 
     def handle_paper_render(self, body):
-        """按 id 渲染已保存试卷的可打印 HTML。"""
+        """渲染可打印 HTML：优先渲染请求里未保存的 paper（不落库），否则按 id 读已保存试卷。"""
+        transient = body.get("paper")
+        if isinstance(transient, dict) and isinstance(transient.get("sections"), list)                 and str(transient.get("meta", {}).get("title") or "").strip():
+            self.send_html(epaper.render_paper_html(transient))
+            return
         pid = str(body.get("id") or "").strip()
         if not pid:
             self.send_json({"error": "id 必填"}, 400)

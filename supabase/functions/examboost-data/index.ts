@@ -9,6 +9,8 @@ import {
   normalizePaperBlueprint, assemblePaperFromBank, suggestPaperBlueprint, paperBrief, renderPaperHtml,
   updateMistake,
   parsePaperTemplate, blueprintFromTemplate, splitMaterialPassages, makeMaterial,
+  parsePaperText, paperSanitizeTemplate, paperReconstructFromText, paperReconstructPrompt,
+  paperParseReconstructed, paperNormLayout,
   buildLearningReport, OFFICIAL_SOURCES, RESOURCE_SEARCH, recommendedOfficialSources,
   makeSource, mutatePanFavorites, marketPayload,
   aiSectionPrompt, paperTemplatePrompt,
@@ -500,7 +502,7 @@ Deno.serve(async (req: Request) => {
   // Public, non-sensitive health probe. User data routes still require the main-site account key.
   if (req.method === "GET" && route === "/api/health") {
     const configured = Boolean(supabaseUrl && serviceKey);
-    return json({ ok: configured, app: "ExamBoost", version: "4.2.0", backend: "supabase",
+    return json({ ok: configured, app: "ExamBoost", version: "4.3.0", backend: "supabase",
       time: new Date().toISOString() }, configured ? 200 : 503, origin);
   }
 
@@ -517,7 +519,7 @@ Deno.serve(async (req: Request) => {
   if (req.method === "GET" && route) {
     try {
       if (route === "/api/config") {
-        return json({ api_base: "", version: "4.2.0", backend: "supabase", k12: true, k12_version: "v2026.12.11" }, 200, origin);
+        return json({ api_base: "", version: "4.3.0", backend: "supabase", k12: true, k12_version: "v2026.12.11" }, 200, origin);
       }
       if (route === "/api/export") {
         const names = [...DATASETS].sort();
@@ -549,7 +551,7 @@ Deno.serve(async (req: Request) => {
         ]);
         const mine = await loadUserQuestions(supabaseUrl, serviceKey, accountId);
         return json({
-          initialized: true, version: "4.2.0", backend: "supabase", total_questions: allQuestions.length,
+          initialized: true, version: "4.3.0", backend: "supabase", total_questions: allQuestions.length,
           builtin_questions: Math.max(0, allQuestions.length - mine.length),
           user_questions: mine.length,
           total_mistakes: Array.isArray(mistakes) ? mistakes.length : 0,
@@ -724,7 +726,7 @@ Deno.serve(async (req: Request) => {
       }
       if (route === "/api/templates") {
         const templates = await readUserDataset(supabaseUrl, serviceKey, accountId, "paper_templates", []);
-        const list = Array.isArray(templates) ? templates : [];
+        const list = (Array.isArray(templates) ? templates : []).map((item) => paperSanitizeTemplate(item));
         return json({ templates: list.slice().reverse(), total: list.length }, 200, origin);
       }
       if (route === "/api/paper/blueprint") {
@@ -1381,13 +1383,35 @@ Deno.serve(async (req: Request) => {
       }
       if (route === "/api/paper/recognize-template") {
         const text = String(body.text || "").trim();
-        if (text.length < 30) return json({ error: "原卷内容太短（至少 30 字），请粘贴完整试卷或先 OCR 识别图片" }, 400, origin);
-        const prompt = paperTemplatePrompt(text);
-        const result = await accountChat(supabaseUrl, serviceKey, accountId, req,
-          [{ role: "user", content: prompt }], { temperature: 0.2, timeout_ms: 110000, max_tokens: 5000 });
-        if (!result.ok) return json({ error: "模板识别失败：" + result.error, detail: result.errors }, 502, origin);
-        const template = parsePaperTemplate(result.content);
-        if (!template) return json({ error: "无法从内容中解析出卷面结构，请确认粘贴的是完整试卷", raw: result.content.slice(0, 1200) }, 502, origin);
+        if (text.length < 30) return json({ error: "原卷内容太短（至少 30 字），请上传完整试卷或先在校对区补齐文字" }, 400, origin);
+        const engine = String(body.engine || "ai").trim().toLowerCase();
+        let warnings: string[] = [];
+        let template: Record<string, any> | null = null;
+        let used = "rule";
+        if (engine === "rule") {
+          const parsed = parsePaperText(text) as Record<string, any> | null;
+          if (!parsed) return json({ error: "本地规则未能识别出大题/题号，请检查原文格式，或切换「AI 智能」引擎" }, 400, origin);
+          template = { ...(parsed.template as Record<string, any>) };
+          warnings = Array.isArray(parsed.warnings) ? parsed.warnings as string[] : [];
+        } else {
+          const result = await accountChat(supabaseUrl, serviceKey, accountId, req,
+            [{ role: "user", content: paperTemplatePrompt(text) }], { temperature: 0.2, timeout_ms: 110000, max_tokens: 6000 });
+          if (result.ok) {
+            const parsedTpl = parsePaperTemplate(result.content) as Record<string, any> | null;
+            if (parsedTpl) { template = { ...parsedTpl }; used = result.provider; }
+          }
+          if (!template) {
+            const parsed = parsePaperText(text) as Record<string, any> | null;
+            if (parsed) {
+              template = { ...(parsed.template as Record<string, any>) };
+              warnings = Array.isArray(parsed.warnings) ? parsed.warnings as string[] : [];
+              warnings.push("AI 暂不可用，已用本地规则识别，请重点校对大题与分值");
+              used = "rule(兜底)";
+            } else {
+              return json({ error: "模板识别失败：" + (result.ok ? "无法解析卷面结构" : result.error) }, 502, origin);
+            }
+          }
+        }
         if (!template.stage) {
           const head = text.slice(0, 120);
           for (const [keyword, stageName] of [["小学", "小学"], ["初中", "初中"], ["七年级", "初中"], ["八年级", "初中"],
@@ -1396,14 +1420,13 @@ Deno.serve(async (req: Request) => {
             if (head.includes(keyword)) { template.stage = stageName; break; }
           }
         }
-        const id = "tpl_" + Date.now() + "_" + crypto.randomUUID().slice(0, 6);
-        const savedTemplate = {
-          ...template, id,
-          name: String(body.name || template.title_style || "识别的试卷模板").trim().slice(0, 30),
-          source_text: text.slice(0, 2000), created: new Date().toISOString().slice(0, 19),
-          provider: result.provider,
-        };
-        return json({ ok: true, template: savedTemplate }, 200, origin);
+        template.id = "tpl_" + Date.now() + "_" + crypto.randomUUID().slice(0, 6);
+        template.name = String(body.name || template.title_example || template.title_style || "识别的试卷模板").trim().slice(0, 60);
+        template.created = new Date().toISOString().slice(0, 19);
+        template.provider = used;
+        const clean = paperSanitizeTemplate(template);
+        return json({ ok: true, template: clean, engine: used, warnings,
+          privacy: "原卷文字仅用于本次识别，未保存" }, 200, origin);
       }
       if (route === "/api/sources") {
         const result = makeSource(body);
@@ -1624,6 +1647,14 @@ Deno.serve(async (req: Request) => {
         return json({ ok: true, id: saved.id, count, score }, 200, origin);
       }
       if (route === "/api/paper/render") {
+        const transient = body.paper as Record<string, any> | undefined;
+        if (transient && typeof transient === "object" && Array.isArray(transient.sections) &&
+            String(transient?.meta?.title || "").trim()) {
+          return new Response(renderPaperHtml(transient), { status: 200, headers: {
+            "content-type": "text/html; charset=utf-8", "cache-control": "no-store",
+            ...(origin ? { "access-control-allow-origin": origin, vary: "Origin" } : {}),
+          }});
+        }
         const id = String(body.id || "").trim();
         if (!id) return json({ error: "id 必填" }, 400, origin);
         const papers = await readUserDataset(supabaseUrl, serviceKey, accountId, "papers", []);
@@ -1635,16 +1666,18 @@ Deno.serve(async (req: Request) => {
         }});
       }
       if (route === "/api/templates") {
-        const template: Record<string, any> = body.template && typeof body.template === "object" ? body.template as Record<string, any> : {};
-        if (!template || !Array.isArray(template.sections) || !template.sections.length) {
+        const template: Record<string, any> = paperSanitizeTemplate(body.template && typeof body.template === "object" ? body.template : {});
+        if (!Array.isArray(template.sections) || !template.sections.length) {
           return json({ error: "模板内容为空" }, 400, origin);
         }
-        const saved = { ...template, id: template.id || ("tpl_" + Date.now()), saved_at: new Date().toISOString().slice(0, 19) };
+        const saved = { ...template, id: template.id || ("tpl_" + Date.now() + "_" + crypto.randomUUID().slice(0, 6)),
+          saved_at: new Date().toISOString().slice(0, 19) };
         const templates = await readUserDataset(supabaseUrl, serviceKey, accountId, "paper_templates", []);
         const list = Array.isArray(templates) ? templates.filter((item) => item.id !== saved.id) : [];
         list.push(saved);
         await writeUserDataset(supabaseUrl, serviceKey, accountId, "paper_templates", list);
-        return json({ ok: true, id: saved.id, total: list.length }, 200, origin);
+        return json({ ok: true, id: saved.id, total: list.length, template: saved,
+          privacy: "模板只保存题型/分值/版式，不保存原文与原题" }, 200, origin);
       }
       if (route === "/api/templates/delete") {
         const id = String(body.id || "").trim();
@@ -1657,87 +1690,159 @@ Deno.serve(async (req: Request) => {
       if (route === "/api/paper/from-template") {
         const id = String(body.id || "").trim();
         const templates = await readUserDataset(supabaseUrl, serviceKey, accountId, "paper_templates", []);
-        const template = (Array.isArray(templates) ? templates : []).find((item) => item.id === id);
-        if (!template) return json({ error: "模板不存在" }, 404, origin);
+        const foundTemplate = (Array.isArray(templates) ? templates : []).find((item) => item.id === id);
+        if (!foundTemplate) return json({ error: "模板不存在" }, 404, origin);
+        const template = paperSanitizeTemplate(foundTemplate) as Record<string, any>;
         const stage = String(body.stage || template.stage || "").trim();
-        const blueprint = blueprintFromTemplate(template, stage || "通用");
-        const source = String(body.source || "bank").trim();
-        const title = String(body.title || template.name || "同款卷").trim();
-        const meta = {
+        const blueprint = blueprintFromTemplate(template, stage || "通用") as Array<Record<string, any>>;
+        const requestedSource = String(body.source || "bank").trim().toLowerCase();
+        const source = ["bank", "ai", "mixed"].includes(requestedSource) ? requestedSource : "bank";
+        const title = String(body.title || "").trim() || `${template.name || "同款卷"} · 同款新卷`;
+        const layout: Record<string, any> = paperNormLayout(template.layout || {});
+        for (const key of ["seal_line", "answer_card", "include_answers", "score_table", "columns", "answer_space"] as string[]) {
+          if (body[key] !== undefined && body[key] !== null) {
+            if (key === "columns") layout.columns = body[key] === "double" ? "double" : "single";
+            else layout[key] = Boolean(body[key]);
+          }
+        }
+        const cleanLayout = paperNormLayout(layout) as Record<string, any>;
+        const meta: Record<string, any> = {
           title,
-          subject: String(body.subject || "").trim(),
-          stage,
+          subject: String(body.subject || template.subject || "").trim(),
+          stage: String(body.stage || template.stage || "").trim(),
           duration: template.duration || 90,
           created: new Date().toISOString().slice(0, 19),
           source: `模板组卷（${template.name || ""}）`,
           template_id: id,
-          show_source: true,
-          include_answers: Boolean(template.layout?.include_answers ?? true),
-          answer_card: Boolean(template.layout?.answer_card ?? false),
-          seal_line: Boolean(template.layout?.seal_line ?? true),
-          school: String(body.school || "").trim(),
+          show_source: body.show_source === undefined ? true : Boolean(body.show_source),
+          include_answers: cleanLayout.include_answers,
+          answer_card: cleanLayout.answer_card,
+          seal_line: cleanLayout.seal_line,
+          score_table: cleanLayout.score_table,
+          school: String(body.school || template.school || "").trim(),
+          exam_note: String(body.exam_note || template.exam_note || "").trim(),
+          instructions: Array.isArray(template.instructions) ? template.instructions : [],
+          layout: cleanLayout,
         };
-        let sections: any[] = [];
+        const knowledge = String(body.knowledge || "").trim();
+        const difficulty = String(body.difficulty || "").trim();
+        const fillSection = async (sectionReq: Record<string, any>): Promise<{ questions: Array<Record<string, any>>; provider: string; error: string }> => {
+          const prompt = aiSectionPrompt(sectionReq, meta.subject || "综合", meta.stage || "通用", knowledge, difficulty);
+          const result = await accountChat(supabaseUrl, serviceKey, accountId, req,
+            [{ role: "user", content: prompt }], { temperature: 0.4, timeout_ms: 110000,
+              max_tokens: Math.min(16000, 600 + Number(sectionReq.count || 5) * 500) });
+          if (!result.ok) return { questions: [], provider: "", error: result.error || "AI 调用失败" };
+          const qs = parseAiQuestions(result.content) as Array<Record<string, any>>;
+          return { questions: qs, provider: result.provider, error: "" };
+        };
+        let sections: Array<Record<string, any>> = [];
+        let missing: Array<Record<string, any>> = [];
+        const warnings: string[] = [];
         let provider = "";
-        if (source === "bank") {
+        if (source === "bank" || source === "mixed") {
           let pool = await loadAllExamQuestions(supabaseUrl, serviceKey, accountId);
           if (meta.subject) pool = pool.filter((question) => question.subject === meta.subject);
           if (meta.stage) pool = pool.filter((question) => question.stage === meta.stage);
           const seed = typeof body.seed === "string" || typeof body.seed === "number" ? body.seed : null;
-          const assembled = assemblePaperFromBank(blueprint, pool, seed as null);
-          if (assembled.missing.length) {
-            const missingCount = assembled.missing.reduce((sum, item) => sum + item.need, 0);
-            return json({
-              ok: true, paper: null, sections: null, missing: assembled.missing,
-              error: `题库不足以填满模板（缺 ${missingCount} 题），建议降低题量或扩大科目范围`,
-            }, 200, origin);
+          const assembled = assemblePaperFromBank(blueprint, pool, seed as null) as Record<string, any>;
+          sections = (assembled.sections || []) as Array<Record<string, any>>;
+          missing = (assembled.missing || []) as Array<Record<string, any>>;
+          if (source === "bank" && missing.length) {
+            const missingCount = missing.reduce((sum: number, item: Record<string, any>) => sum + Number(item.need || 0), 0);
+            return json({ ok: true, paper: null, sections: null, missing,
+              error: `题库不足以填满模板（缺 ${missingCount} 题），建议改用「混合同款」或「AI 生成」` }, 200, origin);
           }
-          sections = assembled.sections;
-        } else if (source === "ai") {
-          const knowledge = String(body.knowledge || "").trim();
-          const difficulty = String(body.difficulty || "中").trim();
-          type PaperBlueprintSection = { section: string; type: string; count: number; score: number };
-          const typedBlueprint = blueprint as PaperBlueprintSection[];
-          const parts = typedBlueprint.map((section: PaperBlueprintSection) =>
-            aiSectionPrompt(section, meta.subject || "综合", stage || "通用", knowledge, difficulty));
-          const requestedCount = typedBlueprint.reduce<number>((sum: number, item: PaperBlueprintSection) => sum + item.count, 0);
-          const prompt = parts.join("\n\n") +
-            "\n\n全部输出为一个 JSON 对象，形如 {\"sections\":[{\"section\":...,\"type\":...,\"questions\":[...]}]}。不要代码块标记。";
-          const result = await accountChat(supabaseUrl, serviceKey, accountId, req,
-            [{ role: "user", content: prompt }], { temperature: 0.4, timeout_ms: 110000,
-              max_tokens: Math.min(20000, 1200 + requestedCount * 500) });
-          if (!result.ok) return json({ error: "AI 同款组卷失败：" + result.error, detail: result.errors }, 502, origin);
-          const parsed = parseJsonObject(result.content);
-          if (!parsed || !Array.isArray(parsed.sections)) {
-            return json({ error: "模型返回无法解析为试卷 JSON", raw: result.content.slice(0, 1200) }, 502, origin);
+          if (source === "mixed") {
+            for (let i = 0; i < sections.length; i++) {
+              const sec = sections[i];
+              const need = Number(blueprint[i]?.count || 0) - (sec.questions || []).length;
+              if (need <= 0) continue;
+              const reqSection = { ...blueprint[i], count: need };
+              const filled = await fillSection(reqSection);
+              if (filled.questions.length) {
+                filled.questions.slice(0, need).forEach((question: Record<string, any>) => {
+                  question.score = sec.score; question.type = sec.type; (sec.questions || []).push(question);
+                });
+                if (filled.provider) provider = filled.provider;
+              }
+              const left = Number(blueprint[i]?.count || 0) - (sec.questions || []).length;
+              if (left > 0) warnings.push(`${sec.section} 还差 ${left} 题（AI 补题失败${filled.error ? "：" + filled.error : ""}）`);
+            }
+            missing = sections.map((sec: Record<string, any>, i: number) => ({
+              section: sec.section, type: sec.type, score: sec.score,
+              need: Number(blueprint[i]?.count || 0) - (sec.questions || []).length,
+            })).filter((item: Record<string, any>) => item.need > 0);
+            if (!sections.some((sec: Record<string, any>) => (sec.questions || []).length > 0)) {
+              return json({ error: "题库缺题且 AI 补题失败：" + (warnings.slice(-3).join("；") || "请检查 AI 配置"),
+                missing, warnings }, 502, origin);
+            }
           }
-          for (const item of parsed.sections) {
-            const questions: Array<Record<string, any>> = parseAiQuestions(JSON.stringify(item?.questions || [])) as Array<Record<string, any>>;
-            if (!questions.length) continue;
-            const score = Math.max(1, Math.min(60, Number.parseInt(String(item.score || 3), 10) || 3));
-            questions.forEach((question: Record<string, any>) => { question.score = score; });
-            sections.push({ section: String(item.section || "大题"), type: String(item.type || "选择题"), score, questions });
-          }
-          if (!sections.length) return json({ error: "AI 未产出可用试卷", raw: result.content.slice(0, 1200) }, 502, origin);
-          provider = result.provider;
         } else {
-          return json({ error: "不支持的组卷来源，请选择题库或 AI" }, 400, origin);
+          for (const bp of blueprint) {
+            const filled = await fillSection(bp);
+            const qs = filled.questions.slice(0, Number(bp.count || 0));
+            if (qs.length) {
+              qs.forEach((question: Record<string, any>) => { question.score = bp.score; question.type = bp.type; });
+              sections.push({ section: bp.section, type: bp.type, score: bp.score, note: bp.note || "",
+                answer_space: bp.answer_space, questions: qs });
+              if (filled.provider) provider = filled.provider;
+            }
+            if (qs.length < Number(bp.count || 0)) {
+              warnings.push(`${bp.section} 只生成 ${qs.length}/${bp.count} 题${filled.error ? "（" + filled.error + "）" : ""}`);
+            }
+          }
+          if (!sections.length) return json({ error: "AI 同款组卷失败：" + (warnings.slice(-3).join("；") || "未产出可用题目") }, 502, origin);
+          missing = sections.map((sec: Record<string, any>, i: number) => ({
+            section: sec.section, type: sec.type, score: sec.score,
+            need: Number(blueprint[i]?.count || 0) - (sec.questions || []).length,
+          })).filter((item: Record<string, any>) => item.need > 0);
         }
+        if (source === "mixed") meta.source = "混合同款组卷（题库 + AI 补题 ⚠️）";
+        else if (source === "ai") meta.source = `AI 同款组卷 ⚠️（${provider}）`;
         const paper = {
           id: "p_" + Date.now() + "_" + crypto.randomUUID().slice(0, 8),
-          meta: { ...meta, source: source === "ai" ? `AI 同款组卷 ⚠️（${provider}）` : meta.source },
-          sections,
+          meta, sections,
         };
-        const typedSections = sections as Array<{ questions: Array<{ score?: unknown }> }>;
-        const count = typedSections.reduce<number>((sum: number, section) => sum + section.questions.length, 0);
-        const score = typedSections.reduce<number>((sum: number, section) =>
-          sum + section.questions.reduce<number>((total: number, question) => total + Number(question.score || 0), 0), 0);
-        return json({ ok: true, paper, count, score, provider }, 200, origin);
+        const count = sections.reduce((sum: number, section: Record<string, any>) => sum + (section.questions || []).length, 0);
+        const score = sections.reduce((sum: number, section: Record<string, any>) =>
+          sum + (section.questions || []).reduce((total: number, question: Record<string, any>) => total + Number(question.score || 0), 0), 0);
+        return json({ ok: true, paper, count, score, provider, missing, warnings }, 200, origin);
       }
-      if (route === "/api/paper/recognize-template") {
+      if (route === "/api/paper/reconstruct") {
         const text = String(body.text || "").trim();
-        if (text.length < 30) return json({ error: "原卷内容太短（至少 30 字），请粘贴完整试卷或先 OCR 识别图片" }, 400, origin);
-        return json({ error: "模板 AI 识别尚未接入当前免费部署通道；可先手动编辑模板" }, 503, origin);
+        if (text.length < 30) return json({ error: "原卷内容太短（至少 30 字），请上传完整试卷或先在校对区补齐文字" }, 400, origin);
+        const engine = String(body.engine || "ai").trim().toLowerCase();
+        const overrides = {
+          title: String(body.title || "").trim(), subject: String(body.subject || "").trim(),
+          stage: String(body.stage || "").trim(),
+        };
+        let warnings: string[] = [];
+        let paper: Record<string, any> | null = null;
+        let provider = "rule";
+        if (engine !== "rule") {
+          const result = await accountChat(supabaseUrl, serviceKey, accountId, req,
+            [{ role: "user", content: paperReconstructPrompt(text) }], { temperature: 0.1, timeout_ms: 110000, max_tokens: 16000 });
+          if (result.ok) {
+            const parsed = paperParseReconstructed(result.content, text) as Record<string, any> | null;
+            if (parsed) {
+              paper = parsed;
+              provider = String(parsed?.meta?.source || "").includes("AI") ? result.provider : "rule";
+            }
+          }
+          if (!paper) warnings.push("AI 未返回可用结构，已用本地规则还原，请在打印前逐题校对");
+        }
+        if (!paper) {
+          paper = paperReconstructFromText(text, overrides) as Record<string, any> | null;
+          provider = "rule";
+        }
+        if (!paper) return json({ error: "无法从内容中还原题目，请检查文字是否包含题号（如 1. / 一、选择题）或切换引擎" }, 400, origin);
+        for (const key of ["title", "subject", "stage"] as string[]) {
+          if (overrides[key as keyof typeof overrides]) paper.meta[key] = overrides[key as keyof typeof overrides];
+        }
+        paper.meta.engine = provider;
+        const paperWarnings = ([...(Array.isArray(paper.warnings) ? paper.warnings : []), ...warnings]).slice(0, 10);
+        return json({ ok: true, paper, provider, warnings: paperWarnings,
+          privacy: "原卷文字仅用于本次还原，未保存原文；仅在你点「保存到试卷库」时保存还原后的试卷" }, 200, origin);
       }
       if (route === "/api/mistakes") {
         const current = await readUserDataset(supabaseUrl, serviceKey, accountId, "mistakes", []);
