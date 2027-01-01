@@ -117,4 +117,4 @@ tail -f ~/ExamBoost/server.log        # 日志
 
 ## 许可
 
-MIT。借鉴的开源项目均在 `CREDITS.md` 实名署名。
+非商业使用许可 1.0（见仓库根目录 `LICENSE`：免费使用、免费帮人，禁止出售/收费/付费代写）。借鉴的开源项目均在 `CREDITS.md` 实名署名。

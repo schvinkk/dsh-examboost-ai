@@ -8,7 +8,7 @@
 
 > 面向**家长、老师、学生**的全人群教育辅助 AI 工具：AI 赋能备课、出题、组卷、刷题、搜题、复习、批改、学情报告。内置 K12 课标知识图谱 + 考公/考研真题题库（共 **31033 题**）、免费大模型零配置、扫码接入模型、插件市场。**专业模考 2.0、批改中心 2.0、错题本 2.0、学习计划 2.0** 全部到位；试卷、练习卷、错题册支持一键导出**可编辑 Word（.docx）**。提供**独立 Web 软件（PWA）**、**网站嵌入板块**、**Skill 投喂给任意 AI** 三种形态，功能等价、不绑定特定 AI 客户端。免费、非盈利、禁止商用。
 >
-> A full-audience education AI assistant for **parents, teachers and students**: AI-powered lesson prep, question generation, paper assembly, drilling, search, review, grading and learning reports. Built-in K12 curriculum knowledge graph + civil-service/postgraduate question banks (**31,033 questions** total), zero-config free LLM access, QR-code model setup, and a plugin market. v4.4 adds pro mock exams 2.0, a grading center 2.0 with offline rule fallback, a mistake book 2.0, study plans 2.0, and **editable Word (.docx) export** for papers, workbooks and mistake books. Three equivalent forms: **standalone web app (PWA)**, **website embed** and **Skill for any AI assistant**. Free, non-profit, non-commercial (no resale / no paid services).
+> A full-audience education AI assistant for **parents, teachers and students**: AI-powered lesson prep, question generation, paper assembly, drilling, search, review, grading and learning reports. Built-in K12 curriculum knowledge graph + civil-service/postgraduate question banks (**31,033 questions** total), zero-config free LLM access, QR-code model setup, and a plugin market. v4.5 is the standalone **kk-Ai ExamBoost** release (no longer a DSH plugin): pro mock exams 2.0, a grading center 2.0 with offline rule fallback, a mistake book 2.0, study plans 2.0, and **editable Word (.docx) export** for papers, workbooks and mistake books. Three equivalent forms: **standalone web app (PWA)**, **website embed** and **Skill for any AI assistant**. Free, non-profit, non-commercial (no resale / no paid services).
 
 **中文 | [English](README.en.md)** · [快速上手](#快速开始) · [原理与流程](#原理与流程) · [更新日志](docs/changelog.md)
 
@@ -342,3 +342,11 @@ kk-ai-examboost/
 代码采用[非商业使用许可 1.0](LICENSE)（禁止商用、收费、转售与付费代写）。借鉴与集成的开源项目均在 [CREDITS.md](CREDITS.md) 实名署名——**向所有开源作者致敬，感谢你们让免费学习工具成为可能。**
 
 本项目非盈利，希望像 DeepSeek 那样，把好的东西开放出来，造福所有需要学习的人。
+
+---
+
+## 许可与 GitHub 识别说明
+
+本项目按《非商业使用许可 1.0》发布（SPDX 自定义标识 `LicenseRef-Schvinkk-ZFluentK-NonCommercial-1.0`，正文见 [LICENSE](LICENSE)）：允许个人学习、教学、科研、公益与**免费**帮助他人；禁止出售、出租、收费、付费代写与任何商业使用；须保留作者署名 `Schvinkk · ZFluentK` 与防伪标识。
+
+> GitHub 的许可证识别只覆盖 OSI / Creative Commons 标准协议（均允许商用），自定义非商业许可会被归类为 **Other**；这是预期结果，并非缺少许可，一切以 `LICENSE` 正文为准。
