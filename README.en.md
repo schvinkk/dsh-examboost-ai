@@ -179,4 +179,4 @@ kk-ai-examboost/
 
 ## License
 
-[MIT](LICENSE).
+[Non-Commercial License 1.0](LICENSE) — free to use, modify and share for non-commercial purposes, and free to help others; selling, renting, paid licensing, fees and paid ghost-writing are prohibited.
