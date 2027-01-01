@@ -4301,7 +4301,7 @@ async function clearMyBank() {
 }
 function about() {
   openSheet(`<h3>ℹ️ 关于 kk-Ai ExamBoost</h3>
-    <p class="note">综合备考学习引擎 v4.5.0 · MIT 开源</p>
+    <p class="note">综合备考学习引擎 v4.5.0 · 非商业开源（禁止商用/收费）</p>
     <div class="mt8">
       <div class="kv"><span>形态</span><b>独立软件 + 网站嵌入 + Skill 投喂（不绑定任何特定 AI 客户端）</b></div>
       <div class="kv"><span>数据</span><b>按主站账号隔离，持久化到 Supabase</b></div>
